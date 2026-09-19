@@ -11,9 +11,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -82,11 +86,49 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ProblemDetail handleArgumentoInvalido(IllegalArgumentException ex) {
+    // Rota inexistente -> 404 (em vez de cair no catch-all e virar 500).
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ProblemDetail handleRotaInexistente(NoResourceFoundException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+        pd.setTitle("Nao encontrado");
+        pd.setProperty("erro", "Recurso não encontrado.");
+        return pd;
+    }
+
+    // Parametro de path/query com tipo errado (ex.: /api/veiculos/abc) -> 400.
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleTipoDeParametro(MethodArgumentTypeMismatchException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
         pd.setTitle("Requisicao invalida");
-        pd.setProperty("erro", ex.getMessage());
+        pd.setProperty("erro", "Parâmetro inválido.");
+        return pd;
+    }
+
+    // Parametro obrigatorio ausente na query -> 400.
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ProblemDetail handleParametroAusente(MissingServletRequestParameterException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        pd.setTitle("Requisicao invalida");
+        pd.setProperty("erro", "Parâmetro obrigatório ausente.");
+        return pd;
+    }
+
+    // Metodo HTTP nao suportado pela rota (ex.: PATCH onde so ha GET/PUT) -> 405.
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ProblemDetail handleMetodoNaoSuportado(HttpRequestMethodNotSupportedException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.METHOD_NOT_ALLOWED);
+        pd.setTitle("Metodo nao suportado");
+        pd.setProperty("erro", "Método não suportado para este recurso.");
+        return pd;
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ProblemDetail handleArgumentoInvalido(IllegalArgumentException ex) {
+        // Mensagem fixa ao cliente (nao expor ex.getMessage()); detalhe tecnico so no log.
+        log.warn("Argumento invalido: {}", ex.getMessage());
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        pd.setTitle("Requisicao invalida");
+        pd.setProperty("erro", "Requisição inválida.");
         return pd;
     }
 
