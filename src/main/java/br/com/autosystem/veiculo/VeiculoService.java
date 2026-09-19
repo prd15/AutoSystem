@@ -2,6 +2,7 @@ package br.com.autosystem.veiculo;
 
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.dto.VeiculoListaResponse;
 import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.Year;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -92,6 +94,7 @@ public class VeiculoService {
     // ---- apoio ----
 
     private void aplicar(VeiculoRequest req, Veiculo v) {
+        validarAno(req.ano());
         v.setMarca(req.marca().trim());
         v.setModelo(req.modelo().trim());
         v.setAno(req.ano());
@@ -110,6 +113,17 @@ public class VeiculoService {
     }
 
     // save com idAtual=null (bloqueia qualquer placa igual); update passa o id (permite manter a propria).
+    // Ano entre 1950 e o ano seguinte (limite superior dinamico usa o Clock). Erro no campo 'ano'.
+    private void validarAno(Integer ano) {
+        if (ano == null) {
+            return; // @NotNull no request ja trata o obrigatorio
+        }
+        int anoMaximo = Year.now(clock).getValue() + 1;
+        if (ano < 1950 || ano > anoMaximo) {
+            throw new ValidacaoException("ano", "O ano deve estar entre 1950 e o ano seguinte.");
+        }
+    }
+
     private void validarPlacaDisponivel(String placa, Long idAtual) {
         if (placa == null) {
             return;
@@ -117,7 +131,9 @@ public class VeiculoService {
         repository.findByPlaca(placa)
                 .filter(existente -> idAtual == null || !existente.getId().equals(idAtual))
                 .ifPresent(existente -> {
-                    throw new BusinessException("Placa ja cadastrada.");
+                    // Mesma mensagem do contrato (docs/04) e no campo placa.
+                    String msg = "Já existe um veículo cadastrado com esta placa.";
+                    throw new BusinessException(msg, "placa", msg);
                 });
     }
 

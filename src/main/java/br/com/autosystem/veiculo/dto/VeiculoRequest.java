@@ -1,7 +1,6 @@
 package br.com.autosystem.veiculo.dto;
 
 import br.com.autosystem.veiculo.StatusVeiculo;
-import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -10,7 +9,6 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
-import java.time.Year;
 
 public record VeiculoRequest(
 
@@ -45,10 +43,6 @@ public record VeiculoRequest(
         // Opcional; ausente vira DISPONIVEL no servico.
         StatusVeiculo status
 ) {
-
-    // Limite superior do ano (ano atual + 1) nao cabe em anotacao estatica.
-    @AssertTrue(message = "O ano deve estar entre 1950 e o ano seguinte")
-    public boolean isAnoValido() {
-        return ano == null || (ano >= 1950 && ano <= Year.now().getValue() + 1);
-    }
+    // O intervalo do ano (1950..ano seguinte) e validado no VeiculoService, para a chave de
+    // erro sair como 'ano' (e nao 'ano_valido' de um @AssertTrue).
 }

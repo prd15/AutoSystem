@@ -3,6 +3,7 @@ package br.com.autosystem.veiculo;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
 import br.com.autosystem.venda.Venda;
@@ -24,6 +25,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -76,13 +78,22 @@ class VeiculoServiceTest {
     }
 
     @Test
-    void criar_comPlacaDuplicada_lancaBusinessException_eNaoSalva() {
+    void criar_comPlacaDuplicada_lancaBusinessException_comCampoPlaca_eNaoSalva() {
         when(repository.findByPlaca("ABC1D23")).thenReturn(Optional.of(new Veiculo()));
 
-        assertThatThrownBy(() -> service.criar(req("ABC1D23")))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("Placa ja cadastrada");
+        BusinessException ex = catchThrowableOfType(() -> service.criar(req("ABC1D23")), BusinessException.class);
+        assertThat(ex).hasMessageContaining("Já existe um veículo cadastrado com esta placa");
+        assertThat(ex.getCampos()).containsEntry("placa", "Já existe um veículo cadastrado com esta placa.");
+        verify(repository, never()).save(any());
+    }
 
+    @Test
+    void criar_comAnoForaDoIntervalo_lancaValidacao_comCampoAno_eNaoSalva() {
+        var req = new VeiculoRequest("Honda", "Civic", 1800, "Prata", 1000,
+                new BigDecimal("100000.00"), "ABC1D23", null);
+
+        ValidacaoException ex = catchThrowableOfType(() -> service.criar(req), ValidacaoException.class);
+        assertThat(ex.getCampos()).containsEntry("ano", "O ano deve estar entre 1950 e o ano seguinte.");
         verify(repository, never()).save(any());
     }
 

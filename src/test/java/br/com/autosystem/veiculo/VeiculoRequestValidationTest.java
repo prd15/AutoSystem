@@ -43,13 +43,8 @@ class VeiculoRequestValidationTest {
         assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("marca"));
     }
 
-    @Test
-    void anoForaDoIntervalo_geraViolacao() {
-        assertThat(validator.validate(base(1800, new BigDecimal("100000.00"), 1000, "ABC1D23", "Honda")))
-                .anyMatch(v -> v.getPropertyPath().toString().equals("anoValido"));
-        assertThat(validator.validate(base(3000, new BigDecimal("100000.00"), 1000, "ABC1D23", "Honda")))
-                .anyMatch(v -> v.getPropertyPath().toString().equals("anoValido"));
-    }
+    // O intervalo do ano passou a ser validado no VeiculoService (chave de erro 'ano'),
+    // entao esse caso e coberto por VeiculoServiceTest, nao pelo Bean Validation puro.
 
     @Test
     void precoZeroOuNegativo_geraViolacao() {
