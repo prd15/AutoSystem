@@ -3,6 +3,7 @@ package br.com.autosystem.veiculo;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
 import br.com.autosystem.venda.Venda;
@@ -24,6 +25,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,6 +50,11 @@ class VeiculoServiceTest {
     private VeiculoRequest req(String placa) {
         return new VeiculoRequest("Honda", "Civic EXL", 2021, "Prata", 1000,
                 new BigDecimal("100000.00"), placa, null);
+    }
+
+    private VeiculoRequest reqStatus(StatusVeiculo status, String placa) {
+        return new VeiculoRequest("Honda", "Civic EXL", 2021, "Prata", 1000,
+                new BigDecimal("100000.00"), placa, status);
     }
 
     private Veiculo veiculo(String marca, String modelo, StatusVeiculo status) {
@@ -84,6 +91,37 @@ class VeiculoServiceTest {
                 .hasMessageContaining("Placa ja cadastrada");
 
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void criar_comStatusVendido_lancaValidacao_comCampoStatus_eNaoSalva() {
+        ValidacaoException ex = catchThrowableOfType(
+                () -> service.criar(reqStatus(StatusVeiculo.VENDIDO, "")), ValidacaoException.class);
+
+        assertThat(ex.getCampos()).containsEntry("status", "Um veículo não pode ser cadastrado como vendido.");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void atualizar_veiculoComVenda_paraStatusNaoVendido_lancaBusiness_eNaoSalva() {
+        when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.of(new Venda()));
+
+        assertThatThrownBy(() -> service.atualizar(1L, reqStatus(StatusVeiculo.DISPONIVEL, "")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("não pode voltar ao estoque");
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void atualizar_veiculoComVenda_mantendoVendido_ehPermitido() {
+        when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.atualizar(1L, reqStatus(StatusVeiculo.VENDIDO, ""));
+
+        verify(repository).save(any(Veiculo.class));
     }
 
     @Test
