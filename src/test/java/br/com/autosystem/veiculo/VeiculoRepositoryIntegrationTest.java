@@ -35,7 +35,7 @@ class VeiculoRepositoryIntegrationTest extends IntegracaoTest {
         repository.save(veiculo("Fiat", "Argo", StatusVeiculo.VENDIDO, "70000.00", "CCC3C33"));
 
         List<Veiculo> disponiveis = repository.findAll(
-                VeiculoSpecification.comFiltros(null, StatusVeiculo.DISPONIVEL, null, null, null));
+                VeiculoSpecification.comFiltros(null, StatusVeiculo.DISPONIVEL, null, null, null, false));
         assertThat(disponiveis).hasSize(1);
         assertThat(disponiveis.get(0).getStatus()).isEqualTo(StatusVeiculo.DISPONIVEL);
 
@@ -49,11 +49,11 @@ class VeiculoRepositoryIntegrationTest extends IntegracaoTest {
         repository.save(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL, "100000.00", "HND1A11"));
         repository.save(veiculo("Toyota", "Corolla", StatusVeiculo.DISPONIVEL, "120000.00", "TYT2B22"));
 
-        assertThat(repository.findAll(VeiculoSpecification.comFiltros("hond", null, null, null, null)))
+        assertThat(repository.findAll(VeiculoSpecification.comFiltros("hond", null, null, null, null, false)))
                 .hasSize(1);
-        assertThat(repository.findAll(VeiculoSpecification.comFiltros("corolla", null, null, null, null)))
+        assertThat(repository.findAll(VeiculoSpecification.comFiltros("corolla", null, null, null, null, false)))
                 .hasSize(1);
-        assertThat(repository.findAll(VeiculoSpecification.comFiltros("tyt2", null, null, null, null)))
+        assertThat(repository.findAll(VeiculoSpecification.comFiltros("tyt2", null, null, null, null, false)))
                 .hasSize(1);
     }
 
@@ -63,7 +63,7 @@ class VeiculoRepositoryIntegrationTest extends IntegracaoTest {
         repository.save(veiculo("Toyota", "Corolla", StatusVeiculo.DISPONIVEL, "150000.00", "BBB2B22"));
 
         var filtrados = repository.findAll(VeiculoSpecification.comFiltros(
-                null, null, null, new BigDecimal("100000"), new BigDecimal("200000")));
+                null, null, null, new BigDecimal("100000"), new BigDecimal("200000"), false));
         assertThat(filtrados).hasSize(1);
         assertThat(filtrados.get(0).getMarca()).isEqualTo("Toyota");
     }
@@ -73,6 +73,19 @@ class VeiculoRepositoryIntegrationTest extends IntegracaoTest {
         repository.save(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL, "100000.00", null));
         repository.save(veiculo("Toyota", "Corolla", StatusVeiculo.DISPONIVEL, "120000.00", null));
         assertThat(repository.count()).isEqualTo(2);
+    }
+
+    @Test
+    void filtroVendavel_excluiVendidos() {
+        repository.save(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL, "100000.00", "AAA1A11"));
+        repository.save(veiculo("Toyota", "Corolla", StatusVeiculo.RESERVADO, "120000.00", "BBB2B22"));
+        repository.save(veiculo("Fiat", "Argo", StatusVeiculo.VENDIDO, "70000.00", "CCC3C33"));
+
+        var vendaveis = repository.findAll(
+                VeiculoSpecification.comFiltros(null, null, null, null, null, true));
+
+        assertThat(vendaveis).hasSize(2);
+        assertThat(vendaveis).noneMatch(v -> v.getStatus() == StatusVeiculo.VENDIDO);
     }
 
     @Test
