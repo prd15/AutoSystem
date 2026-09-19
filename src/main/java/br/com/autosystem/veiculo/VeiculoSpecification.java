@@ -15,9 +15,14 @@ public final class VeiculoSpecification {
     }
 
     public static Specification<Veiculo> comFiltros(String busca, StatusVeiculo status, String marca,
-                                                    BigDecimal precoMin, BigDecimal precoMax) {
+                                                    BigDecimal precoMin, BigDecimal precoMax, boolean vendavel) {
         return (root, query, cb) -> {
             List<Predicate> predicados = new ArrayList<>();
+
+            if (vendavel) {
+                // Vendaveis = tudo que nao esta vendido (para a tela de registro de venda).
+                predicados.add(cb.notEqual(root.get("status"), StatusVeiculo.VENDIDO));
+            }
 
             if (busca != null && !busca.isBlank()) {
                 String like = "%" + busca.trim().toLowerCase() + "%";

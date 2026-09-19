@@ -35,9 +35,13 @@ public class VeiculoController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String marca,
             @RequestParam(name = "preco_min", required = false) BigDecimal precoMin,
-            @RequestParam(name = "preco_max", required = false) BigDecimal precoMax) {
+            @RequestParam(name = "preco_max", required = false) BigDecimal precoMax,
+            @RequestParam(required = false, defaultValue = "dias") String ordem,
+            @RequestParam(required = false, defaultValue = "asc") String dir,
+            @RequestParam(required = false, defaultValue = "false") boolean vendavel) {
         StatusVeiculo statusFiltro = StatusVeiculo.fromValor(status); // null-safe; invalido -> 400
-        return service.listar(busca, statusFiltro, marca, precoMin, precoMax);
+        // Paginacao (pagina/tamanho) fica de fora por decisao do P.O. -> parametros ignorados.
+        return service.listar(busca, statusFiltro, marca, precoMin, precoMax, ordem, dir, vendavel);
     }
 
     @GetMapping("/marcas")
