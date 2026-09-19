@@ -2,6 +2,7 @@ package br.com.autosystem.veiculo;
 
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.dto.VeiculoListaResponse;
 import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
@@ -60,6 +61,10 @@ public class VeiculoService {
 
     @Transactional
     public VeiculoResponse criar(VeiculoRequest req) {
+        // Um veiculo nao nasce vendido: 'vendido' e consequencia de uma venda, nao status inicial.
+        if (req.status() == StatusVeiculo.VENDIDO) {
+            throw new ValidacaoException("status", "Um veículo não pode ser cadastrado como vendido.");
+        }
         Veiculo veiculo = new Veiculo();
         aplicar(req, veiculo);
         validarPlacaDisponivel(veiculo.getPlaca(), null);
@@ -70,6 +75,11 @@ public class VeiculoService {
     public VeiculoResponse atualizar(Long id, VeiculoRequest req) {
         Veiculo veiculo = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Veiculo nao encontrado."));
+        // Regra: veiculo com venda registrada nao volta ao estoque -> so pode continuar 'vendido'.
+        if (req.status() != StatusVeiculo.VENDIDO && vendaRepository.findByVeiculoId(id).isPresent()) {
+            throw new BusinessException(
+                    "Este veículo possui uma venda registrada e não pode voltar ao estoque.");
+        }
         aplicar(req, veiculo);
         validarPlacaDisponivel(veiculo.getPlaca(), id);
         return toResponse(repository.save(veiculo));
