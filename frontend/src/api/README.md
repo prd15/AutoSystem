@@ -1,13 +1,15 @@
 # `src/api` — camada de acesso ao back-end
 
-Funções tipadas, uma por endpoint, seguindo `docs/04-contrato-de-api.md`. As telas ainda
-usam o estado em memória de `src/data/store.ts`; esta pasta é o ponto de encaixe para o
-back-end Spring Boot.
+Funções tipadas, uma por endpoint, seguindo `docs/04-contrato-de-api.md`.
+
+As telas devem consumir os dados do back-end por esta camada, sem acessar diretamente
+o estado em memória de `src/data/store.ts`. O Estoque é a implementação piloto desse
+padrão e serve como referência para a migração das demais telas.
 
 | Arquivo | Conteúdo |
 |---|---|
 | `client.ts` | `fetch` com base `/api`, JSON, query string, `ApiError` com `status`, `campos` e `dados` |
-| `tipos.ts` | DTOs de transporte. Dinheiro é `Decimal` (`number` no JSON) e data é `yyyy-mm-dd` |
+| `tipos.ts` | DTOs de transporte. Dinheiro é `Decimal` (`number` no JSON); datas sem hora usam `DataISO` (`yyyy-mm-dd`) e timestamps usam `DataHoraISO` |
 | `veiculos.ts`, `clientes.ts`, `vendas.ts`, `usuarios.ts`, `indicadores.ts` | Recursos tipados da API |
 | `financeiro.ts` | Lançamentos, resumo, comissões e financiamentos |
 
@@ -42,40 +44,101 @@ back-end Spring Boot.
 | `comissoes` / `pagarComissoes` | `financeiroApi.comissoes.listar` / `pagar` | `GET /api/comissoes` / `POST /api/comissoes/pagar` |
 | `financiamentos` / `criarFinanciamento` / `registrarParcelaPaga` | `financeiroApi.financiamentos.*` | `GET` / `POST` / `PATCH .../parcela` |
 
-## Como ligar uma tela
+## Padrão para ligar uma tela à API
 
-1. Trocar a leitura síncrona do `store` por um `useEffect` (ou React Query, se a equipe
-   preferir) chamando a função equivalente daqui, com estado de carregamento e erro.
-2. Valores monetários já são transportados como `number` no JSON. Não é necessária
+O padrão adotado no piloto de Estoque é `useEffect + AbortController`.
+
+1. A leitura da API fica em um `useEffect`.
+2. Toda requisição de leitura que aceitar `AbortSignal` deve ser cancelada no cleanup
+   do efeito para evitar que uma resposta antiga atualize a tela.
+3. A tela deve representar separadamente os estados de carregamento, erro e lista vazia.
+4. Valores monetários são transportados como `number` no JSON. Não é necessária
    conversão entre string decimal e `number` na camada de API.
-3. Nos formulários, capturar `ApiError`: `erro` vai para o toast, `campos` vai para os
-   erros por campo, que já existem em `Field`.
-4. Ao gravar, recarregar a lista (ou atualizar o item na memória) em vez de confiar no
-   `useEstado()`.
+5. Nos formulários, `ApiError.message` deve ser exibido ao usuário e `ApiError.campos`
+   deve alimentar os erros dos respectivos campos.
+6. Conflitos retornados pelo servidor devem ser tratados pelo `status` e, quando
+   necessário, pelos dados adicionais disponíveis em `ApiError.dados`.
+7. Depois de criar, editar ou excluir um recurso, a tela deve recarregar os dados pela
+   API. Não deve assumir que o estado local representa o estado persistido no servidor.
+8. O `store` não deve ser usado como fonte paralela dos dados de uma tela já migrada.
 
-Exemplo mínimo:
+Exemplo de leitura:
 
 ```ts
-import { ApiError, veiculosApi } from "@/api"
+import { useEffect, useState } from "react"
+
+import { ApiError, veiculosApi, type VeiculoDTO } from "@/api"
 
 const [lista, setLista] = useState<VeiculoDTO[]>([])
+const [carregando, setCarregando] = useState(true)
 const [erro, setErro] = useState<string | null>(null)
 
 useEffect(() => {
-  const ctrl = new AbortController()
+  const controller = new AbortController()
 
-  veiculosApi
-    .listar({ busca, status }, ctrl.signal)
-    .then((r) => setLista(r.itens))
-    .catch((e) => {
-      if (!(e instanceof DOMException)) {
-        setErro(e instanceof ApiError ? e.message : "Erro inesperado.")
+  const carregar = async () => {
+    setCarregando(true)
+    setErro(null)
+
+    try {
+      const resposta = await veiculosApi.listar(
+        { busca, status },
+        controller.signal,
+      )
+
+      if (!controller.signal.aborted) {
+        setLista(resposta.itens)
       }
-    })
+    } catch (e) {
+      if (controller.signal.aborted) return
 
-  return () => ctrl.abort()
+      setErro(
+        e instanceof ApiError
+          ? e.message
+          : "Não foi possível carregar os dados.",
+      )
+    } finally {
+      if (!controller.signal.aborted) {
+        setCarregando(false)
+      }
+    }
+  }
+
+  void carregar()
+
+  return () => controller.abort()
 }, [busca, status])
 ```
+
+Exemplo de mutação:
+
+```ts
+try {
+  await veiculosApi.atualizar(id, dados)
+  await recarregar()
+} catch (e) {
+  if (e instanceof ApiError) {
+    toast.error(e.message)
+    setErros(e.campos)
+  }
+}
+```
+
+## Piloto: Estoque
+
+A tela de Estoque é a referência inicial para a migração das demais telas.
+
+Ela deve:
+
+- carregar veículos pela `veiculosApi`;
+- enviar filtros e ordenação para a API;
+- representar carregamento, erro e resultado vazio;
+- criar e editar veículos pela API;
+- excluir pela API e tratar `409` quando houver venda vinculada;
+- usar os erros de campo enviados pelo servidor nos formulários;
+- recarregar a listagem depois de uma mutação concluída;
+- manter o vendedor sem ações administrativas de cadastro, edição e exclusão;
+- não depender de `@/data/store` para dados de veículos.
 
 ## Usuários
 
