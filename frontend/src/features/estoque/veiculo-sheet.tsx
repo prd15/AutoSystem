@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
+import {
+  ApiError,
+  veiculosApi,
+  type VeiculoDTO,
+  type VeiculoEntrada,
+} from "@/api"
 import { Field } from "@/components/field"
 import { StatusDot } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
@@ -20,26 +26,16 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import {
-  ORDEM_STATUS,
-  ROTULO_STATUS,
-  store,
-  type Cambio,
-  type Combustivel,
-  type Status,
-  type Veiculo,
-} from "@/data/store"
 import { moedaCampo, paraNumero } from "@/lib/format"
+
+type Status = VeiculoDTO["status"]
 
 type Form = {
   marca: string
   modelo: string
-  versao: string
   ano: string
   cor: string
   quilometragem: string
-  combustivel: Combustivel | ""
-  cambio: Cambio | ""
   preco: string
   placa: string
   status: Status
@@ -50,15 +46,20 @@ type Erros = Partial<Record<keyof Form, string>>
 const vazio: Form = {
   marca: "",
   modelo: "",
-  versao: "",
   ano: "",
   cor: "",
   quilometragem: "",
-  combustivel: "",
-  cambio: "",
   preco: "",
   placa: "",
   status: "disponivel",
+}
+
+const ORDEM_STATUS: Status[] = ["disponivel", "reservado", "vendido"]
+
+const ROTULO_STATUS: Record<Status, string> = {
+  disponivel: "Disponível",
+  reservado: "Reservado",
+  vendido: "Vendido",
 }
 
 const MARCAS_SUGERIDAS = [
@@ -75,45 +76,20 @@ const MARCAS_SUGERIDAS = [
   "Volkswagen",
 ]
 
-const COMBUSTIVEIS: Array<{
-  valor: Combustivel
-  rotulo: string
-}> = [
-  { valor: "gasolina", rotulo: "Gasolina" },
-  { valor: "etanol", rotulo: "Etanol" },
-  { valor: "flex", rotulo: "Flex" },
-  { valor: "diesel", rotulo: "Diesel" },
-  { valor: "hibrido", rotulo: "Híbrido" },
-  { valor: "eletrico", rotulo: "Elétrico" },
-]
-
-const CAMBIOS: Array<{
-  valor: Cambio
-  rotulo: string
-}> = [
-  { valor: "manual", rotulo: "Manual" },
-  { valor: "automatico", rotulo: "Automático" },
-  { valor: "automatizado", rotulo: "Automatizado" },
-  { valor: "cvt", rotulo: "CVT" },
-]
-
-function deVeiculo(v: Veiculo): Form {
+function deVeiculo(v: VeiculoDTO): Form {
   return {
     marca: v.marca,
     modelo: v.modelo,
-    versao: v.versao ?? "",
     ano: String(v.ano),
     cor: v.cor,
     quilometragem: String(v.quilometragem),
-    combustivel: v.combustivel ?? "",
-    cambio: v.cambio ?? "",
     preco: moedaCampo(v.preco),
-    placa: v.placa,
+    placa: v.placa ?? "",
     status: v.status,
   }
 }
 
-function validar(f: Form, idAtual?: number): Erros {
+function validar(f: Form): Erros {
   const e: Erros = {}
   const anoMax = new Date().getFullYear() + 1
 
@@ -127,10 +103,6 @@ function validar(f: Form, idAtual?: number): Erros {
     e.modelo = "Informe o modelo."
   } else if (f.modelo.trim().length > 50) {
     e.modelo = "O modelo deve ter até 50 caracteres."
-  }
-
-  if (f.versao.trim().length > 50) {
-    e.versao = "A versão deve ter até 50 caracteres."
   }
 
   const ano = Number(f.ano)
@@ -168,11 +140,34 @@ function validar(f: Form, idAtual?: number): Erros {
 
   if (placa && !/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(placa)) {
     e.placa = "Use o formato ABC1D23 ou ABC1234."
-  } else if (placa && store.placaEmUso(placa, idAtual)) {
-    e.placa = "Já existe um veículo cadastrado com esta placa."
   }
 
   return e
+}
+
+function errosDaApi(campos: Record<string, string>): Erros {
+  const chaves: Array<keyof Form> = [
+    "marca",
+    "modelo",
+    "ano",
+    "cor",
+    "quilometragem",
+    "preco",
+    "placa",
+    "status",
+  ]
+
+  const erros: Erros = {}
+
+  for (const chave of chaves) {
+    const mensagem = campos[chave]
+
+    if (mensagem) {
+      erros[chave] = mensagem
+    }
+  }
+
+  return erros
 }
 
 export function VeiculoSheet({
@@ -180,17 +175,20 @@ export function VeiculoSheet({
   onOpenChange,
   veiculo,
   statusInicial = "disponivel",
+  onSalvo,
 }: {
   aberto: boolean
   onOpenChange: (v: boolean) => void
-  veiculo: Veiculo | null
+  veiculo: VeiculoDTO | null
   statusInicial?: Status
+  onSalvo: () => void | Promise<void>
 }) {
   const editando = veiculo !== null
 
   const [form, setForm] = useState<Form>(vazio)
   const [erros, setErros] = useState<Erros>({})
   const [tocado, setTocado] = useState(false)
+  const [salvando, setSalvando] = useState(false)
 
   useEffect(() => {
     if (aberto) {
@@ -205,6 +203,7 @@ export function VeiculoSheet({
 
       setErros({})
       setTocado(false)
+      setSalvando(false)
     }
   }, [aberto, veiculo, statusInicial])
 
@@ -218,17 +217,19 @@ export function VeiculoSheet({
         }
 
         if (tocado) {
-          setErros(validar(novo, veiculo?.id))
+          setErros(validar(novo))
         }
 
         return novo
       })
     }
 
-  const salvar = (e: React.FormEvent) => {
+  const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const encontrados = validar(form, veiculo?.id)
+    if (salvando) return
+
+    const encontrados = validar(form)
 
     setErros(encontrados)
     setTocado(true)
@@ -243,35 +244,68 @@ export function VeiculoSheet({
       return
     }
 
-    const dados = {
+    const placa = form.placa
+      .replace(/[^A-Z0-9]/gi, "")
+      .toUpperCase()
+
+    const dados: VeiculoEntrada = {
       marca: form.marca.trim(),
       modelo: form.modelo.trim(),
-      versao: form.versao.trim() || undefined,
       ano: Number(form.ano),
       cor: form.cor.trim(),
       quilometragem: paraNumero(form.quilometragem)!,
-      combustivel: form.combustivel || undefined,
-      cambio: form.cambio || undefined,
       preco: paraNumero(form.preco)!,
-      placa: form.placa.replace(/[^A-Z0-9]/gi, "").toUpperCase(),
+      placa: placa || null,
       status: form.status,
     }
 
-    if (editando) {
-      store.atualizarVeiculo(veiculo.id, dados)
+    setSalvando(true)
 
-      toast.success("Veículo atualizado", {
-        description: `${dados.marca} ${dados.modelo}`,
-      })
-    } else {
-      store.criarVeiculo(dados)
+    try {
+      if (editando) {
+        await veiculosApi.atualizar(veiculo.id, dados)
 
-      toast.success("Veículo cadastrado", {
-        description: `${dados.marca} ${dados.modelo} foi adicionado ao estoque.`,
-      })
+        toast.success("Veículo atualizado", {
+          description: `${dados.marca} ${dados.modelo}`,
+        })
+      } else {
+        await veiculosApi.criar(dados)
+
+        toast.success("Veículo cadastrado", {
+          description: `${dados.marca} ${dados.modelo} foi adicionado ao estoque.`,
+        })
+      }
+
+      onOpenChange(false)
+      await onSalvo()
+    } catch (erro) {
+      if (erro instanceof ApiError) {
+        const errosCampos = errosDaApi(erro.campos)
+
+        if (Object.keys(errosCampos).length > 0) {
+          setErros((atuais) => ({
+            ...atuais,
+            ...errosCampos,
+          }))
+
+          const primeiro = Object.keys(errosCampos)[0]
+
+          if (primeiro) {
+            document.getElementById(`campo-${primeiro}`)?.focus()
+          }
+        }
+
+        toast.error("Não foi possível salvar o veículo", {
+          description: erro.message,
+        })
+      } else {
+        toast.error("Não foi possível salvar o veículo", {
+          description: "Ocorreu um erro inesperado. Tente novamente.",
+        })
+      }
+    } finally {
+      setSalvando(false)
     }
-
-    onOpenChange(false)
   }
 
   return (
@@ -337,24 +371,6 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label="Versão"
-                erro={erros.versao}
-                opcional
-                dica="Ex.: EXL, LTZ, Limited."
-              >
-                {(p) => (
-                  <Input
-                    {...p}
-                    id="campo-versao"
-                    value={form.versao}
-                    onChange={(e) => campo("versao")(e.target.value)}
-                    placeholder="EXL"
-                    maxLength={50}
-                  />
-                )}
-              </Field>
-
               <Field label="Ano" erro={erros.ano}>
                 {(p) => (
                   <Input
@@ -372,9 +388,7 @@ export function VeiculoSheet({
                   />
                 )}
               </Field>
-            </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Cor" erro={erros.cor}>
                 {(p) => (
                   <Input
@@ -387,7 +401,9 @@ export function VeiculoSheet({
                   />
                 )}
               </Field>
+            </div>
 
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field
                 label="Quilometragem"
                 erro={erros.quilometragem}
@@ -414,66 +430,31 @@ export function VeiculoSheet({
                   </div>
                 )}
               </Field>
-            </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Combustível">
+              <Field label="Preço" erro={erros.preco}>
                 {(p) => (
-                  <Select
-                    value={form.combustivel}
-                    onValueChange={(valor) =>
-                      campo("combustivel")(valor as Combustivel)
-                    }
-                  >
-                    <SelectTrigger
-                      id="campo-combustivel"
-                      className="w-full"
-                      aria-describedby={p["aria-describedby"]}
-                    >
-                      <SelectValue placeholder="Selecione" />
-                    </SelectTrigger>
+                  <div className="relative">
+                    <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]">
+                      R$
+                    </span>
 
-                    <SelectContent className="glass shadow-pop">
-                      {COMBUSTIVEIS.map((item) => (
-                        <SelectItem
-                          key={item.valor}
-                          value={item.valor}
-                        >
-                          {item.rotulo}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
+                    <Input
+                      {...p}
+                      id="campo-preco"
+                      inputMode="decimal"
+                      className="tabular pl-9"
+                      value={form.preco}
+                      onChange={(e) => campo("preco")(e.target.value)}
+                      onBlur={() => {
+                        const numero = paraNumero(form.preco)
 
-              <Field label="Câmbio">
-                {(p) => (
-                  <Select
-                    value={form.cambio}
-                    onValueChange={(valor) =>
-                      campo("cambio")(valor as Cambio)
-                    }
-                  >
-                    <SelectTrigger
-                      id="campo-cambio"
-                      className="w-full"
-                      aria-describedby={p["aria-describedby"]}
-                    >
-                      <SelectValue placeholder="Selecione" />
-                    </SelectTrigger>
-
-                    <SelectContent className="glass shadow-pop">
-                      {CAMBIOS.map((item) => (
-                        <SelectItem
-                          key={item.valor}
-                          value={item.valor}
-                        >
-                          {item.rotulo}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                        if (numero !== null) {
+                          campo("preco")(moedaCampo(numero))
+                        }
+                      }}
+                      placeholder="0,00"
+                    />
+                  </div>
                 )}
               </Field>
             </div>
@@ -504,38 +485,7 @@ export function VeiculoSheet({
                 )}
               </Field>
 
-              <Field label="Preço" erro={erros.preco}>
-                {(p) => (
-                  <div className="relative">
-                    <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]">
-                      R$
-                    </span>
-
-                    <Input
-                      {...p}
-                      id="campo-preco"
-                      inputMode="decimal"
-                      className="tabular pl-9"
-                      value={form.preco}
-                      onChange={(e) =>
-                        campo("preco")(e.target.value)
-                      }
-                      onBlur={() => {
-                        const numero = paraNumero(form.preco)
-
-                        if (numero !== null) {
-                          campo("preco")(moedaCampo(numero))
-                        }
-                      }}
-                      placeholder="0,00"
-                    />
-                  </div>
-                )}
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1">
-              <Field label="Status">
+              <Field label="Status" erro={erros.status}>
                 {(p) => (
                   <Select
                     value={form.status}
@@ -573,6 +523,7 @@ export function VeiculoSheet({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
+              disabled={salvando}
             >
               Cancelar
             </Button>
@@ -580,8 +531,13 @@ export function VeiculoSheet({
             <Button
               type="submit"
               className="min-w-28"
+              disabled={salvando}
             >
-              {editando ? "Salvar alterações" : "Cadastrar"}
+              {salvando
+                ? "Salvando..."
+                : editando
+                  ? "Salvar alterações"
+                  : "Cadastrar"}
             </Button>
           </SheetFooter>
         </form>

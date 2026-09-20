@@ -2,7 +2,7 @@
  * Tipos do contrato HTTP (`docs/04-contrato-de-api.md`).
  *
  * São o formato de transporte usado entre o front e a API.
- * Dinheiro trafega como número no JSON e datas como `yyyy-mm-dd`.
+ * Dinheiro trafega como número no JSON e datas em formato ISO.
  *
  * Esta camada não depende de `data/store.ts`, para que o mock possa ser
  * removido futuramente sem afetar o contrato HTTP.
