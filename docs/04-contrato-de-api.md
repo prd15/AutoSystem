@@ -107,6 +107,40 @@ Toda resposta de cliente (listagem, `GET /{id}`, `POST`, `PUT`) traz os campos d
 Calculados com **`LEFT JOIN` em vendas** (`count`/`sum`/`max`) numa única consulta — sem N+1.
 Cliente sem compra vem com `compras: 0`, `total_gasto: 0.00` e `ultima_compra: null` (campos presentes).
 
+## Funcionários
+
+Origem: `store.ts` (`Funcionario`) e `funcionarios-page.tsx`. **Não há DELETE** — desligar é
+mudar o `status` para `inativo`.
+
+| Método | Rota | Quem | Notas |
+|---|---|---|---|
+| `GET` | `/api/funcionarios` | admin, gerente¹ | Todos, ordenados por nome |
+| `GET` | `/api/funcionarios/vendedores-ativos` | todos | Cargo `vendedor` e status `ativo`; item `{id, nome, comissao}` |
+| `POST` | `/api/funcionarios` | admin, gerente¹ | `201` com o funcionário; `409` `campos.cpf`; `422` por campo |
+| `PUT` | `/api/funcionarios/{id}` | admin, gerente¹ | `200` · `404` · `409` `campos.cpf` · `422` |
+
+Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, data_admissao}`.
+`cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
+`status` ∈ (`ativo` \| `inativo`), padrão `ativo`. `nome`, `cpf`, `telefone`, `cargo` e
+`data_admissao` são obrigatórios; `cpf` aceita máscara e é guardado só com os 11 dígitos
+(unicidade comparada pelos dígitos); `comissao ≥ 0` e, se `cargo ≠ vendedor`, é gravada como `0`.
+`409` com `campos.cpf` "Já existe um funcionário cadastrado com este CPF." (no `PUT`, "…outro
+funcionário…"). Valor de `cargo`/`status` fora da lista → `400`.
+
+```json
+{ "id": 1, "nome": "Patrícia Gomes", "cpf": "12345678910", "telefone": "(34) 99999-1001",
+  "email": "patricia@autosystem.com.br", "cargo": "vendedor", "comissao": 1.50,
+  "status": "ativo", "data_admissao": "2025-02-10", "acesso": null }
+```
+
+`acesso` descreve a conta de login (`{email, perfil, ativo}`) ou `null` quando o funcionário
+ainda não tem acesso. O vínculo usuário↔funcionário entra no **card B2**; até lá `acesso` é
+sempre `null`.
+
+> ¹ O controle de acesso por perfil (admin/gerente) depende do login e será ligado no **card
+> B3**; enquanto não existe autenticação, as rotas ficam abertas (marcado com `TODO(card B3)`
+> no controller).
+
 ## Vendas
 
 ### `GET /api/vendas`
