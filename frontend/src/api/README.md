@@ -9,7 +9,7 @@ padrão e serve como referência para a migração das demais telas.
 | Arquivo | Conteúdo |
 |---|---|
 | `client.ts` | `fetch` com base `/api`, JSON, query string, `ApiError` com `status`, `campos` e `dados` |
-| `tipos.ts` | DTOs de transporte. Dinheiro é `Decimal` (`number` no JSON); datas sem hora usam `DataISO` (`yyyy-mm-dd`) e timestamps usam `DataHoraISO` |
+| `tipos.ts` | DTOs de transporte. Dinheiro é `Decimal` (`number` no JSON); toda data é `DataISO` (`yyyy-mm-dd`), sem hora — inclusive `criado_em` e `atualizado_em` |
 | `veiculos.ts`, `clientes.ts`, `vendas.ts`, `usuarios.ts`, `indicadores.ts` | Recursos tipados da API |
 | `financeiro.ts` | Lançamentos, resumo, comissões e financiamentos |
 
