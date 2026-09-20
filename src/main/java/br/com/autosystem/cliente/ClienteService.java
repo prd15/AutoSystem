@@ -57,17 +57,23 @@ public class ClienteService {
         String termo = busca.trim();
         String termoCpf = soDigitos(termo);
         // CPF e guardado so com digitos; por isso a comparacao usa o termo sem mascara.
+        // ESCAPE '\' + escaparLike: '%' e '_' digitados sao literais, nao curingas.
         return jdbcClient.sql(SQL_BASE + """
-                         WHERE c.nome ILIKE :like
-                            OR COALESCE(c.email, '') ILIKE :like
-                            OR (:cpf <> '' AND c.cpf LIKE :likeCpf)
+                         WHERE c.nome ILIKE :like ESCAPE '\\'
+                            OR COALESCE(c.email, '') ILIKE :like ESCAPE '\\'
+                            OR (:cpf <> '' AND c.cpf LIKE :likeCpf ESCAPE '\\')
                          GROUP BY c.id
                          ORDER BY c.nome
                         """)
-                .param("like", "%" + termo + "%")
+                .param("like", "%" + escaparLike(termo) + "%")
                 .param("cpf", termoCpf)
-                .param("likeCpf", "%" + termoCpf + "%")
+                .param("likeCpf", "%" + escaparLike(termoCpf) + "%")
                 .query(MAPPER).list();
+    }
+
+    // Escapa os curingas do LIKE ('%' e '_') e o proprio '\' para tratar o termo como literal.
+    private String escaparLike(String termo) {
+        return termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     @Transactional(readOnly = true)
