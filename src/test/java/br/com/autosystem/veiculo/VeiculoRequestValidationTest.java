@@ -70,4 +70,10 @@ class VeiculoRequestValidationTest {
                 new BigDecimal("100000.00"), "ABC1D23", null, "x".repeat(51), null, null);
         assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("versao"));
     }
+
+    @Test
+    void precoComMaisDeDuasCasas_geraViolacao() {
+        var req = base(2021, new BigDecimal("100000.999"), 1000, "ABC1D23", "Honda");
+        assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("preco"));
+    }
 }

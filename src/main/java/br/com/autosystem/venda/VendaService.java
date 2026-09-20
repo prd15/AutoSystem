@@ -71,7 +71,9 @@ public class VendaService {
             throw new BusinessException("Este veiculo ja foi vendido.");
         }
 
-        validarDesconto(veiculo.getPreco(), req.valorVenda(), req.formaPagamento());
+        // Arredonda o dinheiro na entrada (2 casas) para o que grava e o que valida/devolve baterem.
+        BigDecimal valorVenda = req.valorVenda().setScale(2, RoundingMode.HALF_UP);
+        validarDesconto(veiculo.getPreco(), valorVenda, req.formaPagamento());
 
         // TODO(card D1): forma_pagamento hoje so e usada para validar o desconto; ainda nao e
         // persistida na venda (a entidade nao tem a coluna). Persistir quando o D1 entrar.
@@ -79,7 +81,7 @@ public class VendaService {
         venda.setVeiculo(veiculo);
         venda.setCliente(cliente);
         venda.setVendedor(req.vendedor().trim());
-        venda.setValorVenda(req.valorVenda());
+        venda.setValorVenda(valorVenda);
         venda.setDataVenda(req.dataVenda());
         Venda salva = vendaRepository.save(venda);
 

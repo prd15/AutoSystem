@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Year;
@@ -134,7 +135,7 @@ public class VeiculoService {
         v.setAno(req.ano());
         v.setCor(req.cor().trim());
         v.setQuilometragem(req.quilometragem());
-        v.setPreco(req.preco());
+        v.setPreco(req.preco().setScale(2, RoundingMode.HALF_UP));
         v.setPlaca(normalizarPlaca(req.placa()));
         v.setStatus(req.status() != null ? req.status() : StatusVeiculo.DISPONIVEL);
         v.setVersao(req.versao() == null || req.versao().isBlank() ? null : req.versao().trim());

@@ -81,6 +81,21 @@ class VendaServiceTest {
     }
 
     @Test
+    void registrar_arredondaValorVendaParaDuasCasas() {
+        Veiculo v = veiculo(StatusVeiculo.DISPONIVEL);
+        when(veiculoRepository.findById(1L)).thenReturn(Optional.of(v));
+        when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
+        when(vendaRepository.save(any(Venda.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var req = new VendaRequest(1L, 2L, "Alan Ferreira", new BigDecimal("95000.5"),
+                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA);
+        var resp = service.registrar(req);
+
+        assertThat(resp.valorVenda()).isEqualByComparingTo("95000.50");
+        assertThat(resp.valorVenda().scale()).isEqualTo(2);
+    }
+
+    @Test
     void registrar_veiculoJaVendido_lancaBusinessException_eNaoSalva() {
         when(veiculoRepository.findById(1L)).thenReturn(Optional.of(veiculo(StatusVeiculo.VENDIDO)));
         when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
