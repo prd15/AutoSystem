@@ -52,6 +52,11 @@ class VeiculoServiceTest {
                 new BigDecimal("100000.00"), placa, null);
     }
 
+    private VeiculoRequest reqStatus(StatusVeiculo status, String placa) {
+        return new VeiculoRequest("Honda", "Civic EXL", 2021, "Prata", 1000,
+                new BigDecimal("100000.00"), placa, status);
+    }
+
     private Veiculo veiculo(String marca, String modelo, StatusVeiculo status) {
         Veiculo v = new Veiculo();
         v.setMarca(marca);
@@ -95,6 +100,37 @@ class VeiculoServiceTest {
         ValidacaoException ex = catchThrowableOfType(() -> service.criar(req), ValidacaoException.class);
         assertThat(ex.getCampos()).containsEntry("ano", "O ano deve estar entre 1950 e o ano seguinte.");
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void criar_comStatusVendido_lancaValidacao_comCampoStatus_eNaoSalva() {
+        ValidacaoException ex = catchThrowableOfType(
+                () -> service.criar(reqStatus(StatusVeiculo.VENDIDO, "")), ValidacaoException.class);
+
+        assertThat(ex.getCampos()).containsEntry("status", "Um veículo não pode ser cadastrado como vendido.");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void atualizar_veiculoComVenda_paraStatusNaoVendido_lancaBusiness_eNaoSalva() {
+        when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.of(new Venda()));
+
+        assertThatThrownBy(() -> service.atualizar(1L, reqStatus(StatusVeiculo.DISPONIVEL, "")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("não pode voltar ao estoque");
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void atualizar_veiculoComVenda_mantendoVendido_ehPermitido() {
+        when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.atualizar(1L, reqStatus(StatusVeiculo.VENDIDO, ""));
+
+        verify(repository).save(any(Veiculo.class));
     }
 
     @Test
