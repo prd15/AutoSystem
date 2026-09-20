@@ -1,19 +1,20 @@
 package br.com.autosystem.usuario.dto;
 
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.usuario.Perfil;
 import br.com.autosystem.usuario.Usuario;
 
-import java.time.Instant;
+import java.time.LocalDate;
 
-// Dados de saida. Nunca inclui a senha. JSON sai em snake_case (config global).
+// Dados de saida. Nunca inclui a senha. JSON em snake_case; datas em yyyy-mm-dd.
 public record UsuarioResponse(
         Long id,
         String nome,
         String email,
         Perfil perfil,
         Boolean ativo,
-        Instant criadoEm,
-        Instant atualizadoEm
+        LocalDate criadoEm,
+        LocalDate atualizadoEm
 ) {
     public static UsuarioResponse from(Usuario u) {
         return new UsuarioResponse(
@@ -22,8 +23,8 @@ public record UsuarioResponse(
                 u.getEmail(),
                 u.getPerfil(),
                 u.getAtivo(),
-                u.getCriadoEm(),
-                u.getAtualizadoEm()
+                Fuso.dataDe(u.getCriadoEm()),
+                Fuso.dataDe(u.getAtualizadoEm())
         );
     }
 }

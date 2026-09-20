@@ -1,0 +1,40 @@
+package br.com.autosystem.commons;
+
+import br.com.autosystem.IntegracaoTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// Contrato: as datas saem em yyyy-mm-dd (sem hora), como o front espera (ex.: dataBR faz split("-")).
+@AutoConfigureMockMvc
+class DataFormatoContratoTest extends IntegracaoTest {
+
+    private static final String ISO_DATA = "\\d{4}-\\d{2}-\\d{2}";
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Test
+    void clienteCriado_temCriadoEmEmYyyyMmDd() throws Exception {
+        String corpo = "{\"nome\":\"Ana Souza\",\"cpf\":\"529.982.247-25\",\"telefone\":\"(34) 99999-0000\",\"email\":\"ana@x.com\"}";
+        mockMvc.perform(post("/api/clientes").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)));
+    }
+
+    @Test
+    void veiculoCriado_temCriadoEmEmYyyyMmDd() throws Exception {
+        String corpo = "{\"marca\":\"Honda\",\"modelo\":\"Civic\",\"ano\":2022,\"cor\":\"Prata\","
+                + "\"quilometragem\":1000,\"preco\":100000.00,\"placa\":\"ABC1D23\",\"status\":\"disponivel\"}";
+        mockMvc.perform(post("/api/veiculos").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)));
+    }
+}

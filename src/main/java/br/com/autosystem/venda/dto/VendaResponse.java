@@ -1,9 +1,9 @@
 package br.com.autosystem.venda.dto;
 
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.venda.Venda;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 
 // Saida do historico de vendas: traz veiculo e cliente embutidos (evita N+1 no front)
@@ -16,7 +16,7 @@ public record VendaResponse(
         BigDecimal diferenca,
         VeiculoBreve veiculo,
         ClienteBreve cliente,
-        Instant criadoEm
+        LocalDate criadoEm
 ) {
 
     public record VeiculoBreve(Long id, String marca, String modelo, Integer ano, String placa, BigDecimal preco) {
@@ -41,7 +41,7 @@ public record VendaResponse(
                         v.getVeiculo().getPlaca(),
                         v.getVeiculo().getPreco()),
                 new ClienteBreve(v.getCliente().getId(), v.getCliente().getNome()),
-                v.getCriadoEm()
+                Fuso.dataDe(v.getCriadoEm())
         );
     }
 }
