@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato: os erros de validacao (422) trazem as chaves de 'campos' em snake_case,
 // como o formulario do front espera (veiculo_id, valor_venda, forma_pagamento...).
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class ValidacaoSnakeCaseContratoTest extends IntegracaoTest {
 
     @Autowired

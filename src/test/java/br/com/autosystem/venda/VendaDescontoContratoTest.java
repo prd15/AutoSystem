@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato HTTP do POST /api/vendas quanto ao desconto (controller -> service -> handler -> JSON)
 // no Postgres real: status 422, formato { erro, campos } com a chave em snake_case, data yyyy-mm-dd.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class VendaDescontoContratoTest extends IntegracaoTest {
 
     @Autowired

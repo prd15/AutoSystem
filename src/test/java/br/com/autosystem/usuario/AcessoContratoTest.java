@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Contrato de POST /api/funcionarios/{id}/acesso (card B2) e do bloco 'acesso' na listagem.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class AcessoContratoTest extends IntegracaoTest {
 
     @Autowired

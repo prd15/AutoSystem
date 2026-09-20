@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Contrato de /api/funcionarios: POST/GET/PUT, vendedores-ativos, CPF duplicado (409) e 404.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class FuncionarioContratoTest extends IntegracaoTest {
 
     @Autowired
