@@ -2,7 +2,7 @@
  * Tipos do contrato HTTP (`docs/04-contrato-de-api.md`).
  *
  * São o formato de transporte usado entre o front e a API.
- * Dinheiro trafega como número no JSON e datas como `yyyy-mm-dd`.
+ * Dinheiro trafega como número no JSON e datas em formato ISO.
  *
  * Esta camada não depende de `data/store.ts`, para que o mock possa ser
  * removido futuramente sem afetar o contrato HTTP.
@@ -13,6 +13,9 @@ export type Decimal = number;
 
 /** Data ISO sem hora: "2026-09-10". */
 export type DataISO = string;
+
+/** Data e hora ISO: "2026-09-10T12:30:00Z". */
+export type DataHoraISO = string;
 
 export type Status = "disponivel" | "reservado" | "vendido";
 
@@ -101,8 +104,8 @@ export type VeiculoDTO = {
   preco: Decimal;
   placa: string | null;
   status: Status;
-  criado_em: DataISO;
-  atualizado_em?: DataISO;
+  criado_em: DataHoraISO;
+  atualizado_em?: DataHoraISO;
   /** Calculado no servidor para não depender do relógio do cliente. */
   dias_em_estoque?: number;
 };

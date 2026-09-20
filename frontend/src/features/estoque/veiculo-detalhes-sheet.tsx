@@ -2,15 +2,14 @@ import {
   CalendarDays,
   Car,
   CircleDollarSign,
-  Fuel,
   Gauge,
   Hash,
   Palette,
   Pencil,
-  Settings2,
   ShoppingCart,
 } from "lucide-react"
 
+import type { VeiculoDTO } from "@/api"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,33 +20,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import type {
-  Cambio,
-  Combustivel,
-  Veiculo,
-} from "@/data/store"
-import {
-  dataBR,
-  diasDesde,
-  moeda,
-  numero,
-} from "@/lib/format"
+import { dataBR, diasDesde, moeda, numero } from "@/lib/format"
 
-const ROTULO_COMBUSTIVEL: Record<Combustivel, string> = {
-  gasolina: "Gasolina",
-  etanol: "Etanol",
-  flex: "Flex",
-  diesel: "Diesel",
-  hibrido: "Híbrido",
-  eletrico: "Elétrico",
-}
-
-const ROTULO_CAMBIO: Record<Cambio, string> = {
-  manual: "Manual",
-  automatico: "Automático",
-  automatizado: "Automatizado",
-  cvt: "CVT",
-}
+type Veiculo = VeiculoDTO
 
 type VeiculoDetalhesSheetProps = {
   aberto: boolean
@@ -75,9 +50,7 @@ function LinhaDetalhe({
       </div>
 
       <div className="min-w-0 flex-1">
-        <p className="text-muted-foreground text-[12px]">
-          {rotulo}
-        </p>
+        <p className="text-muted-foreground text-[12px]">{rotulo}</p>
 
         <div
           className={
@@ -105,17 +78,9 @@ export function VeiculoDetalhesSheet({
   }
 
   const nomeVeiculo = `${veiculo.marca} ${veiculo.modelo}`
-  const diasEstoque = diasDesde(veiculo.criado_em)
-
-  const combustivel = veiculo.combustivel
-    ? ROTULO_COMBUSTIVEL[veiculo.combustivel]
-    : "Não informado"
-
-  const cambio = veiculo.cambio
-    ? ROTULO_CAMBIO[veiculo.cambio]
-    : "Não informado"
-
-  const versao = veiculo.versao?.trim() || "Não informada"
+  const diasEstoque =
+    veiculo.dias_em_estoque ??
+    diasDesde(veiculo.criado_em.slice(0, 10))
 
   const textoTempoEstoque =
     diasEstoque === 0
@@ -140,9 +105,7 @@ export function VeiculoDetalhesSheet({
                 </SheetTitle>
 
                 <SheetDescription className="mt-0.5">
-                  {veiculo.versao
-                    ? `${veiculo.versao} • ${veiculo.ano}`
-                    : String(veiculo.ano)}
+                  {veiculo.ano}
                 </SheetDescription>
               </div>
             </div>
@@ -165,12 +128,6 @@ export function VeiculoDetalhesSheet({
               />
 
               <LinhaDetalhe
-                icone={<Settings2 className="size-4" />}
-                rotulo="Versão"
-                valor={versao}
-              />
-
-              <LinhaDetalhe
                 icone={<CalendarDays className="size-4" />}
                 rotulo="Ano"
                 valor={veiculo.ano}
@@ -186,18 +143,6 @@ export function VeiculoDetalhesSheet({
                 icone={<Gauge className="size-4" />}
                 rotulo="Quilometragem"
                 valor={`${numero(veiculo.quilometragem)} km`}
-              />
-
-              <LinhaDetalhe
-                icone={<Fuel className="size-4" />}
-                rotulo="Combustível"
-                valor={combustivel}
-              />
-
-              <LinhaDetalhe
-                icone={<Settings2 className="size-4" />}
-                rotulo="Câmbio"
-                valor={cambio}
               />
 
               <LinhaDetalhe
@@ -232,7 +177,7 @@ export function VeiculoDetalhesSheet({
               <LinhaDetalhe
                 icone={<CalendarDays className="size-4" />}
                 rotulo="Entrada no estoque"
-                valor={dataBR(veiculo.criado_em)}
+                valor={dataBR(veiculo.criado_em.slice(0, 10))}
               />
 
               <LinhaDetalhe

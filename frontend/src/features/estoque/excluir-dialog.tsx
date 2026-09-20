@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react"
 import { Lock, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
+import { ApiError, veiculosApi, type VeiculoDTO } from "@/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,95 +13,177 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { store, type Veiculo } from "@/data/store"
 import { dataBR, moeda } from "@/lib/format"
 
-/**
- * Confirmação de exclusão com marca e modelo em destaque. Quando o veículo já
- * tem venda registrada, a ação some e o diálogo explica o motivo (regra 3).
- */
+type VendaBloqueio = {
+  id?: number
+  data_venda?: string
+  valor_venda?: number
+  cliente?: string
+}
+
+function obterVendaBloqueio(dados: unknown): VendaBloqueio | null {
+  if (!dados || typeof dados !== "object") {
+    return null
+  }
+
+  const conteudo = dados as Record<string, unknown>
+  const venda = conteudo.venda
+
+  if (!venda || typeof venda !== "object") {
+    return null
+  }
+
+  return venda as VendaBloqueio
+}
+
 export function ExcluirDialog({
   veiculo,
   onOpenChange,
+  onExcluido,
 }: {
-  veiculo: Veiculo | null
+  veiculo: VeiculoDTO | null
   onOpenChange: (aberto: boolean) => void
+  onExcluido: () => void | Promise<void>
 }) {
-  const venda = veiculo ? store.vendaDoVeiculo(veiculo.id) : null
-  const cliente = venda ? store.obterCliente(venda.cliente_id) : null
+  const [venda, setVenda] = useState<VendaBloqueio | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
-  const confirmar = () => {
-    if (!veiculo) return
-    const r = store.excluirVeiculo(veiculo.id)
-    if ("erro" in r) {
-      toast.error("Não foi possível excluir", { description: r.erro })
-      return
+  useEffect(() => {
+    if (veiculo) {
+      setVenda(null)
+      setExcluindo(false)
     }
-    toast.success("Veículo excluído", { description: `${veiculo.marca} ${veiculo.modelo} saiu do estoque.` })
-    onOpenChange(false)
+  }, [veiculo])
+
+  const confirmar = async () => {
+    if (!veiculo || excluindo) return
+
+    setExcluindo(true)
+
+    try {
+      await veiculosApi.excluir(veiculo.id)
+
+      toast.success("Veículo excluído", {
+        description: `${veiculo.marca} ${veiculo.modelo} saiu do estoque.`,
+      })
+
+      onOpenChange(false)
+      await onExcluido()
+    } catch (erro) {
+      if (erro instanceof ApiError) {
+        if (erro.status === 409) {
+          setVenda(obterVendaBloqueio(erro.dados))
+        }
+
+        toast.error("Não foi possível excluir", {
+          description: erro.message,
+        })
+      } else {
+        toast.error("Não foi possível excluir", {
+          description: "Ocorreu um erro inesperado. Tente novamente.",
+        })
+      }
+    } finally {
+      setExcluindo(false)
+    }
   }
 
+  const bloqueado = venda !== null
+
   return (
-    <AlertDialog open={veiculo !== null} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="glass shadow-pop rounded-2xl border-0 sm:max-w-[420px]">
-        <AlertDialogHeader className="items-center text-center sm:items-center sm:text-center">
-          <div
-            className={
-              venda
-                ? "bg-warning text-warning-foreground flex size-12 items-center justify-center rounded-2xl"
-                : "bg-destructive/10 text-destructive flex size-12 items-center justify-center rounded-2xl"
-            }
-          >
-            {venda ? <Lock className="size-5" /> : <Trash2 className="size-5" />}
-          </div>
-          <AlertDialogTitle className="text-[17px] tracking-[-0.01em]">
-            {venda ? "Este veículo não pode ser excluído" : "Excluir veículo?"}
-          </AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="text-muted-foreground space-y-3 text-[13px] leading-relaxed">
-              {veiculo && (
-                <p>
-                  <span className="text-foreground font-medium">
-                    {veiculo.marca} {veiculo.modelo}
-                  </span>
-                  {veiculo.placa ? ` · ${veiculo.placa}` : ""} · {veiculo.ano}
-                </p>
-              )}
-              {venda ? (
-                <div className="bg-card/70 hairline rounded-xl p-3 text-left">
-                  <p className="text-foreground mb-1 text-[12.5px] font-medium">Venda registrada</p>
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12.5px]">
-                    <dt>Data</dt>
-                    <dd className="tabular text-foreground">{dataBR(venda.data_venda)}</dd>
-                    <dt>Valor</dt>
-                    <dd className="tabular text-foreground">{moeda(venda.valor_venda)}</dd>
-                    <dt>Cliente</dt>
-                    <dd className="text-foreground truncate">{cliente?.nome ?? "—"}</dd>
-                  </dl>
-                  <p className="mt-2">
-                    O histórico de vendas depende deste registro. Para tirá-lo da listagem, mantenha o status como vendido.
-                  </p>
-                </div>
+    <AlertDialog
+      open={veiculo !== null}
+      onOpenChange={onOpenChange}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <div className="mb-1 flex items-center gap-3">
+            <div
+              className={
+                bloqueado
+                  ? "bg-warning text-warning-foreground flex size-10 items-center justify-center rounded-xl"
+                  : "bg-destructive/10 text-destructive flex size-10 items-center justify-center rounded-xl"
+              }
+            >
+              {bloqueado ? (
+                <Lock className="size-5" />
               ) : (
-                <p>Esta ação remove o veículo do estoque e não pode ser desfeita.</p>
+                <Trash2 className="size-5" />
               )}
             </div>
+
+            <AlertDialogTitle>
+              {bloqueado
+                ? "Este veículo não pode ser excluído"
+                : "Excluir veículo?"}
+            </AlertDialogTitle>
+          </div>
+
+          <AlertDialogDescription>
+            {bloqueado
+              ? "Existe uma venda registrada para este veículo. O registro precisa ser preservado."
+              : veiculo
+                ? `Você está prestes a excluir ${veiculo.marca} ${veiculo.modelo} do estoque. Esta ação não pode ser desfeita.`
+                : ""}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="sm:justify-center">
-          {venda ? (
-            <AlertDialogCancel className="min-w-28">Entendi</AlertDialogCancel>
+
+        {bloqueado && (
+          <div className="bg-muted/60 rounded-xl border px-4 py-3 text-[13px]">
+            <p className="font-medium">Venda vinculada</p>
+
+            <dl className="text-muted-foreground mt-2 grid gap-1.5">
+              {venda.data_venda && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt>Data</dt>
+                  <dd className="text-foreground font-medium">
+                    {dataBR(venda.data_venda)}
+                  </dd>
+                </div>
+              )}
+
+              {typeof venda.valor_venda === "number" && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt>Valor</dt>
+                  <dd className="text-foreground font-medium">
+                    {moeda(venda.valor_venda)}
+                  </dd>
+                </div>
+              )}
+
+              {venda.cliente && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt>Cliente</dt>
+                  <dd className="text-foreground text-right font-medium">
+                    {venda.cliente}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
+
+        <AlertDialogFooter>
+          {bloqueado ? (
+            <AlertDialogAction onClick={() => onOpenChange(false)}>
+              Entendi
+            </AlertDialogAction>
           ) : (
             <>
-              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogCancel disabled={excluindo}>
+                Cancelar
+              </AlertDialogCancel>
+
               <AlertDialogAction
-                onClick={(e) => {
-                  e.preventDefault()
-                  confirmar()
+                onClick={(evento) => {
+                  evento.preventDefault()
+                  void confirmar()
                 }}
-                className="bg-destructive hover:bg-destructive/90 min-w-28 text-white"
+                disabled={excluindo}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Excluir
+                {excluindo ? "Excluindo..." : "Excluir veículo"}
               </AlertDialogAction>
             </>
           )}
