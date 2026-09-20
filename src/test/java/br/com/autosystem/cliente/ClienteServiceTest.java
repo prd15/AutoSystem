@@ -9,6 +9,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.util.Optional;
 
@@ -20,11 +21,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+// Unitario: cobre validacao (CPF) e mapeamento de entrada. A listagem/busca por id agregam
+// com SQL (JdbcClient) e sao cobertas em ClienteServiceIntegrationTest (Postgres real).
 @ExtendWith(MockitoExtension.class)
 class ClienteServiceTest {
 
     @Mock
     ClienteRepository repository;
+    @Mock
+    JdbcClient jdbcClient;
 
     @InjectMocks
     ClienteService service;
@@ -55,27 +60,8 @@ class ClienteServiceTest {
         verify(repository, never()).save(any());
     }
 
-    @Test
-    void buscarPorId_inexistente_lancaEntityNotFound() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.buscarPorId(99L)).isInstanceOf(EntityNotFoundException.class);
-    }
-
-    @Test
-    void atualizar_removeMascaraDoCpf_eAtualizaCampos() {
-        Cliente existente = cliente(1L, "Ana", "52998224725");
-        when(repository.findById(1L)).thenReturn(Optional.of(existente));
-        when(repository.findByCpf("52998224725")).thenReturn(Optional.of(existente)); // proprio CPF
-        when(repository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        service.atualizar(1L, new ClienteRequest("Ana Souza", "529.982.247-25", "(34) 90000-0000", "NOVA@X.com"));
-
-        ArgumentCaptor<Cliente> captor = ArgumentCaptor.forClass(Cliente.class);
-        verify(repository).save(captor.capture());
-        assertThat(captor.getValue().getNome()).isEqualTo("Ana Souza");
-        assertThat(captor.getValue().getCpf()).isEqualTo("52998224725");
-        assertThat(captor.getValue().getEmail()).isEqualTo("nova@x.com");
-    }
+    // buscarPorId e o caminho feliz de atualizar agregam via SQL (JdbcClient) -> cobertos em
+    // ClienteServiceIntegrationTest (Postgres real).
 
     @Test
     void atualizar_inexistente_lancaEntityNotFound_eNaoSalva() {

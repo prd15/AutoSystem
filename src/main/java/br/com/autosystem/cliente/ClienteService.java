@@ -2,40 +2,79 @@ package br.com.autosystem.cliente;
 
 import br.com.autosystem.cliente.dto.ClienteRequest;
 import br.com.autosystem.cliente.dto.ClienteResponse;
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
-import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Service
 public class ClienteService {
 
     private final ClienteRepository repository;
+    private final JdbcClient jdbcClient;
 
-    public ClienteService(ClienteRepository repository) {
+    public ClienteService(ClienteRepository repository, JdbcClient jdbcClient) {
         this.repository = repository;
+        this.jdbcClient = jdbcClient;
     }
+
+    // Uma unica consulta para a listagem inteira (sem N+1): LEFT JOIN em vendas + agregacoes.
+    private static final String SQL_BASE = """
+            SELECT c.id, c.nome, c.cpf, c.telefone, c.email, c.criado_em,
+                   COUNT(v.id)                    AS compras,
+                   COALESCE(SUM(v.valor_venda), 0) AS total_gasto,
+                   MAX(v.data_venda)              AS ultima_compra
+            FROM clientes c
+            LEFT JOIN vendas v ON v.cliente_id = c.id
+            """;
+
+    private static final RowMapper<ClienteResponse> MAPPER = (rs, n) -> new ClienteResponse(
+            rs.getLong("id"),
+            rs.getString("nome"),
+            rs.getString("cpf"),
+            rs.getString("telefone"),
+            rs.getString("email"),
+            Fuso.dataDe(rs.getObject("criado_em", OffsetDateTime.class).toInstant()),
+            rs.getLong("compras"),
+            rs.getBigDecimal("total_gasto").setScale(2, RoundingMode.HALF_UP),
+            rs.getObject("ultima_compra", LocalDate.class));
 
     @Transactional(readOnly = true)
     public List<ClienteResponse> listar(String busca) {
-        List<Cliente> clientes;
         if (busca == null || busca.isBlank()) {
-            clientes = repository.findAll(Sort.by(Sort.Direction.ASC, "nome"));
-        } else {
-            String termo = busca.trim();
-            // Passa tambem o termo so com digitos para casar CPF digitado com mascara.
-            clientes = repository.buscar(termo, soDigitos(termo));
+            return jdbcClient.sql(SQL_BASE + " GROUP BY c.id ORDER BY c.nome")
+                    .query(MAPPER).list();
         }
-        return clientes.stream().map(ClienteResponse::from).toList();
+        String termo = busca.trim();
+        String termoCpf = soDigitos(termo);
+        // CPF e guardado so com digitos; por isso a comparacao usa o termo sem mascara.
+        return jdbcClient.sql(SQL_BASE + """
+                         WHERE c.nome ILIKE :like
+                            OR COALESCE(c.email, '') ILIKE :like
+                            OR (:cpf <> '' AND c.cpf LIKE :likeCpf)
+                         GROUP BY c.id
+                         ORDER BY c.nome
+                        """)
+                .param("like", "%" + termo + "%")
+                .param("cpf", termoCpf)
+                .param("likeCpf", "%" + termoCpf + "%")
+                .query(MAPPER).list();
     }
 
     @Transactional(readOnly = true)
     public ClienteResponse buscarPorId(Long id) {
-        return repository.findById(id)
-                .map(ClienteResponse::from)
+        return jdbcClient.sql(SQL_BASE + " WHERE c.id = :id GROUP BY c.id")
+                .param("id", id)
+                .query(MAPPER).optional()
                 .orElseThrow(() -> new EntityNotFoundException("Cliente nao encontrado."));
     }
 
@@ -47,7 +86,8 @@ public class ClienteService {
         Cliente cliente = new Cliente();
         aplicar(req, cliente, cpf);
 
-        return ClienteResponse.from(repository.save(cliente));
+        // Cliente novo nao tem venda -> derivados triviais (0 / 0.00 / null).
+        return ClienteResponse.semCompras(repository.save(cliente));
     }
 
     @Transactional
@@ -58,8 +98,10 @@ public class ClienteService {
         validarCpfDisponivel(cpf, id); // idAtual permite manter o proprio CPF
 
         aplicar(req, cliente, cpf);
+        repository.saveAndFlush(cliente); // flush para a consulta agregada enxergar a atualizacao
 
-        return ClienteResponse.from(repository.save(cliente));
+        // Cliente existente pode ter vendas -> recalcula os derivados.
+        return buscarPorId(id);
     }
 
     private void aplicar(ClienteRequest req, Cliente cliente, String cpf) {

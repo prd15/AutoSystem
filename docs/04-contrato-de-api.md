@@ -96,14 +96,16 @@ Pode ser `GET /api/veiculos?vendavel=true` — decisão de estilo.
 | `GET` | `/api/clientes/{id}` | |
 | `POST` | `/api/clientes` | Aceita CPF com ou sem máscara (`@CPF` valida o dígito; guarda só dígitos). `409` com `campos.cpf` "Já existe um cliente com este CPF." quando o CPF já existe; `422` com erros por campo |
 
-A listagem da tela precisa de campos derivados por cliente (`clientes-page.tsx:29`):
+Toda resposta de cliente (listagem, `GET /{id}`, `POST`, `PUT`) traz os campos derivados
+(`clientes-page.tsx:29`):
 
 ```json
 { "id": 1, "nome": "...", "cpf": "48211390027", "telefone": "...", "email": "...",
   "criado_em": "2026-07-01", "compras": 2, "total_gasto": 226500.00, "ultima_compra": "2026-09-03" }
 ```
 
-Sem isso, a tela faz N+1 requisições. Melhor resolver com `LEFT JOIN` e agregação.
+Calculados com **`LEFT JOIN` em vendas** (`count`/`sum`/`max`) numa única consulta — sem N+1.
+Cliente sem compra vem com `compras: 0`, `total_gasto: 0.00` e `ultima_compra: null` (campos presentes).
 
 ## Vendas
 
