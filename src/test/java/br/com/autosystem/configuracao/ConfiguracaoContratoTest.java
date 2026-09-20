@@ -1,0 +1,83 @@
+package br.com.autosystem.configuracao;
+
+import br.com.autosystem.IntegracaoTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// Contrato de /api/configuracoes: GET traz os defaults agrupados; PUT atualiza; PUT invalido -> 422.
+// configuracoes nao e truncada pelo IntegracaoTest, entao reseto para os defaults a cada teste.
+@AutoConfigureMockMvc
+class ConfiguracaoContratoTest extends IntegracaoTest {
+
+    @Autowired
+    MockMvc mockMvc;
+    @Autowired
+    ConfiguracaoRepository repository;
+
+    @BeforeEach
+    void resetConfig() {
+        Configuracao c = repository.findTopByOrderByIdAsc().orElseThrow();
+        c.setNome("Concessionária Central");
+        c.setCnpj(null);
+        c.setTelefone(null);
+        c.setEmail(null);
+        c.setCidade(null);
+        c.setUf(null);
+        c.setComissaoPadrao(new BigDecimal("1.50"));
+        c.setLimiteDesconto(new BigDecimal("10.00"));
+        c.setDiaPagamentoComissao(30);
+        c.setPrazoPrimeiraParcela(30);
+        repository.save(c);
+    }
+
+    @Test
+    void get_retornaDefaultsAgrupados() throws Exception {
+        mockMvc.perform(get("/api/configuracoes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.concessionaria.nome").value("Concessionária Central"))
+                .andExpect(jsonPath("$.comercial.comissao_padrao").isNumber())
+                .andExpect(jsonPath("$.comercial.limite_desconto").isNumber())
+                .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(30))
+                .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(30));
+    }
+
+    @Test
+    void put_atualiza_eDevolveOSalvo() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto Novo","cnpj":null,"telefone":null,"email":null,"cidade":"Uberlandia","uf":"mg"},
+                 "comercial":{"comissao_padrao":2.00,"limite_desconto":15.00},
+                 "financeiro":{"dia_pagamento_comissao":15,"prazo_primeira_parcela":45}}""";
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.concessionaria.nome").value("Auto Novo"))
+                .andExpect(jsonPath("$.concessionaria.uf").value("MG"))
+                .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(15));
+
+        mockMvc.perform(get("/api/configuracoes"))
+                .andExpect(jsonPath("$.concessionaria.nome").value("Auto Novo"))
+                .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(45));
+    }
+
+    @Test
+    void put_comComissaoInvalida_retorna422() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto X"},
+                 "comercial":{"comissao_padrao":150.00,"limite_desconto":10.00},
+                 "financeiro":{"dia_pagamento_comissao":30,"prazo_primeira_parcela":30}}""";
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnprocessableEntity());
+    }
+}
