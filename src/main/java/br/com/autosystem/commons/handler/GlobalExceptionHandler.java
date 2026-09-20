@@ -4,6 +4,8 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -138,22 +140,50 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
+    // Parametro de query/path que fere @Min/@Max/@Pattern (metodos @Validated) -> 400.
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleParametroInvalido(ConstraintViolationException ex) {
+        String msg = ex.getConstraintViolations().stream().findFirst()
+                .map(ConstraintViolation::getMessage)
+                .orElse("Parâmetro inválido.");
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        pd.setTitle("Requisicao invalida");
+        pd.setProperty("erro", msg);
+        return pd;
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleJsonMalformado(HttpMessageNotReadableException ex) {
         log.warn("JSON malformado ou tipo invalido: {}", ex.getMostSpecificCause().getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
         pd.setTitle("Requisicao invalida");
-        pd.setProperty("erro", "JSON malformado ou valor de campo invalido.");
+        pd.setProperty("erro", "JSON malformado ou valor de campo inválido.");
         return pd;
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleIntegridade(DataIntegrityViolationException ex) {
-        // detalhe do banco (nomes de tabela/coluna) so no log; corpo generico ao cliente
-        log.warn("Violacao de integridade: {}", ex.getMostSpecificCause().getMessage());
+        // Sob concorrencia, o check-then-write pode perder para a constraint do banco. Remapeia
+        // pelo nome da constraint para a mensagem de regra (o detalhe tecnico fica so no log).
+        String causa = ex.getMostSpecificCause().getMessage();
+        log.warn("Violacao de integridade: {}", causa);
+        String detalhe = causa == null ? "" : causa.toLowerCase();
+
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         pd.setTitle("Conflito");
-        pd.setProperty("erro", "Operacao viola uma restricao de integridade (registro duplicado ou em uso).");
+        if (detalhe.contains("idx_veiculos_placa")) {
+            String msg = "Já existe um veículo cadastrado com esta placa.";
+            pd.setProperty("erro", msg);
+            pd.setProperty("campos", Map.of("placa", msg));
+        } else if (detalhe.contains("clientes_cpf_key")) {
+            String msg = "Já existe um cliente com este CPF.";
+            pd.setProperty("erro", msg);
+            pd.setProperty("campos", Map.of("cpf", msg));
+        } else if (detalhe.contains("venda_unica_por_veiculo")) {
+            pd.setProperty("erro", "Este veículo já foi vendido.");
+        } else {
+            pd.setProperty("erro", "Operação viola uma restrição de integridade (registro duplicado ou em uso).");
+        }
         return pd;
     }
 
