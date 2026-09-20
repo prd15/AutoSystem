@@ -38,10 +38,16 @@ public class GlobalExceptionHandler {
 
         Map<String, String> campos = new LinkedHashMap<>();
         for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
-            campos.putIfAbsent(fe.getField(), fe.getDefaultMessage());
+            // Chave em snake_case (valorVenda -> valor_venda), como o formulario do front usa.
+            campos.putIfAbsent(paraSnakeCase(fe.getField()), fe.getDefaultMessage());
         }
         pd.setProperty("campos", campos);
         return pd;
+    }
+
+    // camelCase da propriedade Java -> snake_case do contrato (front). Ex.: clienteId -> cliente_id.
+    private static String paraSnakeCase(String campo) {
+        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
     }
 
     // Regra de campo checada no service (ex.: desconto). Mesmo 422 e formato das validacoes
