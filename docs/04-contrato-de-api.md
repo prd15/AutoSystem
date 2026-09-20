@@ -183,6 +183,27 @@ Recomendado o segundo.
 
 Meses sem movimento precisam aparecer na série com zero, não sumir.
 
+## Configurações
+
+Registro **único** da concessionária (dados cadastrais + parâmetros comerciais/financeiros),
+agrupado como a tela consome (`configuracoes-page.tsx`):
+
+| Método | Rota | Notas |
+|---|---|---|
+| `GET` | `/api/configuracoes` | Todos os perfis logados |
+| `PUT` | `/api/configuracoes` | **Só admin** (403 p/ gerente/vendedor — ligado no card B3/login); corpo completo; `200` com o salvo; `422` por campo |
+
+```json
+{
+  "concessionaria": { "nome": "Concessionária Central", "cnpj": null, "telefone": null, "email": null, "cidade": null, "uf": null },
+  "comercial": { "comissao_padrao": 1.50, "limite_desconto": 10.00 },
+  "financeiro": { "dia_pagamento_comissao": 30, "prazo_primeira_parcela": 30 }
+}
+```
+
+`comissao_padrao`/`limite_desconto` em % (número, 2 casas). `limite_desconto` é o teto usado pelo
+`POST /api/vendas` (card D1). Semente inicial com esses valores.
+
 ## Financeiro — fora do escopo aprovado
 
 Documentado porque existe no protótipo. Só implementar se o módulo entrar no plano.
