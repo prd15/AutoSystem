@@ -7,6 +7,54 @@ Convenções: JSON em todas as respostas, datas em ISO `yyyy-mm-dd`, dinheiro co
 no JSON (`129900.00`) — `BigDecimal` no Java, `NUMERIC(12,2)` no Postgres, serializado como número.
 A precisão é garantida no back: todo cálculo monetário usa `BigDecimal`, nunca `double`.
 
+## Autenticação e controle de acesso
+
+Login por **sessão** (cookie `JSESSIONID` `HttpOnly`), não JWT. **CSRF ligado**: o servidor
+manda o cookie `XSRF-TOKEN` (não-`HttpOnly`) e o front reenvia o valor no header `X-XSRF-TOKEN`
+em toda escrita (`POST`/`PUT`/`PATCH`/`DELETE`). O `POST /api/auth/login` é isento de CSRF
+(é a primeira chamada, ainda sem cookie).
+
+| Rota | Acesso | Notas |
+|---|---|---|
+| `POST` `/api/auth/login` | público | Corpo `{email, senha}` (e-mail sem diferenciar maiúsculas). `401` "E-mail ou senha incorretos." (inexistente ou senha errada) · `403` "Este usuário está inativo.". `200` cria a sessão e devolve o usuário logado |
+| `POST` `/api/auth/logout` | público | Encerra a sessão. `204` |
+| `GET` `/api/auth/eu` | logado | Usuário da sessão; `401` sem sessão |
+| `PUT` `/api/auth/conta` | logado | Corpo `{nome, email}`. `422` `campos.nome`/`campos.email` · `409` `campos.email` "Este e-mail já está sendo utilizado." · `200` |
+| `PUT` `/api/auth/senha` | logado | Corpo `{senha_atual, nova_senha}`. `422` `campos.senha_atual` "A senha atual está incorreta." · `422` `campos.nova_senha` (mín. 6 / diferente da atual) · `204` |
+
+Usuário logado (retorno de `login` e `eu`):
+
+```json
+{ "id": 1, "nome": "Administrador", "email": "admin@autosystem.com.br", "perfil": "admin",
+  "ativo": true, "funcionario_id": null, "funcionario": null }
+```
+
+`funcionario` (quando a conta é de um funcionário) traz `{id, nome, cargo, comissao}`. `perfil`
+em minúsculo (`admin` \| `gerente` \| `vendedor`).
+
+**Matriz de acesso** — todas as rotas `/api/**` exigem login, exceto `/api/auth/login` e
+`/actuator/health`. Restrições por perfil:
+
+| Recurso | admin | gerente | vendedor |
+|---|:---:|:---:|:---:|
+| `GET /api/funcionarios/vendedores-ativos` | ✔ | ✔ | ✔ |
+| `/api/funcionarios/**` (resto, incl. `/{id}/acesso`) | ✔ | ✔ | 403 |
+| `/api/usuarios/**` | ✔ | 403 | 403 |
+| `/api/lancamentos`, `/api/financeiro/**`, `/api/comissoes/**`, `/api/relatorios` | ✔ | ✔ | 403 |
+| `POST`/`PUT`/`DELETE` `/api/veiculos` | ✔ | ✔ | 403 (só lê) |
+| `PUT /api/configuracoes` | ✔ | 403 | 403 |
+| demais rotas de `/api/**` | ✔ | ✔ | ✔ |
+
+Sem sessão em rota protegida → `401 { "erro": "Autenticação necessária." }`. Logado sem
+permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Swagger
+(`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login.
+
+> O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
+> `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.
+>
+> **Filtra-vendedor** (vendas/indicadores só do vendedor logado) e as colunas de auditoria
+> `criado_por`/`atualizado_por` entram na 2ª parte do card B3.
+
 ## Veículos
 
 ### `GET /api/veiculos`
