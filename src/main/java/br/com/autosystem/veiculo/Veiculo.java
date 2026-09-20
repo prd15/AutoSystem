@@ -45,6 +45,18 @@ public class Veiculo extends BaseEntity {
     @Column(nullable = false, length = 20)
     private StatusVeiculo status = StatusVeiculo.DISPONIVEL;
 
+    // Atributos descritivos opcionais.
+    @Column(length = 50)
+    private String versao;
+
+    @Convert(converter = CombustivelConverter.class)
+    @Column(length = 10)
+    private Combustivel combustivel;
+
+    @Convert(converter = CambioConverter.class)
+    @Column(length = 12)
+    private Cambio cambio;
+
     public Long getId() {
         return id;
     }
@@ -115,5 +127,29 @@ public class Veiculo extends BaseEntity {
 
     public void setStatus(StatusVeiculo status) {
         this.status = status;
+    }
+
+    public String getVersao() {
+        return versao;
+    }
+
+    public void setVersao(String versao) {
+        this.versao = versao;
+    }
+
+    public Combustivel getCombustivel() {
+        return combustivel;
+    }
+
+    public void setCombustivel(Combustivel combustivel) {
+        this.combustivel = combustivel;
+    }
+
+    public Cambio getCambio() {
+        return cambio;
+    }
+
+    public void setCambio(Cambio cambio) {
+        this.cambio = cambio;
     }
 }
