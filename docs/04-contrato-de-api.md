@@ -20,9 +20,10 @@ Query params — todos opcionais e combináveis (`store.ts:334`):
 | `marca` | string | Igualdade exata |
 | `preco_min` | decimal | `preco >= valor` |
 | `preco_max` | decimal | `preco <= valor` |
-| `ordem` | `veiculo` \| `ano` \| `quilometragem` \| `preco` \| `status` \| `dias` | Padrão: `dias` |
-| `dir` | `asc` \| `desc` | Padrão: `asc` |
-| `pagina`, `tamanho` | int | **Não existe no protótipo** — ver observação |
+| `ordem` | `veiculo` \| `ano` \| `quilometragem` \| `preco` \| `status` \| `dias` | Padrão: `dias`. `veiculo` = marca+modelo; `dias` = `criado_em` (asc = mais dias em estoque primeiro). Valor inválido → `400` |
+| `dir` | `asc` \| `desc` | Padrão: `asc`. Valor inválido → `400` |
+| `vendavel` | bool | `true` traz só o que **não** está `vendido` (status ≠ vendido) |
+| `pagina`, `tamanho` | int | **Ignorados** (decisão do P.O.: sem paginação nesta entrega) |
 
 Resposta:
 

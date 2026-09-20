@@ -8,6 +8,7 @@ import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
 import br.com.autosystem.veiculo.dto.VeiculoResumo;
 import br.com.autosystem.venda.VendaRepository;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,10 +37,34 @@ public class VeiculoService {
 
     @Transactional(readOnly = true)
     public VeiculoListaResponse listar(String busca, StatusVeiculo status, String marca,
-                                       BigDecimal precoMin, BigDecimal precoMax) {
-        Specification<Veiculo> spec = VeiculoSpecification.comFiltros(busca, status, marca, precoMin, precoMax);
-        List<VeiculoResponse> itens = repository.findAll(spec).stream().map(this::toResponse).toList();
+                                       BigDecimal precoMin, BigDecimal precoMax,
+                                       String ordem, String dir, boolean vendavel) {
+        Specification<Veiculo> spec = VeiculoSpecification.comFiltros(busca, status, marca, precoMin, precoMax, vendavel);
+        Sort ordenacao = montarOrdenacao(ordem, dir);
+        List<VeiculoResponse> itens = repository.findAll(spec, ordenacao).stream().map(this::toResponse).toList();
         return new VeiculoListaResponse(itens, itens.size(), montarResumo());
+    }
+
+    // Ordenacao do estoque. 'dias' mapeia para criado_em (asc = mais dias em estoque primeiro,
+    // ou seja, criado ha mais tempo). ordem/dir invalidos -> 400 (IllegalArgumentException).
+    private Sort montarOrdenacao(String ordem, String dir) {
+        Sort.Direction direcao;
+        if (dir == null || "asc".equalsIgnoreCase(dir)) {
+            direcao = Sort.Direction.ASC;
+        } else if ("desc".equalsIgnoreCase(dir)) {
+            direcao = Sort.Direction.DESC;
+        } else {
+            throw new IllegalArgumentException("Parametro 'dir' invalido (use asc ou desc).");
+        }
+        return switch (ordem == null ? "dias" : ordem.toLowerCase()) {
+            case "veiculo" -> Sort.by(direcao, "marca", "modelo");
+            case "ano" -> Sort.by(direcao, "ano");
+            case "quilometragem" -> Sort.by(direcao, "quilometragem");
+            case "preco" -> Sort.by(direcao, "preco");
+            case "status" -> Sort.by(direcao, "status");
+            case "dias" -> Sort.by(direcao, "criadoEm");
+            default -> throw new IllegalArgumentException("Parametro 'ordem' invalido.");
+        };
     }
 
     @Transactional(readOnly = true)
