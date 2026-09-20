@@ -49,12 +49,12 @@ class VeiculoServiceTest {
 
     private VeiculoRequest req(String placa) {
         return new VeiculoRequest("Honda", "Civic EXL", 2021, "Prata", 1000,
-                new BigDecimal("100000.00"), placa, null);
+                new BigDecimal("100000.00"), placa, null, null, null, null);
     }
 
     private VeiculoRequest reqStatus(StatusVeiculo status, String placa) {
         return new VeiculoRequest("Honda", "Civic EXL", 2021, "Prata", 1000,
-                new BigDecimal("100000.00"), placa, status);
+                new BigDecimal("100000.00"), placa, status, null, null, null);
     }
 
     private Veiculo veiculo(String marca, String modelo, StatusVeiculo status) {
@@ -95,7 +95,7 @@ class VeiculoServiceTest {
     @Test
     void criar_comAnoForaDoIntervalo_lancaValidacao_comCampoAno_eNaoSalva() {
         var req = new VeiculoRequest("Honda", "Civic", 1800, "Prata", 1000,
-                new BigDecimal("100000.00"), "ABC1D23", null);
+                new BigDecimal("100000.00"), "ABC1D23", null, null, null, null);
 
         ValidacaoException ex = catchThrowableOfType(() -> service.criar(req), ValidacaoException.class);
         assertThat(ex.getCampos()).containsEntry("ano", "O ano deve estar entre 1950 e o ano seguinte.");

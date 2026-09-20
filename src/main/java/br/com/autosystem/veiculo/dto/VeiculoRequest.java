@@ -1,5 +1,7 @@
 package br.com.autosystem.veiculo.dto;
 
+import br.com.autosystem.veiculo.Cambio;
+import br.com.autosystem.veiculo.Combustivel;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -41,7 +43,15 @@ public record VeiculoRequest(
         String placa,
 
         // Opcional; ausente vira DISPONIVEL no servico.
-        StatusVeiculo status
+        StatusVeiculo status,
+
+        // Atributos descritivos opcionais. combustivel/cambio invalidos -> 400 (enum @JsonCreator).
+        @Size(max = 50, message = "A versão deve ter até 50 caracteres.")
+        String versao,
+
+        Combustivel combustivel,
+
+        Cambio cambio
 ) {
     // O intervalo do ano (1950..ano seguinte) e validado no VeiculoService, para a chave de
     // erro sair como 'ano' (e nao 'ano_valido' de um @AssertTrue).

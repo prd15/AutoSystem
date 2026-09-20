@@ -22,7 +22,7 @@ class VeiculoRequestValidationTest {
     }
 
     private VeiculoRequest base(Integer ano, BigDecimal preco, Integer km, String placa, String marca) {
-        return new VeiculoRequest(marca, "Civic", ano, "Prata", km, preco, placa, null);
+        return new VeiculoRequest(marca, "Civic", ano, "Prata", km, preco, placa, null, null, null, null);
     }
 
     @Test
@@ -62,5 +62,12 @@ class VeiculoRequestValidationTest {
     void placaEmFormatoInvalido_geraViolacao() {
         var req = base(2021, new BigDecimal("100000.00"), 1000, "PLACA!!", "Honda");
         assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("placa"));
+    }
+
+    @Test
+    void versaoAcimaDe50_geraViolacao() {
+        var req = new VeiculoRequest("Honda", "Civic", 2021, "Prata", 1000,
+                new BigDecimal("100000.00"), "ABC1D23", null, "x".repeat(51), null, null);
+        assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("versao"));
     }
 }

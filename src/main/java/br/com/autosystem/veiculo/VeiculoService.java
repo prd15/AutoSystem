@@ -137,6 +137,9 @@ public class VeiculoService {
         v.setPreco(req.preco());
         v.setPlaca(normalizarPlaca(req.placa()));
         v.setStatus(req.status() != null ? req.status() : StatusVeiculo.DISPONIVEL);
+        v.setVersao(req.versao() == null || req.versao().isBlank() ? null : req.versao().trim());
+        v.setCombustivel(req.combustivel());
+        v.setCambio(req.cambio());
     }
 
     private String normalizarPlaca(String placa) {
