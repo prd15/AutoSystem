@@ -31,17 +31,28 @@ public class IndicadorService {
               (SELECT count(*) FROM veiculos WHERE status = 'reservado')                       AS reservados,
               (SELECT COALESCE(SUM(preco), 0) FROM veiculos WHERE status <> 'vendido')         AS valor_estoque,
               (SELECT count(*) FROM vendas
-                 WHERE data_venda >= :inicioMes AND data_venda < :proximoMes)                  AS vendas_no_mes,
+                 WHERE data_venda >= :inicioMes AND data_venda < :proximoMes
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS vendas_no_mes,
               (SELECT count(*) FROM vendas
-                 WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes)           AS vendas_mes_anterior,
+                 WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS vendas_mes_anterior,
               (SELECT COALESCE(SUM(valor_venda), 0) FROM vendas
-                 WHERE data_venda >= :inicioMes AND data_venda < :proximoMes)                  AS faturamento_mes,
+                 WHERE data_venda >= :inicioMes AND data_venda < :proximoMes
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS faturamento_mes,
               (SELECT COALESCE(SUM(valor_venda), 0) FROM vendas
-                 WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes)           AS faturamento_mes_anterior
+                 WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS faturamento_mes_anterior
             """;
 
     @Transactional(readOnly = true)
     public IndicadoresResponse indicadores() {
+        return indicadores(null);
+    }
+
+    // vendedor: null = loja inteira; caso contrario, so as vendas do vendedor (o estoque
+    // continua da loja toda). Filtra-vendedor do card B3.
+    @Transactional(readOnly = true)
+    public IndicadoresResponse indicadores(String vendedor) {
         LocalDate inicioMes = LocalDate.now(clock).withDayOfMonth(1);
         LocalDate proximoMes = inicioMes.plusMonths(1);
         LocalDate inicioMesAnterior = inicioMes.minusMonths(1);
@@ -50,6 +61,7 @@ public class IndicadorService {
                 .param("inicioMes", inicioMes)
                 .param("proximoMes", proximoMes)
                 .param("inicioMesAnterior", inicioMesAnterior)
+                .param("vendedor", vendedor)
                 .query((rs, n) -> new IndicadoresResponse(
                         rs.getLong("veiculos_em_estoque"),
                         rs.getLong("disponiveis"),
@@ -68,12 +80,18 @@ public class IndicadorService {
                    COUNT(v.id)                          AS vendas
             FROM generate_series(CAST(:inicio AS timestamp), CAST(:fim AS timestamp), interval '1 month') AS m(mes)
             LEFT JOIN vendas v ON date_trunc('month', v.data_venda) = m.mes
+                 AND (CAST(:vendedor AS text) IS NULL OR v.vendedor = :vendedor)
             GROUP BY m.mes
             ORDER BY m.mes
             """;
 
     @Transactional(readOnly = true)
     public List<FaturamentoMensal> faturamentoMensal(int meses) {
+        return faturamentoMensal(meses, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FaturamentoMensal> faturamentoMensal(int meses, String vendedor) {
         int n = meses <= 0 ? 6 : meses;
         LocalDate inicioMes = LocalDate.now(clock).withDayOfMonth(1);
         LocalDate inicio = inicioMes.minusMonths(n - 1L);
@@ -81,6 +99,7 @@ public class IndicadorService {
         return jdbcClient.sql(SQL_FATURAMENTO_MENSAL)
                 .param("inicio", inicio)
                 .param("fim", inicioMes)
+                .param("vendedor", vendedor)
                 .query((rs, r) -> new FaturamentoMensal(
                         rs.getString("mes"),
                         rs.getBigDecimal("faturamento"),
