@@ -3,8 +3,9 @@
 Derivado método a método de `frontend/src/data/store.ts`. O protótipo já foi escrito
 com esse formato em mente: o comentário do arquivo diz que cada método vira um `fetch`.
 
-Convenções: JSON em todas as respostas, datas em ISO `yyyy-mm-dd`, dinheiro como string
-decimal (`"129900.00"`) para não perder precisão em ponto flutuante no trânsito.
+Convenções: JSON em todas as respostas, datas em ISO `yyyy-mm-dd`, dinheiro como número
+no JSON (`129900.00`) — `BigDecimal` no Java, `NUMERIC(12,2)` no Postgres, serializado como número.
+A precisão é garantida no back: todo cálculo monetário usa `BigDecimal`, nunca `double`.
 
 ## Veículos
 
@@ -30,13 +31,13 @@ Resposta:
   "itens": [
     {
       "id": 1, "marca": "Honda", "modelo": "Civic EXL", "ano": 2021,
-      "cor": "Prata", "quilometragem": 42300, "preco": "129900.00",
+      "cor": "Prata", "quilometragem": 42300, "preco": 129900.00,
       "placa": "RKA2B31", "status": "disponivel",
       "criado_em": "2026-08-22", "dias_em_estoque": 18
     }
   ],
   "total": 15,
-  "resumo": { "valor_em_estoque": "1136700.00", "por_status": { "disponivel": 9, "reservado": 2, "vendido": 4 } }
+  "resumo": { "valor_em_estoque": 1136700.00, "por_status": { "disponivel": 9, "reservado": 2, "vendido": 4 } }
 }
 ```
 
@@ -69,7 +70,7 @@ Mesmos campos. `200` · `404` · `422` · `409`.
 
 ```json
 { "erro": "Este veículo possui uma venda registrada em 03/09/2026.",
-  "venda": { "id": 1, "data_venda": "2026-09-03", "valor_venda": "109500.00", "cliente": "Marina Alves Ribeiro" } }
+  "venda": { "id": 1, "data_venda": "2026-09-03", "valor_venda": 109500.00, "cliente": "Marina Alves Ribeiro" } }
 ```
 
 A tela usa esses dados para montar o diálogo de bloqueio, então vale devolvê-los.
@@ -95,7 +96,7 @@ A listagem da tela precisa de campos derivados por cliente (`clientes-page.tsx:2
 
 ```json
 { "id": 1, "nome": "...", "cpf": "48211390027", "telefone": "...", "email": "...",
-  "criado_em": "2026-07-01", "compras": 2, "total_gasto": "226500.00", "ultima_compra": "2026-09-03" }
+  "criado_em": "2026-07-01", "compras": 2, "total_gasto": 226500.00, "ultima_compra": "2026-09-03" }
 ```
 
 Sem isso, a tela faz N+1 requisições. Melhor resolver com `LEFT JOIN` e agregação.
@@ -114,10 +115,10 @@ Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, m
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
 ```json
-{ "id": 3, "data_venda": "2026-09-07", "vendedor": "Alan Ferreira", "valor_venda": "129900.00",
-  "veiculo": { "id": 1, "marca": "Honda", "modelo": "Civic EXL", "ano": 2021, "placa": "RKA2B31", "preco": "129900.00" },
+{ "id": 3, "data_venda": "2026-09-07", "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
+  "veiculo": { "id": 1, "marca": "Honda", "modelo": "Civic EXL", "ano": 2021, "placa": "RKA2B31", "preco": 129900.00 },
   "cliente": { "id": 2, "nome": "Rodrigo Pacheco Lima" },
-  "diferenca": "0.00" }
+  "diferenca": 0.00 }
 ```
 
 ### `POST /api/vendas` — endpoint transacional
@@ -174,9 +175,9 @@ Recomendado o segundo.
 ```json
 // GET /api/indicadores
 { "veiculos_em_estoque": 11, "disponiveis": 9, "reservados": 2,
-  "valor_estoque": "1136700.00",
+  "valor_estoque": 1136700.00,
   "vendas_no_mes": 2, "vendas_mes_anterior": 1,
-  "faturamento_mes": "226500.00", "faturamento_mes_anterior": "101900.00" }
+  "faturamento_mes": 226500.00, "faturamento_mes_anterior": 101900.00 }
 ```
 
 Meses sem movimento precisam aparecer na série com zero, não sumir.
