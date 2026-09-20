@@ -54,8 +54,11 @@ Devolve o veículo ou 404.
 
 ### `POST /api/veiculos`
 
-Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status.
-Respostas: `201` com o veículo criado · `422` com erros por campo · `409` se a placa já existe.
+Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status e (opcionais)
+`versao` (até 50 caracteres), `combustivel` (`gasolina` \| `etanol` \| `flex` \| `diesel` \| `hibrido` \| `eletrico`)
+e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`). Valor de `combustivel`/`cambio` fora da lista → `400`.
+Respostas: `201` com o veículo criado (inclui os três campos, também no envelope de `GET /api/veiculos`) ·
+`422` com erros por campo · `409` se a placa já existe.
 
 ```json
 { "erros": { "placa": "Já existe um veículo cadastrado com esta placa." } }
