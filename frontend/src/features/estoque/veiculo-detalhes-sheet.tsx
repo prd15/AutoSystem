@@ -2,14 +2,16 @@ import {
   CalendarDays,
   Car,
   CircleDollarSign,
+  Fuel,
   Gauge,
   Hash,
   Palette,
   Pencil,
+  Settings2,
   ShoppingCart,
 } from "lucide-react"
 
-import type { VeiculoDTO } from "@/api"
+import type { Cambio, Combustivel, VeiculoDTO } from "@/api"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,6 +25,22 @@ import {
 import { dataBR, diasDesde, moeda, numero } from "@/lib/format"
 
 type Veiculo = VeiculoDTO
+
+const ROTULO_COMBUSTIVEL: Record<Combustivel, string> = {
+  gasolina: "Gasolina",
+  etanol: "Etanol",
+  flex: "Flex",
+  diesel: "Diesel",
+  hibrido: "Híbrido",
+  eletrico: "Elétrico",
+}
+
+const ROTULO_CAMBIO: Record<Cambio, string> = {
+  manual: "Manual",
+  automatico: "Automático",
+  automatizado: "Automatizado",
+  cvt: "CVT",
+}
 
 type VeiculoDetalhesSheetProps = {
   aberto: boolean
@@ -82,6 +100,16 @@ export function VeiculoDetalhesSheet({
     veiculo.dias_em_estoque ??
     diasDesde(veiculo.criado_em.slice(0, 10))
 
+  const combustivel = veiculo.combustivel
+    ? ROTULO_COMBUSTIVEL[veiculo.combustivel]
+    : "Não informado"
+
+  const cambio = veiculo.cambio
+    ? ROTULO_CAMBIO[veiculo.cambio]
+    : "Não informado"
+
+  const versao = veiculo.versao?.trim() || "Não informada"
+
   const textoTempoEstoque =
     diasEstoque === 0
       ? "Entrou hoje"
@@ -105,7 +133,9 @@ export function VeiculoDetalhesSheet({
                 </SheetTitle>
 
                 <SheetDescription className="mt-0.5">
-                  {veiculo.ano}
+                  {veiculo.versao
+                    ? `${veiculo.versao} • ${veiculo.ano}`
+                    : String(veiculo.ano)}
                 </SheetDescription>
               </div>
             </div>
@@ -128,6 +158,12 @@ export function VeiculoDetalhesSheet({
               />
 
               <LinhaDetalhe
+                icone={<Settings2 className="size-4" />}
+                rotulo="Versão"
+                valor={versao}
+              />
+
+              <LinhaDetalhe
                 icone={<CalendarDays className="size-4" />}
                 rotulo="Ano"
                 valor={veiculo.ano}
@@ -143,6 +179,18 @@ export function VeiculoDetalhesSheet({
                 icone={<Gauge className="size-4" />}
                 rotulo="Quilometragem"
                 valor={`${numero(veiculo.quilometragem)} km`}
+              />
+
+              <LinhaDetalhe
+                icone={<Fuel className="size-4" />}
+                rotulo="Combustível"
+                valor={combustivel}
+              />
+
+              <LinhaDetalhe
+                icone={<Settings2 className="size-4" />}
+                rotulo="Câmbio"
+                valor={cambio}
               />
 
               <LinhaDetalhe

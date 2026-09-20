@@ -4,6 +4,8 @@ import { toast } from "sonner"
 import {
   ApiError,
   veiculosApi,
+  type Cambio,
+  type Combustivel,
   type VeiculoDTO,
   type VeiculoEntrada,
 } from "@/api"
@@ -33,9 +35,12 @@ type Status = VeiculoDTO["status"]
 type Form = {
   marca: string
   modelo: string
+  versao: string
   ano: string
   cor: string
   quilometragem: string
+  combustivel: Combustivel | ""
+  cambio: Cambio | ""
   preco: string
   placa: string
   status: Status
@@ -46,9 +51,12 @@ type Erros = Partial<Record<keyof Form, string>>
 const vazio: Form = {
   marca: "",
   modelo: "",
+  versao: "",
   ano: "",
   cor: "",
   quilometragem: "",
+  combustivel: "",
+  cambio: "",
   preco: "",
   placa: "",
   status: "disponivel",
@@ -76,13 +84,38 @@ const MARCAS_SUGERIDAS = [
   "Volkswagen",
 ]
 
+const COMBUSTIVEIS: Array<{
+  valor: Combustivel
+  rotulo: string
+}> = [
+  { valor: "gasolina", rotulo: "Gasolina" },
+  { valor: "etanol", rotulo: "Etanol" },
+  { valor: "flex", rotulo: "Flex" },
+  { valor: "diesel", rotulo: "Diesel" },
+  { valor: "hibrido", rotulo: "Híbrido" },
+  { valor: "eletrico", rotulo: "Elétrico" },
+]
+
+const CAMBIOS: Array<{
+  valor: Cambio
+  rotulo: string
+}> = [
+  { valor: "manual", rotulo: "Manual" },
+  { valor: "automatico", rotulo: "Automático" },
+  { valor: "automatizado", rotulo: "Automatizado" },
+  { valor: "cvt", rotulo: "CVT" },
+]
+
 function deVeiculo(v: VeiculoDTO): Form {
   return {
     marca: v.marca,
     modelo: v.modelo,
+    versao: v.versao ?? "",
     ano: String(v.ano),
     cor: v.cor,
     quilometragem: String(v.quilometragem),
+    combustivel: v.combustivel ?? "",
+    cambio: v.cambio ?? "",
     preco: moedaCampo(v.preco),
     placa: v.placa ?? "",
     status: v.status,
@@ -103,6 +136,10 @@ function validar(f: Form): Erros {
     e.modelo = "Informe o modelo."
   } else if (f.modelo.trim().length > 50) {
     e.modelo = "O modelo deve ter até 50 caracteres."
+  }
+
+  if (f.versao.trim().length > 50) {
+    e.versao = "A versão deve ter até 50 caracteres."
   }
 
   const ano = Number(f.ano)
@@ -149,9 +186,12 @@ function errosDaApi(campos: Record<string, string>): Erros {
   const chaves: Array<keyof Form> = [
     "marca",
     "modelo",
+    "versao",
     "ano",
     "cor",
     "quilometragem",
+    "combustivel",
+    "cambio",
     "preco",
     "placa",
     "status",
@@ -251,9 +291,12 @@ export function VeiculoSheet({
     const dados: VeiculoEntrada = {
       marca: form.marca.trim(),
       modelo: form.modelo.trim(),
+      versao: form.versao.trim() || null,
       ano: Number(form.ano),
       cor: form.cor.trim(),
       quilometragem: paraNumero(form.quilometragem)!,
+      combustivel: form.combustivel || null,
+      cambio: form.cambio || null,
       preco: paraNumero(form.preco)!,
       placa: placa || null,
       status: form.status,
@@ -371,6 +414,24 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                label="Versão"
+                erro={erros.versao}
+                opcional
+                dica="Ex.: EXL, LTZ, Limited."
+              >
+                {(p) => (
+                  <Input
+                    {...p}
+                    id="campo-versao"
+                    value={form.versao}
+                    onChange={(e) => campo("versao")(e.target.value)}
+                    placeholder="EXL"
+                    maxLength={50}
+                  />
+                )}
+              </Field>
+
               <Field label="Ano" erro={erros.ano}>
                 {(p) => (
                   <Input
@@ -388,7 +449,9 @@ export function VeiculoSheet({
                   />
                 )}
               </Field>
+            </div>
 
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Cor" erro={erros.cor}>
                 {(p) => (
                   <Input
@@ -430,31 +493,66 @@ export function VeiculoSheet({
                   </div>
                 )}
               </Field>
+            </div>
 
-              <Field label="Preço" erro={erros.preco}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Combustível" erro={erros.combustivel}>
                 {(p) => (
-                  <div className="relative">
-                    <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]">
-                      R$
-                    </span>
+                  <Select
+                    value={form.combustivel}
+                    onValueChange={(valor) =>
+                      campo("combustivel")(valor as Combustivel)
+                    }
+                  >
+                    <SelectTrigger
+                      id="campo-combustivel"
+                      className="w-full"
+                      aria-describedby={p["aria-describedby"]}
+                    >
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
 
-                    <Input
-                      {...p}
-                      id="campo-preco"
-                      inputMode="decimal"
-                      className="tabular pl-9"
-                      value={form.preco}
-                      onChange={(e) => campo("preco")(e.target.value)}
-                      onBlur={() => {
-                        const numero = paraNumero(form.preco)
+                    <SelectContent className="glass shadow-pop">
+                      {COMBUSTIVEIS.map((item) => (
+                        <SelectItem
+                          key={item.valor}
+                          value={item.valor}
+                        >
+                          {item.rotulo}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
 
-                        if (numero !== null) {
-                          campo("preco")(moedaCampo(numero))
-                        }
-                      }}
-                      placeholder="0,00"
-                    />
-                  </div>
+              <Field label="Câmbio" erro={erros.cambio}>
+                {(p) => (
+                  <Select
+                    value={form.cambio}
+                    onValueChange={(valor) =>
+                      campo("cambio")(valor as Cambio)
+                    }
+                  >
+                    <SelectTrigger
+                      id="campo-cambio"
+                      className="w-full"
+                      aria-describedby={p["aria-describedby"]}
+                    >
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
+
+                    <SelectContent className="glass shadow-pop">
+                      {CAMBIOS.map((item) => (
+                        <SelectItem
+                          key={item.valor}
+                          value={item.valor}
+                        >
+                          {item.rotulo}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
               </Field>
             </div>
@@ -485,6 +583,35 @@ export function VeiculoSheet({
                 )}
               </Field>
 
+              <Field label="Preço" erro={erros.preco}>
+                {(p) => (
+                  <div className="relative">
+                    <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]">
+                      R$
+                    </span>
+
+                    <Input
+                      {...p}
+                      id="campo-preco"
+                      inputMode="decimal"
+                      className="tabular pl-9"
+                      value={form.preco}
+                      onChange={(e) => campo("preco")(e.target.value)}
+                      onBlur={() => {
+                        const numero = paraNumero(form.preco)
+
+                        if (numero !== null) {
+                          campo("preco")(moedaCampo(numero))
+                        }
+                      }}
+                      placeholder="0,00"
+                    />
+                  </div>
+                )}
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1">
               <Field label="Status" erro={erros.status}>
                 {(p) => (
                   <Select
