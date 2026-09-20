@@ -65,4 +65,35 @@ class ConfiguracaoRequestValidationTest {
         assertThat(validator.validate(req))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("financeiro.diaPagamentoComissao"));
     }
+
+    @Test
+    void uf_comDuasLetras_ehValida() {
+        assertThat(validator.validate(comUf("mg")))
+                .noneMatch(v -> v.getPropertyPath().toString().equals("concessionaria.uf"));
+    }
+
+    @Test
+    void uf_vazia_ehPermitida() {
+        assertThat(validator.validate(comUf("")))
+                .noneMatch(v -> v.getPropertyPath().toString().equals("concessionaria.uf"));
+    }
+
+    @Test
+    void uf_comTresLetras_geraViolacao() {
+        assertThat(validator.validate(comUf("ABC")))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("concessionaria.uf"));
+    }
+
+    @Test
+    void uf_comDigito_geraViolacao() {
+        assertThat(validator.validate(comUf("M1")))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("concessionaria.uf"));
+    }
+
+    private ConfiguracaoRequest comUf(String uf) {
+        return new ConfiguracaoRequest(
+                new Concessionaria("Auto X", null, null, null, null, uf),
+                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00")),
+                new Financeiro(30, 30));
+    }
 }

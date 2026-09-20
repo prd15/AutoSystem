@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -44,7 +45,8 @@ public record ConfiguracaoRequest(
             @Size(max = 80, message = "A cidade deve ter no máximo 80 caracteres")
             String cidade,
 
-            @Size(max = 2, message = "A UF deve ter 2 letras")
+            // Opcional; se informada, exatamente 2 letras (aceita vazio para "sem UF").
+            @Pattern(regexp = "^$|^[A-Za-z]{2}$", message = "A UF deve ter exatamente 2 letras")
             String uf
     ) {
     }
