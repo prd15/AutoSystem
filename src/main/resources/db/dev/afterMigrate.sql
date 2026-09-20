@@ -62,4 +62,25 @@ BEGIN
         WHERE f.nome = vendas.vendedor AND vendas.vendedor_id IS NULL;
 
     END IF;
+
+    -- Contas de login (card B2): admin do sistema + uma conta por funcionario do seed.
+    -- Senha de todas: "123456" (hash BCrypt). Perfil em MAIUSCULO no banco (CHECK).
+    IF NOT EXISTS (SELECT 1 FROM usuarios) THEN
+
+        -- Admin do sistema (sem funcionario vinculado).
+        INSERT INTO usuarios (nome, email, senha, perfil, ativo, funcionario_id) VALUES
+            ('Administrador', 'admin@autosystem.com.br',
+             '$2a$10$29nfO.cJ3WO8.NK8wjOKsOy7v1fj0mzH.qfAfrJzSrrxUwZANVxR2', 'ADMIN', TRUE, NULL);
+
+        -- Uma conta por funcionario do seed (gerente + 4 vendedores), vinculada ao funcionario.
+        INSERT INTO usuarios (nome, email, senha, perfil, ativo, funcionario_id)
+        SELECT f.nome, f.email,
+               '$2a$10$29nfO.cJ3WO8.NK8wjOKsOy7v1fj0mzH.qfAfrJzSrrxUwZANVxR2',
+               CASE WHEN f.cargo = 'gerente' THEN 'GERENTE' ELSE 'VENDEDOR' END,
+               TRUE, f.id
+        FROM funcionarios f
+        WHERE f.email IN ('gerente@autosystem.com.br', 'patricia@autosystem.com.br',
+                          'alan@autosystem.com.br', 'beatriz@autosystem.com.br', 'caio@autosystem.com.br');
+
+    END IF;
 END $$;
