@@ -14,9 +14,6 @@ export type Decimal = number;
 /** Data ISO sem hora: "2026-09-10". */
 export type DataISO = string;
 
-/** Data e hora ISO: "2026-09-10T12:30:00Z". */
-export type DataHoraISO = string;
-
 export type Status = "disponivel" | "reservado" | "vendido";
 
 export type TipoLancamento = "entrada" | "saida";
@@ -104,8 +101,8 @@ export type VeiculoDTO = {
   preco: Decimal;
   placa: string | null;
   status: Status;
-  criado_em: DataHoraISO;
-  atualizado_em?: DataHoraISO;
+  criado_em: DataISO;
+  atualizado_em?: DataISO;
   /** Calculado no servidor para não depender do relógio do cliente. */
   dias_em_estoque?: number;
 };
