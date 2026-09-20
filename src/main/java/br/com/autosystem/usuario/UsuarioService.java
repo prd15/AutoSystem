@@ -33,7 +33,7 @@ public class UsuarioService {
     public UsuarioResponse buscarPorId(Long id) {
         return usuarioRepository.findById(id)
                 .map(UsuarioResponse::from)
-                .orElseThrow(() -> new EntityNotFoundException("Usuario nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado."));
     }
 
     @Transactional

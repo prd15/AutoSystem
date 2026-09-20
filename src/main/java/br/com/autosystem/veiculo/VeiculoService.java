@@ -72,7 +72,7 @@ public class VeiculoService {
     public VeiculoResponse buscarPorId(Long id) {
         return repository.findById(id)
                 .map(this::toResponse)
-                .orElseThrow(() -> new EntityNotFoundException("Veiculo nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
     }
 
     @Transactional(readOnly = true)
@@ -101,7 +101,7 @@ public class VeiculoService {
     @Transactional
     public VeiculoResponse atualizar(Long id, VeiculoRequest req) {
         Veiculo veiculo = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Veiculo nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         // Regra: veiculo com venda registrada nao volta ao estoque -> so pode continuar 'vendido'.
         if (req.status() != StatusVeiculo.VENDIDO && vendaRepository.findByVeiculoId(id).isPresent()) {
             throw new BusinessException(
@@ -115,7 +115,7 @@ public class VeiculoService {
     @Transactional
     public void excluir(Long id) {
         if (!repository.existsById(id)) {
-            throw new EntityNotFoundException("Veiculo nao encontrado.");
+            throw new EntityNotFoundException("Veículo não encontrado.");
         }
         // Regra 3: veiculo com venda registrada nao pode ser excluido. Devolve os dados da
         // venda no 409 (a FK ON DELETE RESTRICT ainda protege o banco como ultima linha).

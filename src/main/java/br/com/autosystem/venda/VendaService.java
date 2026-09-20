@@ -55,20 +55,20 @@ public class VendaService {
     public VendaResponse buscarPorId(Long id) {
         return vendaRepository.findById(id)
                 .map(VendaResponse::from)
-                .orElseThrow(() -> new EntityNotFoundException("Venda nao encontrada."));
+                .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada."));
     }
 
     // Endpoint transacional: registra a venda e muda o veiculo para VENDIDO, tudo ou nada.
     @Transactional
     public VendaResponse registrar(VendaRequest req) {
         Veiculo veiculo = veiculoRepository.findById(req.veiculoId())
-                .orElseThrow(() -> new EntityNotFoundException("Veiculo nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         Cliente cliente = clienteRepository.findById(req.clienteId())
-                .orElseThrow(() -> new EntityNotFoundException("Cliente nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
         // Regra: veiculo vendido nao pode ser vendido de novo.
         if (veiculo.getStatus() == StatusVeiculo.VENDIDO) {
-            throw new BusinessException("Este veiculo ja foi vendido.");
+            throw new BusinessException("Este veículo já foi vendido.");
         }
 
         // Arredonda o dinheiro na entrada (2 casas) para o que grava e o que valida/devolve baterem.

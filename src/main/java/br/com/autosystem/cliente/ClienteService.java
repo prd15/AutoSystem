@@ -81,7 +81,7 @@ public class ClienteService {
         return jdbcClient.sql(SQL_BASE + " WHERE c.id = :id GROUP BY c.id")
                 .param("id", id)
                 .query(MAPPER).optional()
-                .orElseThrow(() -> new EntityNotFoundException("Cliente nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
     }
 
     @Transactional
@@ -99,7 +99,7 @@ public class ClienteService {
     @Transactional
     public ClienteResponse atualizar(Long id, ClienteRequest req) {
         Cliente cliente = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Cliente nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
         String cpf = soDigitos(req.cpf());
         validarCpfDisponivel(cpf, id); // idAtual permite manter o proprio CPF
 

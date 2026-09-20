@@ -35,7 +35,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidacao(MethodArgumentNotValidException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
-        pd.setTitle("Dados invalidos");
+        pd.setTitle("Dados inválidos");
         pd.setProperty("erro", "Verifique os campos destacados e tente novamente.");
 
         Map<String, String> campos = new LinkedHashMap<>();
@@ -57,7 +57,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ValidacaoException.class)
     public ProblemDetail handleValidacaoDeCampo(ValidacaoException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
-        pd.setTitle("Dados invalidos");
+        pd.setTitle("Dados inválidos");
         pd.setProperty("erro", ex.getMessage());
         pd.setProperty("campos", ex.getCampos());
         return pd;
@@ -66,7 +66,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EntityNotFoundException.class)
     public ProblemDetail handleNaoEncontrado(EntityNotFoundException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        pd.setTitle("Nao encontrado");
+        pd.setTitle("Não encontrado");
         pd.setProperty("erro", ex.getMessage());
         return pd;
     }
@@ -98,7 +98,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ProblemDetail handleRotaInexistente(NoResourceFoundException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        pd.setTitle("Nao encontrado");
+        pd.setTitle("Não encontrado");
         pd.setProperty("erro", "Recurso não encontrado.");
         return pd;
     }
@@ -107,7 +107,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ProblemDetail handleTipoDeParametro(MethodArgumentTypeMismatchException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "Parâmetro inválido.");
         return pd;
     }
@@ -116,7 +116,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ProblemDetail handleParametroAusente(MissingServletRequestParameterException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "Parâmetro obrigatório ausente.");
         return pd;
     }
@@ -125,7 +125,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ProblemDetail handleMetodoNaoSuportado(HttpRequestMethodNotSupportedException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.METHOD_NOT_ALLOWED);
-        pd.setTitle("Metodo nao suportado");
+        pd.setTitle("Método não suportado");
         pd.setProperty("erro", "Método não suportado para este recurso.");
         return pd;
     }
@@ -135,7 +135,7 @@ public class GlobalExceptionHandler {
         // Mensagem fixa ao cliente (nao expor ex.getMessage()); detalhe tecnico so no log.
         log.warn("Argumento invalido: {}", ex.getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "Requisição inválida.");
         return pd;
     }
@@ -147,7 +147,7 @@ public class GlobalExceptionHandler {
                 .map(ConstraintViolation::getMessage)
                 .orElse("Parâmetro inválido.");
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", msg);
         return pd;
     }
@@ -156,7 +156,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleJsonMalformado(HttpMessageNotReadableException ex) {
         log.warn("JSON malformado ou tipo invalido: {}", ex.getMostSpecificCause().getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "JSON malformado ou valor de campo inválido.");
         return pd;
     }

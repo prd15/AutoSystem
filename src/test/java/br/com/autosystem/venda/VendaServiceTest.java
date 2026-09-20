@@ -102,7 +102,7 @@ class VendaServiceTest {
 
         assertThatThrownBy(() -> service.registrar(req()))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("ja foi vendido");
+                .hasMessageContaining("já foi vendido");
 
         verify(vendaRepository, never()).save(any());
     }
