@@ -3,6 +3,7 @@ package br.com.autosystem.commons.handler;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.PermissaoNegadaException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
@@ -85,6 +86,14 @@ public class GlobalExceptionHandler {
     // Login de conta desativada -> 403.
     @ExceptionHandler(UsuarioInativoException.class)
     public ProblemDetail handleUsuarioInativo(UsuarioInativoException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        pd.setTitle("Acesso negado");
+        pd.setProperty("erro", ex.getMessage());
+        return pd;
+    }
+
+    @ExceptionHandler(PermissaoNegadaException.class)
+    public ProblemDetail handlePermissaoNegada(PermissaoNegadaException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
         pd.setTitle("Acesso negado");
         pd.setProperty("erro", ex.getMessage());

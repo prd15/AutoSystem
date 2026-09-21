@@ -2,6 +2,8 @@ package br.com.autosystem.usuario;
 
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.PermissaoNegadaException;
+import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.usuario.dto.AcessoRequest;
@@ -28,7 +30,13 @@ public class AcessoService {
     }
 
     @Transactional
-    public AcessoResponse criarAcesso(Long funcionarioId, AcessoRequest req) {
+    public AcessoResponse criarAcesso(Long funcionarioId, AcessoRequest req, UsuarioPrincipal principal) {
+        if (req.perfil() == Perfil.ADMIN
+                && (principal == null || principal.getPerfil() != Perfil.ADMIN)) {
+            throw new PermissaoNegadaException(
+                    "Somente administradores podem criar contas com perfil de Administrador.");
+        }
+
         Funcionario funcionario = funcionarioRepository.findById(funcionarioId)
                 .orElseThrow(() -> new EntityNotFoundException("Funcionário não encontrado."));
 
@@ -42,9 +50,6 @@ public class AcessoService {
             throw new BusinessException(msg, "email", msg);
         });
 
-        // TODO(card B3): quando houver login, so admin pode criar conta com perfil ADMIN
-        // (gerente nao cria admin -> 403 "Somente administradores podem criar contas com perfil
-        // de Administrador."). Sem principal autenticado ainda, a regra nao e aplicada aqui.
         Usuario usuario = new Usuario();
         usuario.setNome(funcionario.getNome());               // nome da conta = nome do funcionario
         usuario.setEmail(email);
