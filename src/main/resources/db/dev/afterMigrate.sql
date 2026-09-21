@@ -195,14 +195,16 @@ BEGIN
         INSERT INTO lancamentos
             (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, veiculo_id)
         SELECT 'saida', 'impostos', 'IPVA de veículos em estoque', 4620.00,
-               date_trunc('month', CURRENT_DATE)::date + 21, NULL, 'pendente', NULL, NULL
+               date_trunc('month', CURRENT_DATE)::date + 21,
+               NULL::date, 'pendente', NULL::varchar, NULL::bigint
         UNION ALL
         SELECT 'entrada', 'outros', 'Repasse de seguro (sinistro pátio)', 6800.00,
-               date_trunc('month', CURRENT_DATE)::date + 11, NULL, 'pendente', NULL, NULL
+               date_trunc('month', CURRENT_DATE)::date + 11,
+               NULL::date, 'pendente', NULL::varchar, NULL::bigint
         UNION ALL
         SELECT 'saida', 'oficina', 'Retífica de motor · Fiat Argo', 2900.00,
                (date_trunc('month', CURRENT_DATE) - interval '1 month')::date + 26,
-               NULL, 'pendente', NULL, v.id
+               NULL::date, 'pendente', NULL::varchar, v.id
         FROM veiculos v
         WHERE v.placa = 'MNB1A22';
 
