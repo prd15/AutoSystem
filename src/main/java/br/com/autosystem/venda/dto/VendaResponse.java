@@ -7,7 +7,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 // Saida do historico de vendas: traz veiculo e cliente embutidos (evita N+1 no front)
-// e a diferenca (preco de tabela - valor negociado).
+// e a diferenca (valor negociado - preco de tabela). Negativo = desconto, positivo = agio,
+// zero = venda no preco de tabela. Decisao b) do P.O. de 18/09/2026; a tela de Vendas mostra
+// "Desconto" quando o valor e negativo e "Acima da tabela" quando e positivo.
 public record VendaResponse(
         Long id,
         LocalDate dataVenda,
@@ -26,7 +28,7 @@ public record VendaResponse(
     }
 
     public static VendaResponse from(Venda v) {
-        BigDecimal diferenca = v.getVeiculo().getPreco().subtract(v.getValorVenda());
+        BigDecimal diferenca = v.getValorVenda().subtract(v.getVeiculo().getPreco());
         return new VendaResponse(
                 v.getId(),
                 v.getDataVenda(),
