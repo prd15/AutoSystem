@@ -4,6 +4,7 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
+import br.com.autosystem.usuario.UsuarioRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -27,6 +28,8 @@ class FuncionarioServiceTest {
 
     @Mock
     FuncionarioRepository repository;
+    @Mock
+    UsuarioRepository usuarioRepository;
     @InjectMocks
     FuncionarioService service;
 
@@ -87,6 +90,8 @@ class FuncionarioServiceTest {
         when(repository.findById(7L)).thenReturn(Optional.of(atual));
         when(repository.findByCpf("12345678910")).thenReturn(Optional.of(atual));
         when(repository.save(any(Funcionario.class))).thenAnswer(inv -> inv.getArgument(0));
+        // Sem conta de login vinculada -> 'acesso' vem null na resposta do PUT.
+        when(usuarioRepository.findByFuncionarioId(7L)).thenReturn(Optional.empty());
 
         FuncionarioResponse resp = service.atualizar(7L, req(Cargo.VENDEDOR, new BigDecimal("2.00"), "123.456.789-10"));
 

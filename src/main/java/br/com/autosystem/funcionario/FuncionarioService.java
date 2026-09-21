@@ -5,26 +5,43 @@ import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
+import br.com.autosystem.usuario.Usuario;
+import br.com.autosystem.usuario.UsuarioRepository;
+import br.com.autosystem.usuario.dto.AcessoResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class FuncionarioService {
 
     private final FuncionarioRepository repository;
+    private final UsuarioRepository usuarioRepository;
 
-    public FuncionarioService(FuncionarioRepository repository) {
+    public FuncionarioService(FuncionarioRepository repository, UsuarioRepository usuarioRepository) {
         this.repository = repository;
+        this.usuarioRepository = usuarioRepository;
     }
 
     @Transactional(readOnly = true)
     public List<FuncionarioResponse> listar() {
-        return repository.findAllByOrderByNomeAsc().stream()
-                .map(FuncionarioResponse::from)
+        List<Funcionario> funcionarios = repository.findAllByOrderByNomeAsc();
+
+        // Carrega as contas de login vinculadas de uma vez (sem N+1) e indexa por funcionario.
+        // TODO(card B3): quando houver login, mascarar o e-mail de contas admin para quem nao
+        // for admin (acesso = {perfil: admin, email: null, ativo}).
+        List<Long> ids = funcionarios.stream().map(Funcionario::getId).toList();
+        Map<Long, AcessoResponse> acessos = ids.isEmpty() ? Map.of()
+                : usuarioRepository.findByFuncionarioIdIn(ids).stream()
+                        .collect(Collectors.toMap(Usuario::getFuncionarioId, AcessoResponse::from));
+
+        return funcionarios.stream()
+                .map(f -> FuncionarioResponse.from(f, acessos.get(f.getId())))
                 .toList();
     }
 
@@ -53,7 +70,12 @@ public class FuncionarioService {
         validarCpfDisponivel(cpf, id, "Já existe outro funcionário cadastrado com este CPF.");
 
         aplicar(req, funcionario, cpf);
-        return FuncionarioResponse.from(repository.save(funcionario));
+        Funcionario salvo = repository.save(funcionario);
+        // Ao editar, o funcionario pode ja ter conta de login; devolve o 'acesso' atual (ou null).
+        AcessoResponse acesso = usuarioRepository.findByFuncionarioId(salvo.getId())
+                .map(AcessoResponse::from)
+                .orElse(null);
+        return FuncionarioResponse.from(salvo, acesso);
     }
 
     private void aplicar(FuncionarioRequest req, Funcionario funcionario, String cpf) {

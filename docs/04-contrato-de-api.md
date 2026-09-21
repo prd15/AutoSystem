@@ -118,6 +118,7 @@ mudar o `status` para `inativo`.
 | `GET` | `/api/funcionarios/vendedores-ativos` | todos | Cargo `vendedor` e status `ativo`; item `{id, nome, comissao}` |
 | `POST` | `/api/funcionarios` | admin, gerente¹ | `201` com o funcionário; `409` `campos.cpf`; `422` por campo |
 | `PUT` | `/api/funcionarios/{id}` | admin, gerente¹ | `200` · `404` · `409` `campos.cpf` · `422` |
+| `POST` | `/api/funcionarios/{id}/acesso` | admin, gerente¹ | Cria a conta de login do funcionário (ver abaixo) |
 
 Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, data_admissao}`.
 `cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
@@ -130,16 +131,29 @@ funcionário…"). Valor de `cargo`/`status` fora da lista → `400`.
 ```json
 { "id": 1, "nome": "Patrícia Gomes", "cpf": "12345678910", "telefone": "(34) 99999-1001",
   "email": "patricia@autosystem.com.br", "cargo": "vendedor", "comissao": 1.50,
-  "status": "ativo", "data_admissao": "2025-02-10", "acesso": null }
+  "status": "ativo", "data_admissao": "2025-02-10",
+  "acesso": { "email": "patricia@autosystem.com.br", "perfil": "vendedor", "ativo": true } }
 ```
 
-`acesso` descreve a conta de login (`{email, perfil, ativo}`) ou `null` quando o funcionário
-ainda não tem acesso. O vínculo usuário↔funcionário entra no **card B2**; até lá `acesso` é
-sempre `null`.
+`acesso` descreve a conta de login do funcionário (`{email, perfil, ativo}`) ou `null` quando
+ele ainda não tem acesso. `perfil` sai em minúsculo (`admin` \| `gerente` \| `vendedor`).
+
+### `POST /api/funcionarios/{id}/acesso`
+
+Cria a conta de login do funcionário (card B2). O nome da conta é o nome do funcionário e a
+senha é guardada como **hash BCrypt** (nunca texto puro). Corpo `{email, senha, perfil, ativo}`
+— `perfil` (padrão `vendedor`) e `ativo` (padrão `true`) são opcionais. `201` com
+`{email, perfil, ativo}`.
+
+Erros: `404` "Funcionário não encontrado." · `409` "Este funcionário já possui acesso ao
+sistema." · `409` `campos.email` "Este e-mail já está sendo utilizado por outro usuário." ·
+`422` `campos.email` "Informe o e-mail de acesso." · `422` `campos.senha` "A senha inicial deve
+ter pelo menos 6 caracteres.".
 
 > ¹ O controle de acesso por perfil (admin/gerente) depende do login e será ligado no **card
 > B3**; enquanto não existe autenticação, as rotas ficam abertas (marcado com `TODO(card B3)`
-> no controller).
+> no controller). No mesmo card entram a regra "gerente não cria conta admin" (→ `403`) e o
+> mascaramento do e-mail de contas admin para quem não é admin na listagem.
 
 ## Vendas
 
