@@ -22,6 +22,7 @@ Nada foi alterado no protótipo. Esta pasta só descreve o que existe lá.
 | [11 — Auditoria de 17/09/2026](11-auditoria-2026-09-17.md) | Auditoria do sistema no ar: 39 achados com evidência, integração front × back e como reproduzir |
 | [12 — Plano de implementação do back-end](12-plano-implementacao-backend.md) | Sprint de 18/09: cada rota a construir, em ordem, com regras, mensagens e pontos de sincronização com o front |
 | [13 — Plano de implementação do front-end](13-plano-implementacao-frontend.md) | Sprint de 18/09: cada tela a ligar na API, em ordem, com o que muda em cada arquivo e pontos de sincronização com o back |
+| [14 — ADR: usuários, funcionários e perfis](14-adr-usuarios-funcionarios-perfis.md) | Separa a pessoa funcionária da credencial de acesso e registra a matriz de perfis adotada |
 
 ## Sumário executivo
 
