@@ -27,6 +27,9 @@ import java.util.List;
 @Service
 public class VendaService {
 
+    private static final String ACESSO_NEGADO_VENDA =
+            "Você não tem permissão para acessar uma venda de outro vendedor.";
+
     private static final LocalDate DATA_MINIMA = LocalDate.of(2000, 1, 1);
     private static final LocalDate DATA_MAXIMA = LocalDate.of(2100, 12, 31);
 
@@ -92,10 +95,15 @@ public class VendaService {
     @Transactional(readOnly = true)
     public VendaResponse buscarPorId(Long id, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
+        // Sem vinculo, nenhuma venda e dele: nega antes de consultar, senao id existente daria 403 e
+        // id inexistente daria 404, revelando quais vendas existem.
+        if (alvo.semVinculoDefinido()) {
+            throw new AcessoNegadoException(ACESSO_NEGADO_VENDA);
+        }
         Venda venda = vendaRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada."));
         if (!alvo.alcanca(venda.getVendedorId())) {
-            throw new AcessoNegadoException("Você não tem permissão para acessar uma venda de outro vendedor.");
+            throw new AcessoNegadoException(ACESSO_NEGADO_VENDA);
         }
         return VendaResponse.from(venda);
     }
@@ -151,9 +159,9 @@ public class VendaService {
 
     // Vendedor logado: sempre ele proprio, gravando o vinculo (vendedor_id) e o nome na coluna de
     // texto, que continua sendo o que o front le ate o card D1.
-    // Admin/gerente escolhem o vendedor pelo corpo; ai o vinculo e resolvido pelo nome, e so quando
-    // ele casa com exatamente um vendedor ativo -- havendo homonimos nao da para saber qual deles e,
-    // e a venda fica sem vinculo (visivel a admin/gerente, como qualquer venda antiga sem vendedor_id).
+    // Admin/gerente escolhem o vendedor pelo corpo, e o vinculo e resolvido pelo nome. Nenhuma venda
+    // nasce orfa: sem vinculo ela sumiria da lista do vendedor legitimo e faltaria para comissao e
+    // lancamento, entao nome que nao resolve para exatamente um vendedor ativo e recusado.
     private void aplicarVendedor(Venda venda, VendaRequest req, EscopoVendas escopo) {
         if (!escopo.irrestrito()) {
             venda.setVendedorId(escopo.funcionarioId());
@@ -165,13 +173,22 @@ public class VendaService {
         venda.setVendedorId(idDoVendedorAtivo(nome));
     }
 
+    // TODO(card D1): receber vendedor_id no corpo acaba com a resolucao por nome. Hoje o front
+    // (venda-dialog.tsx) manda o nome, entao mudar o contrato aqui quebraria a tela.
     private Long idDoVendedorAtivo(String nome) {
         List<Funcionario> candidatos = funcionarioRepository
                 .findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO)
                 .stream()
                 .filter(f -> nome.equalsIgnoreCase(f.getNome()))
                 .toList();
-        return candidatos.size() == 1 ? candidatos.get(0).getId() : null;
+        if (candidatos.isEmpty()) {
+            throw new ValidacaoException("vendedor", "Nenhum vendedor ativo com este nome.");
+        }
+        if (candidatos.size() > 1) {
+            throw new ValidacaoException("vendedor",
+                    "Há mais de um vendedor ativo com este nome. Selecione pelo identificador.");
+        }
+        return candidatos.get(0).getId();
     }
 
     // Desconto = preco de tabela menos o valor negociado (so quando ha desconto de fato;
