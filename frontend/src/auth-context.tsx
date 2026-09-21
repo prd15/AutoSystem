@@ -1,11 +1,17 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react"
 
+import {
+  ApiError,
+  authApi,
+  type UsuarioSessaoDTO,
+} from "@/api"
 import { store } from "@/data/store"
 
 export type PerfilUsuario =
@@ -41,9 +47,9 @@ type AuthContexto = {
   entrar: (
     email: string,
     senha: string
-  ) => ResultadoLogin
+  ) => Promise<ResultadoLogin>
 
-  sair: () => void
+  sair: () => Promise<void>
 
   atualizarConta: (dados: {
     nome: string
@@ -98,9 +104,6 @@ const AuthContext =
 
 const CHAVE_USUARIOS =
   "autosystem.usuarios"
-
-const CHAVE_SESSAO =
-  "autosystem.sessao"
 
 function perfilDoCargo(
   cargo: string
@@ -198,34 +201,6 @@ function carregarUsuarios(): Usuario[] {
   return iniciais
 }
 
-function carregarSessao(
-  usuarios: Usuario[]
-): Usuario | null {
-  try {
-    const idSalvo =
-      localStorage.getItem(
-        CHAVE_SESSAO
-      )
-
-    if (!idSalvo) {
-      return null
-    }
-
-    const id = Number(idSalvo)
-
-    const usuario =
-      usuarios.find(
-        (item) =>
-          item.id === id &&
-          item.ativo
-      )
-
-    return usuario ?? null
-  } catch {
-    return null
-  }
-}
-
 function emailNormalizado(
   email: string
 ) {
@@ -250,6 +225,21 @@ function proximoId(
   )
 }
 
+function usuarioDaSessao(
+  dados: UsuarioSessaoDTO
+): Usuario {
+  return {
+    id: dados.id,
+    funcionarioId:
+      dados.funcionario_id,
+    nome: dados.nome,
+    email: dados.email,
+    senha: "",
+    perfil: dados.perfil,
+    ativo: dados.ativo,
+  }
+}
+
 export function AuthProvider({
   children,
 }: {
@@ -267,14 +257,52 @@ export function AuthProvider({
     )
 
   const [usuarioId, setUsuarioId] =
-    useState<number | null>(() => {
-      const sessao =
-        carregarSessao(
-          usuariosCarregados
-        )
+    useState<number | null>(null)
 
-      return sessao?.id ?? null
-    })
+  const [restaurandoSessao, setRestaurandoSessao] =
+    useState(true)
+
+  useEffect(() => {
+    let ativo = true
+
+    authApi.eu()
+      .then((dados) => {
+        if (!ativo) return
+
+        const usuarioServidor =
+          usuarioDaSessao(dados)
+
+        setUsuarios((atuais) => [
+          ...atuais.filter(
+            (item) =>
+              item.id !==
+              usuarioServidor.id
+          ),
+          usuarioServidor,
+        ])
+        setUsuarioId(
+          usuarioServidor.id
+        )
+      })
+      .catch((erro: unknown) => {
+        if (
+          ativo &&
+          erro instanceof ApiError &&
+          erro.status === 401
+        ) {
+          setUsuarioId(null)
+        }
+      })
+      .finally(() => {
+        if (ativo) {
+          setRestaurandoSessao(false)
+        }
+      })
+
+    return () => {
+      ativo = false
+    }
+  }, [])
 
   const usuario = useMemo(
     () =>
@@ -304,75 +332,54 @@ export function AuthProvider({
     }
   }
 
-  const entrar = (
+  const entrar = async (
     email: string,
     senha: string
-  ): ResultadoLogin => {
-    const emailBusca =
-      emailNormalizado(email)
-
-    const encontrado =
-      usuarios.find(
-        (item) =>
-          emailNormalizado(
-            item.email
-          ) === emailBusca
-      )
-
-    if (!encontrado) {
-      return {
-        sucesso: false,
-        mensagem:
-          "E-mail ou senha incorretos.",
-      }
-    }
-
-    if (!encontrado.ativo) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este usuário está inativo.",
-      }
-    }
-
-    if (
-      encontrado.senha !== senha
-    ) {
-      return {
-        sucesso: false,
-        mensagem:
-          "E-mail ou senha incorretos.",
-      }
-    }
-
-    setUsuarioId(
-      encontrado.id
-    )
-
+  ): Promise<ResultadoLogin> => {
     try {
-      localStorage.setItem(
-        CHAVE_SESSAO,
-        String(encontrado.id)
-      )
-    } catch {
-      // Sessão permanece válida
-      // até atualizar a página.
-    }
+      const dados =
+        await authApi.login(
+          email,
+          senha
+        )
 
-    return {
-      sucesso: true,
+      const usuarioServidor =
+        usuarioDaSessao(dados)
+
+      setUsuarios((atuais) => [
+        ...atuais.filter(
+          (item) =>
+            item.id !==
+            usuarioServidor.id
+        ),
+        usuarioServidor,
+      ])
+      setUsuarioId(
+        usuarioServidor.id
+      )
+
+      return {
+        sucesso: true,
+      }
+    } catch (erro) {
+      return {
+        sucesso: false,
+        mensagem:
+          erro instanceof ApiError
+            ? erro.message
+            : "Não foi possível entrar.",
+      }
     }
   }
 
-  const sair = () => {
-    setUsuarioId(null)
-
+  const sair = async () => {
     try {
-      localStorage.removeItem(
-        CHAVE_SESSAO
-      )
+      await authApi.logout()
     } catch {
-      // Nada a fazer.
+      // A sessão local também deve ser encerrada
+      // se o servidor estiver indisponível.
+    } finally {
+      setUsuarioId(null)
     }
   }
 
@@ -772,6 +779,10 @@ export function AuthProvider({
       sucesso: true,
       usuario: atualizado,
     }
+  }
+
+  if (restaurandoSessao) {
+    return null
   }
 
   return (
