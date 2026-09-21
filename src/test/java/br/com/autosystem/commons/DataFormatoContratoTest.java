@@ -37,4 +37,28 @@ class DataFormatoContratoTest extends IntegracaoTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)));
     }
+
+    @Test
+    void vendaCriada_temDataVendaECriadoEmEmYyyyMmDd() throws Exception {
+        vendedorAtivo("Alan Ferreira");
+        Long clienteId = jdbc.queryForObject("""
+                INSERT INTO clientes (nome, cpf, telefone)
+                VALUES ('Cliente da venda', '16899535009', '34999990001')
+                RETURNING id""", Long.class);
+        Long veiculoId = jdbc.queryForObject("""
+                INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, placa, status)
+                VALUES ('Toyota', 'Corolla', 2022, 'Preto', 1000, 120000.00, 'DAT1A23', 'disponivel')
+                RETURNING id""", Long.class);
+
+        String corpo = """
+                {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Alan Ferreira",
+                 "valor_venda":115000.00,"data_venda":"2025-01-02","forma_pagamento":"avista"}
+                """.formatted(veiculoId, clienteId);
+
+        mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data_venda").value(matchesPattern(ISO_DATA)))
+                .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)));
+    }
+
 }
