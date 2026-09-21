@@ -2,6 +2,7 @@ package br.com.autosystem.venda;
 
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
+import br.com.autosystem.commons.exception.AcessoNegadoException;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
@@ -70,14 +71,32 @@ public class VendaService {
 
     @Transactional(readOnly = true)
     public VendaResponse buscarPorId(Long id) {
-        return vendaRepository.findById(id)
-                .map(VendaResponse::from)
+        return buscarPorId(id, null);
+    }
+
+    // Mesmo escopo da listagem: vendedor so alcanca as proprias vendas; pedir a de outro da 403
+    // (e nao 404, que mentiria sobre a venda nao existir).
+    @Transactional(readOnly = true)
+    public VendaResponse buscarPorId(Long id, String vendedorFiltro) {
+        Venda venda = vendaRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada."));
+        if (vendedorFiltro != null && !vendedorFiltro.equals(venda.getVendedor())) {
+            throw new AcessoNegadoException("Você não tem permissão para acessar uma venda de outro vendedor.");
+        }
+        return VendaResponse.from(venda);
+    }
+
+    @Transactional
+    public VendaResponse registrar(VendaRequest req) {
+        return registrar(req, null);
     }
 
     // Endpoint transacional: registra a venda e muda o veiculo para VENDIDO, tudo ou nada.
+    // vendedorFiltro: null = admin/gerente, que registram em nome de quem quiserem; preenchido =
+    // vendedor logado, e ai a venda sai obrigatoriamente no nome dele (o campo do corpo e ignorado,
+    // senao daria para transferir a comissao para outra pessoa).
     @Transactional
-    public VendaResponse registrar(VendaRequest req) {
+    public VendaResponse registrar(VendaRequest req, String vendedorFiltro) {
         Veiculo veiculo = veiculoRepository.findById(req.veiculoId())
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         Cliente cliente = clienteRepository.findById(req.clienteId())
@@ -97,7 +116,7 @@ public class VendaService {
         Venda venda = new Venda();
         venda.setVeiculo(veiculo);
         venda.setCliente(cliente);
-        venda.setVendedor(req.vendedor().trim());
+        venda.setVendedor(resolverVendedor(req, vendedorFiltro));
         venda.setValorVenda(valorVenda);
         venda.setDataVenda(req.dataVenda());
         Venda salva = vendaRepository.save(venda);
@@ -106,6 +125,19 @@ public class VendaService {
         veiculo.setStatus(StatusVeiculo.VENDIDO);
 
         return VendaResponse.from(salva);
+    }
+
+    // Vendedor logado: sempre ele proprio. Conta de vendedor sem funcionario vinculado ("") nao tem
+    // nome para atribuir a venda, entao e barrada em vez de gravar um vendedor vazio.
+    private String resolverVendedor(VendaRequest req, String vendedorFiltro) {
+        if (vendedorFiltro == null) {
+            return req.vendedor().trim();
+        }
+        if (vendedorFiltro.isBlank()) {
+            throw new AcessoNegadoException(
+                    "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas.");
+        }
+        return vendedorFiltro;
     }
 
     // Desconto = preco de tabela menos o valor negociado (so quando ha desconto de fato;
