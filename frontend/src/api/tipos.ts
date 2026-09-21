@@ -101,6 +101,32 @@ export type UsuarioEntrada = {
   perfil?: PerfilUsuario;
 };
 
+/** Perfil devolvido pelos endpoints da sessão, em minúsculas. */
+export type PerfilUsuarioSessao = Lowercase<PerfilUsuario>;
+
+export type CargoFuncionarioSessao =
+  | "gerente"
+  | "vendedor"
+  | "financeiro"
+  | "administrativo"
+  | "mecanico";
+
+/** Usuário devolvido por POST /api/auth/login e GET /api/auth/eu. */
+export type UsuarioSessaoDTO = {
+  id: number;
+  nome: string;
+  email: string;
+  perfil: PerfilUsuarioSessao;
+  ativo: boolean;
+  funcionario_id: number | null;
+  funcionario: {
+    id: number;
+    nome: string;
+    cargo: CargoFuncionarioSessao;
+    comissao: Decimal;
+  } | null;
+};
+
 /* ----------------------------------------------------------------------------
    Veículos
    ---------------------------------------------------------------------------- */

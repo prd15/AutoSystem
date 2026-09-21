@@ -13,6 +13,10 @@ export type Query = Record<
   string | number | boolean | null | undefined
 >
 
+export const EVENTO_SESSAO_INVALIDA = "autosystem:sessao-invalida"
+
+const METODOS_COM_CSRF = new Set(["POST", "PUT", "PATCH", "DELETE"])
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -51,6 +55,27 @@ export class ApiError extends Error {
 const BASE =
   (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api"
 
+function lerCookie(nome: string) {
+  if (typeof document === "undefined") return undefined
+
+  for (const parte of document.cookie.split(";")) {
+    const cookie = parte.trim()
+    const separador = cookie.indexOf("=")
+
+    if (separador < 0 || cookie.slice(0, separador) !== nome) continue
+
+    const valor = cookie.slice(separador + 1)
+
+    try {
+      return decodeURIComponent(valor)
+    } catch {
+      return valor
+    }
+  }
+
+  return undefined
+}
+
 function montarQuery(query?: Query) {
   if (!query) return ""
 
@@ -77,9 +102,16 @@ async function lerErro(resposta: Response): Promise<ApiError> {
     /* sem corpo JSON */
   }
 
+  const mensagemDoServidor =
+    typeof corpo.erro === "string" && corpo.erro.trim()
+      ? corpo.erro
+      : undefined
+
   const mensagem =
-    corpo.erro ??
-    (resposta.status === 404
+    mensagemDoServidor ??
+    (resposta.status === 403
+      ? "Você não tem permissão para esta ação."
+      : resposta.status === 404
       ? "Registro não encontrado."
       : resposta.status >= 500
         ? "O servidor encontrou um problema. Tente novamente em instantes."
@@ -107,17 +139,26 @@ async function requisicao<T>(
 ): Promise<T> {
   let resposta: Response
 
+  const headers = new Headers({ Accept: "application/json" })
+
+  if (opcoes.corpo !== undefined) {
+    headers.set("Content-Type", "application/json")
+  }
+
+  if (METODOS_COM_CSRF.has(metodo)) {
+    const token = lerCookie("XSRF-TOKEN")
+
+    if (token !== undefined) {
+      headers.set("X-XSRF-TOKEN", token)
+    }
+  }
+
   try {
     resposta = await fetch(
       `${BASE}${caminho}${montarQuery(opcoes.query)}`,
       {
         method: metodo,
-        headers: {
-          Accept: "application/json",
-          ...(opcoes.corpo !== undefined
-            ? { "Content-Type": "application/json" }
-            : {}),
-        },
+        headers,
         body:
           opcoes.corpo !== undefined
             ? JSON.stringify(opcoes.corpo)
@@ -135,7 +176,15 @@ async function requisicao<T>(
     )
   }
 
-  if (!resposta.ok) throw await lerErro(resposta)
+  if (!resposta.ok) {
+    const erro = await lerErro(resposta)
+
+    if (resposta.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(EVENTO_SESSAO_INVALIDA))
+    }
+
+    throw erro
+  }
   if (resposta.status === 204) return undefined as T
 
   return (await resposta.json()) as T
