@@ -11,7 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Contrato: 'meses' do faturamento-mensal validado entre 1 e 36 -> 400 fora da faixa.
-@AutoConfigureMockMvc
+// Sem o filtro de seguranca, como nos demais *ContratoTest: aqui se testa a validacao do
+// parametro, nao a matriz de acesso (essa fica em AcessoMatrizContratoTest).
+@AutoConfigureMockMvc(addFilters = false)
 class IndicadorContratoTest extends IntegracaoTest {
 
     @Autowired

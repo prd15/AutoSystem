@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Contrato: as datas saem em yyyy-mm-dd (sem hora), como o front espera (ex.: dataBR faz split("-")).
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class DataFormatoContratoTest extends IntegracaoTest {
 
     private static final String ISO_DATA = "\\d{4}-\\d{2}-\\d{2}";

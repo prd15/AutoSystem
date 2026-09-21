@@ -16,6 +16,20 @@ export type DataISO = string;
 
 export type Status = "disponivel" | "reservado" | "vendido";
 
+export type Combustivel =
+  | "gasolina"
+  | "etanol"
+  | "flex"
+  | "diesel"
+  | "hibrido"
+  | "eletrico";
+
+export type Cambio =
+  | "manual"
+  | "automatico"
+  | "automatizado"
+  | "cvt";
+
 export type TipoLancamento = "entrada" | "saida";
 
 export type StatusLancamento = "pago" | "pendente";
@@ -101,6 +115,9 @@ export type VeiculoDTO = {
   preco: Decimal;
   placa: string | null;
   status: Status;
+  versao: string | null;
+  combustivel: Combustivel | null;
+  cambio: Cambio | null;
   criado_em: DataISO;
   atualizado_em?: DataISO;
   /** Calculado no servidor para não depender do relógio do cliente. */
@@ -116,6 +133,9 @@ export type VeiculoEntrada = {
   preco: Decimal;
   placa: string | null;
   status: Status;
+  versao?: string | null;
+  combustivel?: Combustivel | null;
+  cambio?: Cambio | null;
 };
 
 export type OrdemVeiculos =

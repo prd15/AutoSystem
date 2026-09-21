@@ -1,7 +1,9 @@
 package br.com.autosystem.commons.handler;
 
 import br.com.autosystem.commons.exception.BusinessException;
+import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
 import jakarta.validation.ConstraintViolation;
@@ -67,6 +69,24 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleNaoEncontrado(EntityNotFoundException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
         pd.setTitle("Não encontrado");
+        pd.setProperty("erro", ex.getMessage());
+        return pd;
+    }
+
+    // Login com e-mail/senha invalidos -> 401 (mesma mensagem para os dois casos).
+    @ExceptionHandler(CredenciaisInvalidasException.class)
+    public ProblemDetail handleCredenciaisInvalidas(CredenciaisInvalidasException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+        pd.setTitle("Nao autorizado");
+        pd.setProperty("erro", ex.getMessage());
+        return pd;
+    }
+
+    // Login de conta desativada -> 403.
+    @ExceptionHandler(UsuarioInativoException.class)
+    public ProblemDetail handleUsuarioInativo(UsuarioInativoException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        pd.setTitle("Acesso negado");
         pd.setProperty("erro", ex.getMessage());
         return pd;
     }

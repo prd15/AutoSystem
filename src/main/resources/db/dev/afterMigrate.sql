@@ -37,12 +37,50 @@ BEGIN
         SELECT v.id, c.id, d.vendedor, d.valor, d.data
         FROM (VALUES
             ('RKA2B31', '48211390027', 'Alan Ferreira',  125000.00, DATE '2026-09-03'),
-            ('GHI4D56', '31584200960', 'Bruna Costa',    135000.00, DATE '2026-09-07'),
-            ('JKL5E78', '10520070028', 'Carlos Menezes',  95000.00, DATE '2026-08-22'),
+            ('GHI4D56', '31584200960', 'Beatriz Ramos',  135000.00, DATE '2026-09-07'),
+            ('JKL5E78', '10520070028', 'Caio Monteiro',   95000.00, DATE '2026-08-22'),
             ('MNO6F90', '15350946056', 'Alan Ferreira',   83000.00, DATE '2026-09-10')
         ) AS d(placa, cpf, vendedor, valor, data)
         JOIN veiculos v ON v.placa = d.placa
         JOIN clientes c ON c.cpf = d.cpf;
+
+    END IF;
+
+    -- Funcionarios (card B1): 4 vendedores + 1 gerente, iguais ao seed do front (store.ts).
+    IF NOT EXISTS (SELECT 1 FROM funcionarios) THEN
+
+        INSERT INTO funcionarios (nome, cpf, telefone, email, cargo, comissao, status, data_admissao) VALUES
+            ('Patrícia Gomes',    '12345678910', '(34) 99999-1001', 'patricia@autosystem.com.br', 'vendedor', 1.50, 'ativo', DATE '2025-02-10'),
+            ('Alan Ferreira',     '23456789021', '(34) 99999-1002', 'alan@autosystem.com.br',     'vendedor', 1.80, 'ativo', DATE '2025-05-15'),
+            ('Beatriz Ramos',     '34567890132', '(34) 99999-1003', 'beatriz@autosystem.com.br',  'vendedor', 2.00, 'ativo', DATE '2026-01-08'),
+            ('Caio Monteiro',     '45678901243', '(34) 99999-1004', 'caio@autosystem.com.br',     'vendedor', 1.50, 'ativo', DATE '2026-03-20'),
+            ('Gerente AutoSystem','56789012354', '(34) 99999-1005', 'gerente@autosystem.com.br',  'gerente',  0.00, 'ativo', DATE '2025-01-06');
+
+        -- Vincula as vendas ja semeadas ao funcionario vendedor, casando pelo nome.
+        UPDATE vendas SET vendedor_id = f.id
+        FROM funcionarios f
+        WHERE f.nome = vendas.vendedor AND vendas.vendedor_id IS NULL;
+
+    END IF;
+
+    -- Contas de login (card B2): admin do sistema + uma conta por funcionario do seed.
+    -- Senha de todas: "123456" (hash BCrypt). Perfil em MAIUSCULO no banco (CHECK).
+    IF NOT EXISTS (SELECT 1 FROM usuarios) THEN
+
+        -- Admin do sistema (sem funcionario vinculado).
+        INSERT INTO usuarios (nome, email, senha, perfil, ativo, funcionario_id) VALUES
+            ('Administrador', 'admin@autosystem.com.br',
+             '$2a$10$29nfO.cJ3WO8.NK8wjOKsOy7v1fj0mzH.qfAfrJzSrrxUwZANVxR2', 'ADMIN', TRUE, NULL);
+
+        -- Uma conta por funcionario do seed (gerente + 4 vendedores), vinculada ao funcionario.
+        INSERT INTO usuarios (nome, email, senha, perfil, ativo, funcionario_id)
+        SELECT f.nome, f.email,
+               '$2a$10$29nfO.cJ3WO8.NK8wjOKsOy7v1fj0mzH.qfAfrJzSrrxUwZANVxR2',
+               CASE WHEN f.cargo = 'gerente' THEN 'GERENTE' ELSE 'VENDEDOR' END,
+               TRUE, f.id
+        FROM funcionarios f
+        WHERE f.email IN ('gerente@autosystem.com.br', 'patricia@autosystem.com.br',
+                          'alan@autosystem.com.br', 'beatriz@autosystem.com.br', 'caio@autosystem.com.br');
 
     END IF;
 END $$;

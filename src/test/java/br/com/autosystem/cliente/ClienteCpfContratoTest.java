@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato HTTP do CPF no cadastro de clientes: aceita CPF com mascara (201) e, no CPF
 // duplicado, devolve 409 com campos.cpf -- a mensagem que o front mostra no campo.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class ClienteCpfContratoTest extends IntegracaoTest {
 
     @Autowired

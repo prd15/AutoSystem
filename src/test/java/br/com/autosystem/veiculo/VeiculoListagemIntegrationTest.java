@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Contrato do GET /api/veiculos: ordenacao (ordem/dir), filtro vendavel e 400 para ordem invalida.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class VeiculoListagemIntegrationTest extends IntegracaoTest {
 
     @Autowired

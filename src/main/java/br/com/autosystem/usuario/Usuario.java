@@ -37,6 +37,11 @@ public class Usuario extends BaseEntity {
     @Column(nullable = false)
     private Boolean ativo = true;
 
+    // Vinculo com o funcionario dono da conta (card B2). Null para contas sem funcionario
+    // (ex.: admin do sistema). UNIQUE no banco: um funcionario tem no maximo uma conta.
+    @Column(name = "funcionario_id", unique = true)
+    private Long funcionarioId;
+
     public Long getId() {
         return id;
     }
@@ -83,5 +88,13 @@ public class Usuario extends BaseEntity {
 
     public void setAtivo(Boolean ativo) {
         this.ativo = ativo;
+    }
+
+    public Long getFuncionarioId() {
+        return funcionarioId;
+    }
+
+    public void setFuncionarioId(Long funcionarioId) {
+        this.funcionarioId = funcionarioId;
     }
 }

@@ -16,6 +16,13 @@ public interface VendaRepository extends JpaRepository<Venda, Long> {
     @EntityGraph(attributePaths = {"veiculo", "cliente"})
     List<Venda> findAllByOrderByDataVendaDescIdDesc();
 
+    // Filtra-vendedor (card B3): so as vendas do vendedor informado (por nome).
+    @EntityGraph(attributePaths = {"veiculo", "cliente"})
+    List<Venda> findByVendedorOrderByDataVendaDescIdDesc(String vendedor);
+
+    @EntityGraph(attributePaths = {"veiculo", "cliente"})
+    List<Venda> findByVendedorAndDataVendaBetweenOrderByDataVendaDescIdDesc(String vendedor, LocalDate de, LocalDate ate);
+
     @EntityGraph(attributePaths = {"veiculo", "cliente"})
     Optional<Venda> findById(Long id);
 
