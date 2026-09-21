@@ -17,6 +17,7 @@ import br.com.autosystem.veiculo.VeiculoRepository;
 import br.com.autosystem.venda.dto.VendaRequest;
 import br.com.autosystem.venda.dto.VendaResponse;
 import org.springframework.stereotype.Service;
+import br.com.autosystem.configuracao.ConfiguracaoService;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -33,8 +34,8 @@ public class VendaService {
     private static final LocalDate DATA_MINIMA = LocalDate.of(2000, 1, 1);
     private static final LocalDate DATA_MAXIMA = LocalDate.of(2100, 12, 31);
 
-    // Teto de desconto (em %). Provisorio: vira configuracoes.comercial.limite_desconto no card B4.
-    private static final BigDecimal LIMITE_DESCONTO_PERCENTUAL = new BigDecimal("10");
+    // Teto de desconto (em %): vem de configuracoes.comercial.limite_desconto, que so o admin
+    // altera e que a propria API limita a 10% (decisao do P.O. de 18/09/2026).
     private static final BigDecimal CEM = new BigDecimal("100");
     // Mesma tolerancia do front (store.validarDescontoVenda) na comparacao com o teto.
     private static final BigDecimal TOLERANCIA_DESCONTO = new BigDecimal("0.000001");
@@ -43,15 +44,18 @@ public class VendaService {
     private final VeiculoRepository veiculoRepository;
     private final ClienteRepository clienteRepository;
     private final FuncionarioRepository funcionarioRepository;
+    private final ConfiguracaoService configuracaoService;
 
     public VendaService(VendaRepository vendaRepository,
                         VeiculoRepository veiculoRepository,
                         ClienteRepository clienteRepository,
-                        FuncionarioRepository funcionarioRepository) {
+                        FuncionarioRepository funcionarioRepository,
+                        ConfiguracaoService configuracaoService) {
         this.vendaRepository = vendaRepository;
         this.veiculoRepository = veiculoRepository;
         this.clienteRepository = clienteRepository;
         this.funcionarioRepository = funcionarioRepository;
+        this.configuracaoService = configuracaoService;
     }
 
     @Transactional(readOnly = true)
@@ -208,11 +212,12 @@ public class VendaService {
         BigDecimal percentual = preco.subtract(valorVenda)
                 .multiply(CEM)
                 .divide(preco, 6, RoundingMode.HALF_UP);
-        if (percentual.compareTo(LIMITE_DESCONTO_PERCENTUAL.add(TOLERANCIA_DESCONTO)) > 0) {
+        BigDecimal limite = configuracaoService.limiteDesconto();
+        if (percentual.compareTo(limite.add(TOLERANCIA_DESCONTO)) > 0) {
             throw new ValidacaoException("valor_venda",
                     "O desconto de " + formatarPercentual(percentual)
                             + "% ultrapassa o limite permitido de "
-                            + formatarPercentual(LIMITE_DESCONTO_PERCENTUAL) + "%.");
+                            + formatarPercentual(limite) + "%.");
         }
     }
 
