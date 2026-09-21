@@ -60,7 +60,7 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
                         LocalDate.now(), FormaPagamentoVenda.AVISTA));
 
         assertThat(resp.id()).isNotNull();
-        assertThat(resp.diferenca()).isEqualByComparingTo("5000.00");
+        assertThat(resp.diferenca()).isEqualByComparingTo("-5000.00"); // desconto: valor_venda - preco
         assertThat(resp.veiculo().marca()).isEqualTo("Honda");
         assertThat(resp.cliente().nome()).isEqualTo("Ana Souza");
         assertThat(veiculoRepository.findById(veiculoId).orElseThrow().getStatus())

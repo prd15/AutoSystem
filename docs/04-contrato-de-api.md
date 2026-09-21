@@ -234,6 +234,9 @@ placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
   "diferenca": 0.00 }
 ```
 
+`diferenca` = `valor_venda` − `preco` de tabela: **negativo é desconto**, positivo é ágio e zero é
+venda no preço de tabela. A tela de Vendas usa o sinal para rotular "Desconto" ou "Acima da tabela".
+
 ### `GET /api/vendas/{id}`
 
 Devolve a venda ou `404`. **O mesmo escopo da listagem vale aqui:** vendedor pedindo a venda de

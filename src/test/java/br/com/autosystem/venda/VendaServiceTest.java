@@ -99,7 +99,7 @@ class VendaServiceTest {
         var resp = service.registrar(req());
 
         assertThat(v.getStatus()).isEqualTo(StatusVeiculo.VENDIDO);
-        assertThat(resp.diferenca()).isEqualByComparingTo("5000.00"); // 100000 - 95000
+        assertThat(resp.diferenca()).isEqualByComparingTo("-5000.00"); // 95000 - 100000 = desconto
         verify(vendaRepository).save(any(Venda.class));
     }
 
@@ -202,5 +202,30 @@ class VendaServiceTest {
 
         service.registrar(req);
         assertThat(v.getStatus()).isEqualTo(StatusVeiculo.VENDIDO);
+    }
+
+    // Sinal de diferenca (decisao b) do P.O., 18/09/2026): valor_venda - preco de tabela.
+    // Negativo = desconto, positivo = agio, zero = preco de tabela. A tela de Vendas depende
+    // desse sinal para rotular "Desconto" ou "Acima da tabela".
+    @Test
+    void diferenca_descontoEhNegativa_agioEhPositiva_eTabelaEhZero() {
+        Veiculo v = veiculo(StatusVeiculo.DISPONIVEL);
+        when(veiculoRepository.findById(1L)).thenReturn(Optional.of(v));
+        when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
+        when(vendaRepository.save(any(Venda.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // 95.000 num carro de 100.000 -> desconto de 5.000
+        var desconto = service.registrar(req());
+        assertThat(desconto.diferenca()).isEqualByComparingTo("-5000.00");
+
+        v.setStatus(StatusVeiculo.DISPONIVEL);
+        var agio = service.registrar(new VendaRequest(1L, 2L, "Alan Ferreira",
+                new BigDecimal("110000.00"), LocalDate.of(2026, 9, 10), FormaPagamentoVenda.FINANCIAMENTO));
+        assertThat(agio.diferenca()).isEqualByComparingTo("10000.00");
+
+        v.setStatus(StatusVeiculo.DISPONIVEL);
+        var tabela = service.registrar(new VendaRequest(1L, 2L, "Alan Ferreira",
+                new BigDecimal("100000.00"), LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA));
+        assertThat(tabela.diferenca()).isEqualByComparingTo("0.00");
     }
 }
