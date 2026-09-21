@@ -1,0 +1,102 @@
+package br.com.autosystem.auth;
+
+import br.com.autosystem.auth.dto.ContaRequest;
+import br.com.autosystem.auth.dto.LoginRequest;
+import br.com.autosystem.auth.dto.SenhaRequest;
+import br.com.autosystem.auth.dto.UsuarioLogadoResponse;
+import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
+import br.com.autosystem.commons.exception.UsuarioInativoException;
+import br.com.autosystem.commons.security.UsuarioPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+// Autenticacao por sessao (card B3). O login cria a sessao e grava o SecurityContext; as demais
+// rotas exigem sessao valida (ver SegurancaConfig). Mensagens em linguagem natural (docs/04).
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    private final AuthenticationManager authenticationManager;
+    private final SecurityContextRepository securityContextRepository;
+    private final AuthService authService;
+
+    public AuthController(AuthenticationManager authenticationManager,
+                          SecurityContextRepository securityContextRepository,
+                          AuthService authService) {
+        this.authenticationManager = authenticationManager;
+        this.securityContextRepository = securityContextRepository;
+        this.authService = authService;
+    }
+
+    @PostMapping("/login")
+    public UsuarioLogadoResponse login(@Valid @RequestBody LoginRequest req,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        String email = req.email().trim().toLowerCase();
+        Authentication auth;
+        try {
+            auth = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, req.senha()));
+        } catch (DisabledException e) {
+            throw new UsuarioInativoException("Este usuário está inativo.");
+        } catch (AuthenticationException e) {
+            // Mesma mensagem para e-mail inexistente e senha errada (nao revela se o e-mail existe).
+            throw new CredenciaisInvalidasException("E-mail ou senha incorretos.");
+        }
+
+        // Persiste o contexto na sessao (proximas requisicoes usam o cookie JSESSIONID).
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(auth);
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
+
+        UsuarioPrincipal principal = (UsuarioPrincipal) auth.getPrincipal();
+        return authService.usuarioLogado(principal.getId());
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
+        SecurityContextHolder.clearContext();
+    }
+
+    @GetMapping("/eu")
+    public UsuarioLogadoResponse eu(@AuthenticationPrincipal UsuarioPrincipal principal) {
+        return authService.usuarioLogado(principal.getId());
+    }
+
+    @PutMapping("/conta")
+    public UsuarioLogadoResponse conta(@AuthenticationPrincipal UsuarioPrincipal principal,
+                                       @Valid @RequestBody ContaRequest req) {
+        return authService.atualizarConta(principal.getId(), req);
+    }
+
+    @PutMapping("/senha")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void senha(@AuthenticationPrincipal UsuarioPrincipal principal,
+                      @Valid @RequestBody SenhaRequest req) {
+        authService.alterarSenha(principal.getId(), req);
+    }
+}

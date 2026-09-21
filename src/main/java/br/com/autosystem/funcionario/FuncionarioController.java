@@ -3,6 +3,9 @@ package br.com.autosystem.funcionario;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
+import br.com.autosystem.usuario.AcessoService;
+import br.com.autosystem.usuario.dto.AcessoRequest;
+import br.com.autosystem.usuario.dto.AcessoResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +27,11 @@ import java.util.List;
 public class FuncionarioController {
 
     private final FuncionarioService service;
+    private final AcessoService acessoService;
 
-    public FuncionarioController(FuncionarioService service) {
+    public FuncionarioController(FuncionarioService service, AcessoService acessoService) {
         this.service = service;
+        this.acessoService = acessoService;
     }
 
     @GetMapping
@@ -47,5 +52,13 @@ public class FuncionarioController {
     @PutMapping("/{id}")
     public FuncionarioResponse atualizar(@PathVariable("id") Long id, @Valid @RequestBody FuncionarioRequest request) {
         return service.atualizar(id, request);
+    }
+
+    // Cria a conta de login do funcionario (card B2). Restricao a admin/gerente e a regra
+    // "gerente nao cria admin" ficam para o card B3 (login), marcadas em AcessoService.
+    @PostMapping("/{id}/acesso")
+    public ResponseEntity<AcessoResponse> criarAcesso(@PathVariable("id") Long id,
+                                                      @Valid @RequestBody AcessoRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(acessoService.criarAcesso(id, request));
     }
 }

@@ -3,14 +3,14 @@ package br.com.autosystem.funcionario.dto;
 import br.com.autosystem.funcionario.Cargo;
 import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.StatusFuncionario;
+import br.com.autosystem.usuario.dto.AcessoResponse;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 // Saida em snake_case (config global do Jackson). Datas em yyyy-mm-dd.
-// 'acesso' descreve a conta de login do funcionario ({email, perfil, ativo}) ou null quando
-// ele ainda nao tem acesso. O vinculo usuario<->funcionario entra no card B2; ate la 'acesso'
-// e sempre null.
+// 'acesso' descreve a conta de login do funcionario ({email, perfil, ativo}) ou null quando ele
+// ainda nao tem acesso (vinculo criado no card B2 via POST /api/funcionarios/{id}/acesso).
 public record FuncionarioResponse(
         Long id,
         String nome,
@@ -21,15 +21,15 @@ public record FuncionarioResponse(
         BigDecimal comissao,
         StatusFuncionario status,
         LocalDate dataAdmissao,
-        Acesso acesso
+        AcessoResponse acesso
 ) {
-    public record Acesso(String email, String perfil, Boolean ativo) {
+    public static FuncionarioResponse from(Funcionario f) {
+        return from(f, null);
     }
 
-    public static FuncionarioResponse from(Funcionario f) {
-        // TODO(card B2): preencher 'acesso' a partir da conta de login vinculada.
+    public static FuncionarioResponse from(Funcionario f, AcessoResponse acesso) {
         return new FuncionarioResponse(
                 f.getId(), f.getNome(), f.getCpf(), f.getTelefone(), f.getEmail(),
-                f.getCargo(), f.getComissao(), f.getStatus(), f.getDataAdmissao(), null);
+                f.getCargo(), f.getComissao(), f.getStatus(), f.getDataAdmissao(), acesso);
     }
 }

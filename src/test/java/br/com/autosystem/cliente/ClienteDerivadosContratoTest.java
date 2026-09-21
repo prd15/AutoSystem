@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato: o JSON de cliente traz os campos derivados (compras, total_gasto, ultima_compra),
 // em snake_case, mesmo para cliente sem compra.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class ClienteDerivadosContratoTest extends IntegracaoTest {
 
     @Autowired

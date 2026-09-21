@@ -7,6 +7,60 @@ Convenções: JSON em todas as respostas, datas em ISO `yyyy-mm-dd`, dinheiro co
 no JSON (`129900.00`) — `BigDecimal` no Java, `NUMERIC(12,2)` no Postgres, serializado como número.
 A precisão é garantida no back: todo cálculo monetário usa `BigDecimal`, nunca `double`.
 
+## Autenticação e controle de acesso
+
+Login por **sessão** (cookie `JSESSIONID` `HttpOnly`), não JWT. **CSRF ligado**: o servidor
+manda o cookie `XSRF-TOKEN` (não-`HttpOnly`) e o front reenvia o valor no header `X-XSRF-TOKEN`
+em toda escrita (`POST`/`PUT`/`PATCH`/`DELETE`). O `POST /api/auth/login` é isento de CSRF
+(é a primeira chamada, ainda sem cookie).
+
+| Rota | Acesso | Notas |
+|---|---|---|
+| `POST` `/api/auth/login` | público | Corpo `{email, senha}` (e-mail sem diferenciar maiúsculas). `401` "E-mail ou senha incorretos." (inexistente ou senha errada) · `403` "Este usuário está inativo.". `200` cria a sessão e devolve o usuário logado |
+| `POST` `/api/auth/logout` | público | Encerra a sessão. `204` |
+| `GET` `/api/auth/eu` | logado | Usuário da sessão; `401` sem sessão |
+| `PUT` `/api/auth/conta` | logado | Corpo `{nome, email}`. `422` `campos.nome`/`campos.email` · `409` `campos.email` "Este e-mail já está sendo utilizado." · `200` |
+| `PUT` `/api/auth/senha` | logado | Corpo `{senha_atual, nova_senha}`. `422` `campos.senha_atual` "A senha atual está incorreta." · `422` `campos.nova_senha` (mín. 6 / diferente da atual) · `204` |
+
+Usuário logado (retorno de `login` e `eu`):
+
+```json
+{ "id": 1, "nome": "Administrador", "email": "admin@autosystem.com.br", "perfil": "admin",
+  "ativo": true, "funcionario_id": null, "funcionario": null }
+```
+
+`funcionario` (quando a conta é de um funcionário) traz `{id, nome, cargo, comissao}`. `perfil`
+em minúsculo (`admin` \| `gerente` \| `vendedor`).
+
+**Matriz de acesso** — todas as rotas `/api/**` exigem login, exceto `/api/auth/login` e
+`/actuator/health`. Restrições por perfil:
+
+| Recurso | admin | gerente | vendedor |
+|---|:---:|:---:|:---:|
+| `GET /api/funcionarios/vendedores-ativos` | ✔ | ✔ | ✔ |
+| `/api/funcionarios/**` (resto, incl. `/{id}/acesso`) | ✔ | ✔ | 403 |
+| `/api/usuarios/**` | ✔ | 403 | 403 |
+| `/api/lancamentos`, `/api/financeiro/**`, `/api/comissoes/**`, `/api/relatorios` | ✔ | ✔ | 403 |
+| `POST`/`PUT`/`DELETE` `/api/veiculos` | ✔ | ✔ | 403 (só lê) |
+| `PUT /api/configuracoes` | ✔ | 403 | 403 |
+| demais rotas de `/api/**` | ✔ | ✔ | ✔ |
+
+Sem sessão em rota protegida → `401 { "erro": "Autenticação necessária." }`. Logado sem
+permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Swagger
+(`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login.
+
+> O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
+> `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.
+>
+**Filtra-vendedor:** quando o logado é `vendedor`, `GET /api/vendas` traz só as vendas dele e os
+indicadores (`vendas_no_mes`, `faturamento_mes`, mês anterior e a série mensal) contam só as
+dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. O escopo é pelo nome
+do vendedor (coluna `vendas.vendedor`); o `vendedor_id` será consolidado no card D1.
+
+**Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações)
+gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
+nulos quando a operação não tem sessão (seed).
+
 ## Veículos
 
 ### `GET /api/veiculos`
@@ -118,6 +172,7 @@ mudar o `status` para `inativo`.
 | `GET` | `/api/funcionarios/vendedores-ativos` | todos | Cargo `vendedor` e status `ativo`; item `{id, nome, comissao}` |
 | `POST` | `/api/funcionarios` | admin, gerente¹ | `201` com o funcionário; `409` `campos.cpf`; `422` por campo |
 | `PUT` | `/api/funcionarios/{id}` | admin, gerente¹ | `200` · `404` · `409` `campos.cpf` · `422` |
+| `POST` | `/api/funcionarios/{id}/acesso` | admin, gerente¹ | Cria a conta de login do funcionário (ver abaixo) |
 
 Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, data_admissao}`.
 `cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
@@ -130,16 +185,29 @@ funcionário…"). Valor de `cargo`/`status` fora da lista → `400`.
 ```json
 { "id": 1, "nome": "Patrícia Gomes", "cpf": "12345678910", "telefone": "(34) 99999-1001",
   "email": "patricia@autosystem.com.br", "cargo": "vendedor", "comissao": 1.50,
-  "status": "ativo", "data_admissao": "2025-02-10", "acesso": null }
+  "status": "ativo", "data_admissao": "2025-02-10",
+  "acesso": { "email": "patricia@autosystem.com.br", "perfil": "vendedor", "ativo": true } }
 ```
 
-`acesso` descreve a conta de login (`{email, perfil, ativo}`) ou `null` quando o funcionário
-ainda não tem acesso. O vínculo usuário↔funcionário entra no **card B2**; até lá `acesso` é
-sempre `null`.
+`acesso` descreve a conta de login do funcionário (`{email, perfil, ativo}`) ou `null` quando
+ele ainda não tem acesso. `perfil` sai em minúsculo (`admin` \| `gerente` \| `vendedor`).
+
+### `POST /api/funcionarios/{id}/acesso`
+
+Cria a conta de login do funcionário (card B2). O nome da conta é o nome do funcionário e a
+senha é guardada como **hash BCrypt** (nunca texto puro). Corpo `{email, senha, perfil, ativo}`
+— `perfil` (padrão `vendedor`) e `ativo` (padrão `true`) são opcionais. `201` com
+`{email, perfil, ativo}`.
+
+Erros: `404` "Funcionário não encontrado." · `409` "Este funcionário já possui acesso ao
+sistema." · `409` `campos.email` "Este e-mail já está sendo utilizado por outro usuário." ·
+`422` `campos.email` "Informe o e-mail de acesso." · `422` `campos.senha` "A senha inicial deve
+ter pelo menos 6 caracteres.".
 
 > ¹ O controle de acesso por perfil (admin/gerente) depende do login e será ligado no **card
 > B3**; enquanto não existe autenticação, as rotas ficam abertas (marcado com `TODO(card B3)`
-> no controller).
+> no controller). No mesmo card entram a regra "gerente não cria conta admin" (→ `403`) e o
+> mascaramento do e-mail de contas admin para quem não é admin na listagem.
 
 ## Vendas
 

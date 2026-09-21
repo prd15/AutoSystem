@@ -44,10 +44,27 @@ public class VendaService {
 
     @Transactional(readOnly = true)
     public List<VendaResponse> listar(LocalDate de, LocalDate ate) {
-        List<Venda> vendas = (de == null && ate == null)
-                ? vendaRepository.findAllByOrderByDataVendaDescIdDesc()
-                : vendaRepository.findByDataVendaBetweenOrderByDataVendaDescIdDesc(
-                        de != null ? de : DATA_MINIMA, ate != null ? ate : DATA_MAXIMA);
+        return listar(de, ate, null);
+    }
+
+    // vendedorFiltro: null = todas as vendas (admin/gerente); caso contrario, so as do vendedor
+    // (filtra-vendedor do card B3). "" (vendedor sem funcionario) nao casa nenhuma venda.
+    @Transactional(readOnly = true)
+    public List<VendaResponse> listar(LocalDate de, LocalDate ate, String vendedorFiltro) {
+        boolean semPeriodo = de == null && ate == null;
+        LocalDate ini = de != null ? de : DATA_MINIMA;
+        LocalDate fim = ate != null ? ate : DATA_MAXIMA;
+
+        List<Venda> vendas;
+        if (vendedorFiltro == null) {
+            vendas = semPeriodo
+                    ? vendaRepository.findAllByOrderByDataVendaDescIdDesc()
+                    : vendaRepository.findByDataVendaBetweenOrderByDataVendaDescIdDesc(ini, fim);
+        } else {
+            vendas = semPeriodo
+                    ? vendaRepository.findByVendedorOrderByDataVendaDescIdDesc(vendedorFiltro)
+                    : vendaRepository.findByVendedorAndDataVendaBetweenOrderByDataVendaDescIdDesc(vendedorFiltro, ini, fim);
+        }
         return vendas.stream().map(VendaResponse::from).toList();
     }
 

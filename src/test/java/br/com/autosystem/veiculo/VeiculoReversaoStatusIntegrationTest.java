@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Ponta a ponta: um veiculo com venda registrada nao volta ao estoque (PUT para 'disponivel' -> 409),
 // e o status permanece 'vendido' (para os indicadores continuarem corretos).
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
 
     @Autowired

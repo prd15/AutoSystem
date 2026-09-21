@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Exercita DELETE /api/veiculos/{id} de ponta a ponta (controller -> service -> handler -> JSON)
 // contra o Postgres real, confirmando o 409 com o bloco 'venda' que o front consome (docs/04).
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
 
     @Autowired
