@@ -1,17 +1,23 @@
 # 02 — Modelo de dados
 
-Tudo extraído de `frontend/src/data/store.ts`. As três primeiras entidades vêm do
-escopo aprovado; as duas últimas foram criadas pelo protótipo para o módulo financeiro.
+Este documento combina o modelo do protótipo (`frontend/src/data/store.ts`) com o esquema
+implementado pelas migrations `V1` a `V8`. Quando houver diferença, a coluna "Tipo no banco"
+e as observações desta página descrevem o estado atual do back-end.
 
 ## Visão geral
 
 ```
 clientes ──< vendas >── veiculos
                 │           │
-                │           └──< lancamentos (compra do veículo, comissão)
-                └──────────────< lancamentos (entrada da venda, comissão)
+                │           └──< lancamentos
+                │
+funcionarios ───┴──< vendas
+      │
+      └──0..1 usuarios
 
-clientes ──< financiamentos >── veiculos
+configuracoes (registro único da concessionária)
+
+clientes ──< financiamentos >── veiculos   (somente no protótipo)
 ```
 
 Cardinalidade real hoje: uma venda por veículo (a regra impede vender duas vezes), vários
@@ -32,8 +38,13 @@ lançamentos por venda, vários financiamentos por cliente.
 | `preco` | number | `NUMERIC(12,2) NOT NULL` | > 0 |
 | `placa` | string | `VARCHAR(7)` | opcional; quando preenchida, única e no padrão Mercosul/antigo |
 | `status` | enum | `veiculo_status NOT NULL` | `disponivel` \| `reservado` \| `vendido`, padrão `disponivel` |
+| `versao` | string \| null | `VARCHAR(50)` | opcional |
+| `combustivel` | enum \| null | `VARCHAR(10)` | gasolina, etanol, flex, diesel, híbrido ou elétrico |
+| `cambio` | enum \| null | `VARCHAR(12)` | manual, automático, automatizado ou CVT |
 | `criado_em` | string yyyy-mm-dd | `TIMESTAMPTZ NOT NULL` | usado para "dias em estoque" |
-| — | — | `atualizado_em TIMESTAMPTZ` | previsto no escopo, ausente no protótipo |
+| `atualizado_em` | — | `TIMESTAMPTZ NOT NULL` | atualização técnica |
+| `criado_por` | — | `BIGINT NULL` | usuário que criou; nulo no seed |
+| `atualizado_por` | — | `BIGINT NULL` | usuário que alterou; nulo no seed |
 
 Observações:
 
@@ -55,6 +66,9 @@ Observações:
 | `telefone` | string | `VARCHAR(20) NOT NULL` | mínimo 10 dígitos (com DDD) |
 | `email` | string | `VARCHAR(100)` | opcional; formato validado quando preenchido |
 | `criado_em` | string yyyy-mm-dd | `TIMESTAMPTZ NOT NULL` | exibido como "cliente desde" |
+| `atualizado_em` | — | `TIMESTAMPTZ NOT NULL` | atualização técnica |
+| `criado_por` | — | `BIGINT NULL` | usuário que criou; nulo no seed |
+| `atualizado_por` | — | `BIGINT NULL` | usuário que alterou; nulo no seed |
 
 **Decisão pendente:** o protótipo guarda o CPF formatado (`482.113.900-27`) e compara
 ignorando pontuação (`store.ts:459`). No banco, guardar só os 11 dígitos e formatar na
@@ -69,14 +83,66 @@ exibição evita duplicata mascarada. Recomendado: `CHAR(11)`.
 | `id` | number | `BIGSERIAL PK` | |
 | `veiculo_id` | number | `BIGINT NOT NULL REFERENCES veiculos` | obrigatório |
 | `cliente_id` | number | `BIGINT NOT NULL REFERENCES clientes` | obrigatório |
-| `vendedor` | string | `VARCHAR(100) NOT NULL` | texto livre nesta entrega |
+| `vendedor` | string | `VARCHAR(100) NOT NULL` | nome mantido por compatibilidade com o front |
+| `vendedor_id` | number | `BIGINT NULL REFERENCES funcionarios` | vínculo usado para escopo e autorização |
 | `valor_venda` | number | `NUMERIC(12,2) NOT NULL` | > 0; pode diferir do preço |
 | `data_venda` | string yyyy-mm-dd | `DATE NOT NULL` | não pode ser futura |
-| — | — | `criado_em TIMESTAMPTZ` | previsto no escopo, ausente no protótipo |
+| `criado_em` | — | `TIMESTAMPTZ NOT NULL` | data técnica da inclusão |
 
-`vendedor` é string solta. Quando o módulo de usuários existir (rota "Configurações", hoje
-"em breve"), isso vira `vendedor_id` apontando para `usuarios`. Vale já nascer como
-`vendedor_id BIGINT NULL` + `vendedor_nome VARCHAR(100)` para não migrar duas vezes.
+`vendedor_id` aponta para `funcionarios`, não para `usuarios`. O funcionário é a entidade de
+negócio; a conta em `usuarios` é uma credencial opcional. A coluna textual `vendedor` permanece
+temporariamente para manter o contrato atual do front e o histórico legível.
+
+## `funcionarios`
+
+Implementada na migration `V5`.
+
+| Campo | Tipo no banco | Regras |
+|---|---|---|
+| `id` | `BIGSERIAL PK` | |
+| `nome` | `VARCHAR(100) NOT NULL` | obrigatório |
+| `cpf` | `VARCHAR(11) NOT NULL UNIQUE` | somente dígitos |
+| `telefone` | `VARCHAR(20) NOT NULL` | obrigatório |
+| `email` | `VARCHAR(150)` | opcional |
+| `cargo` | `VARCHAR(20) NOT NULL` | gerente, vendedor, financeiro, administrativo ou mecânico |
+| `comissao` | `NUMERIC(5,2) NOT NULL` | percentual maior ou igual a zero |
+| `status` | `VARCHAR(10) NOT NULL` | ativo ou inativo |
+| `data_admissao` | `DATE NOT NULL` | |
+| `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
+| `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
+
+## `usuarios`
+
+`usuarios` guarda a credencial e o perfil de acesso. Um funcionário pode ter no máximo uma
+conta; um usuário pode não estar ligado a funcionário, como o administrador do sistema.
+
+| Campo | Tipo no banco | Regras |
+|---|---|---|
+| `id` | `BIGSERIAL PK` | |
+| `nome` | `VARCHAR(100) NOT NULL` | nome exibido na sessão |
+| `email` | `VARCHAR(150) NOT NULL UNIQUE` | login sem diferenciar maiúsculas |
+| `senha` | `VARCHAR(100) NOT NULL` | hash BCrypt; nunca sai na API |
+| `perfil` | `VARCHAR(20) NOT NULL` | ADMIN, GERENTE ou VENDEDOR |
+| `ativo` | `BOOLEAN NOT NULL` | conta inativa não autentica |
+| `funcionario_id` | `BIGINT UNIQUE REFERENCES funcionarios` | opcional; relação 0..1 ↔ 0..1 |
+| `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
+| `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
+
+## `configuracoes`
+
+Registro único com as configurações da concessionária, criado na migration `V4`.
+
+| Campo | Tipo no banco | Regras |
+|---|---|---|
+| `id` | `BIGSERIAL PK` | existe um único registro |
+| `nome` | `VARCHAR(120) NOT NULL` | nome da concessionária |
+| `cnpj`, `telefone`, `email`, `cidade`, `uf` | texto | dados opcionais da loja |
+| `comissao_padrao` | `NUMERIC(5,2) NOT NULL` | padrão 1,50% |
+| `limite_desconto` | `NUMERIC(5,2) NOT NULL` | padrão 10% |
+| `dia_pagamento_comissao` | `INTEGER NOT NULL` | dia de pagamento |
+| `prazo_primeira_parcela` | `INTEGER NOT NULL` | prazo em dias |
+| `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
+| `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
 
 ## `lancamentos` — fora do escopo aprovado
 
@@ -94,7 +160,10 @@ exibição evita duplicata mascarada. Recomendado: `CHAR(11)`.
 | `forma` | enum \| null | `forma_pagamento` | obrigatória quando `status = pago` |
 | `venda_id` | number \| null | `BIGINT REFERENCES vendas` | quando preenchido, o lançamento é derivado e imutável |
 | `veiculo_id` | number \| null | `BIGINT REFERENCES veiculos` | vincula custo de aquisição, oficina etc. |
-| `vendedor` | string \| null | `VARCHAR(100)` | preenchido nas comissões |
+| `vendedor` | string \| null | derivado de `vendedor_id` | nome devolvido pela API nas comissões |
+| `vendedor_id` | number \| null | `BIGINT REFERENCES funcionarios` | vendedor da comissão |
+| `criado_em` / `atualizado_em` | — | `TIMESTAMPTZ NOT NULL` | auditoria de data |
+| `criado_por` / `atualizado_por` | — | `BIGINT NULL` | auditoria de usuário; nulo no seed |
 
 O campo `data` acumula dois significados (vencimento e data de pagamento). Funciona no
 protótipo, mas no banco convém separar: `vencimento DATE NOT NULL` + `pago_em DATE NULL`.
@@ -173,97 +242,41 @@ CREATE INDEX idx_veiculos_busca ON veiculos
 CREATE INDEX idx_vendas_data        ON vendas (data_venda DESC);
 CREATE INDEX idx_vendas_veiculo     ON vendas (veiculo_id);
 CREATE INDEX idx_vendas_cliente     ON vendas (cliente_id);
+CREATE INDEX idx_vendas_vendedor    ON vendas (vendedor_id);
 
 -- Clientes
 CREATE UNIQUE INDEX idx_clientes_cpf ON clientes (cpf);
 
 -- Financeiro
-CREATE INDEX idx_lanc_data      ON lancamentos (data DESC);
-CREATE INDEX idx_lanc_status    ON lancamentos (status) WHERE status = 'pendente';
-CREATE INDEX idx_lanc_categoria ON lancamentos (categoria);
-CREATE INDEX idx_lanc_venda     ON lancamentos (venda_id);
+CREATE INDEX idx_lancamentos_vencimento ON lancamentos (vencimento);
+CREATE INDEX idx_lancamentos_pago_em    ON lancamentos (pago_em);
+CREATE INDEX idx_lancamentos_status     ON lancamentos (status);
+CREATE INDEX idx_lancamentos_categoria  ON lancamentos (categoria);
 ```
 
 Com o volume de uma revenda pequena (dezenas a poucas centenas de veículos), quase nada
 disso é gargalo. A lista existe para não esquecer a **unicidade parcial da placa**, que é
 regra de negócio e não otimização.
 
-## DDL de referência (PostgreSQL)
+## DDL implementado (PostgreSQL)
 
-```sql
-CREATE TYPE veiculo_status       AS ENUM ('disponivel', 'reservado', 'vendido');
-CREATE TYPE lancamento_tipo      AS ENUM ('entrada', 'saida');
-CREATE TYPE lancamento_status    AS ENUM ('pago', 'pendente');
-CREATE TYPE lancamento_categoria AS ENUM ('venda','compra_veiculo','comissao','despesa_fixa','oficina','marketing','impostos','financiamento','outros');
-CREATE TYPE forma_pagamento      AS ENUM ('pix','transferencia','boleto','cartao','dinheiro','financiamento');
+As migrations são a fonte única do DDL executável. Esta divisão evita que uma cópia extensa de
+SQL fique desatualizada novamente:
 
-CREATE TABLE veiculos (
-  id            BIGSERIAL PRIMARY KEY,
-  marca         VARCHAR(50)  NOT NULL,
-  modelo        VARCHAR(50)  NOT NULL,
-  ano           SMALLINT     NOT NULL CHECK (ano BETWEEN 1950 AND EXTRACT(YEAR FROM now())::INT + 1),
-  cor           VARCHAR(30)  NOT NULL,
-  quilometragem INTEGER      NOT NULL CHECK (quilometragem >= 0),
-  preco         NUMERIC(12,2) NOT NULL CHECK (preco > 0),
-  placa         VARCHAR(7),
-  status        veiculo_status NOT NULL DEFAULT 'disponivel',
-  criado_em     TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  atualizado_em TIMESTAMPTZ  NOT NULL DEFAULT now()
-);
+| Migration | Alteração principal |
+|---|---|
+| `V1__criar_tabelas.sql` | veículos, clientes e vendas |
+| `V2__criar_usuarios.sql` | usuários e perfis |
+| `V3__veiculo_versao_combustivel_cambio.sql` | versão, combustível e câmbio do veículo |
+| `V4__configuracoes.sql` | configuração única da concessionária |
+| `V5__funcionarios.sql` | funcionários e `vendas.vendedor_id → funcionarios.id` |
+| `V6__usuarios_funcionario.sql` | `usuarios.funcionario_id`, único e opcional |
+| `V7__auditoria_criado_por.sql` | `criado_por` e `atualizado_por` nas tabelas mutáveis |
+| `V8__lancamentos.sql` | lançamentos financeiros e seus índices |
 
-CREATE TABLE clientes (
-  id        BIGSERIAL PRIMARY KEY,
-  nome      VARCHAR(100) NOT NULL,
-  cpf       CHAR(11)     NOT NULL UNIQUE,
-  telefone  VARCHAR(20)  NOT NULL,
-  email     VARCHAR(100),
-  criado_em TIMESTAMPTZ  NOT NULL DEFAULT now()
-);
-
-CREATE TABLE vendas (
-  id          BIGSERIAL PRIMARY KEY,
-  veiculo_id  BIGINT NOT NULL REFERENCES veiculos(id) ON DELETE RESTRICT,
-  cliente_id  BIGINT NOT NULL REFERENCES clientes(id) ON DELETE RESTRICT,
-  vendedor    VARCHAR(100) NOT NULL,
-  valor_venda NUMERIC(12,2) NOT NULL CHECK (valor_venda > 0),
-  data_venda  DATE NOT NULL CHECK (data_venda <= CURRENT_DATE),
-  criado_em   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT venda_unica_por_veiculo UNIQUE (veiculo_id)
-);
-
-CREATE TABLE lancamentos (
-  id         BIGSERIAL PRIMARY KEY,
-  tipo       lancamento_tipo      NOT NULL,
-  categoria  lancamento_categoria NOT NULL,
-  descricao  VARCHAR(200) NOT NULL,
-  valor      NUMERIC(12,2) NOT NULL CHECK (valor > 0),
-  vencimento DATE NOT NULL,
-  pago_em    DATE,
-  status     lancamento_status NOT NULL DEFAULT 'pendente',
-  forma      forma_pagamento,
-  venda_id   BIGINT REFERENCES vendas(id)   ON DELETE RESTRICT,
-  veiculo_id BIGINT REFERENCES veiculos(id) ON DELETE SET NULL,
-  vendedor   VARCHAR(100),
-  criado_em  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT forma_obrigatoria_quando_pago CHECK (status <> 'pago' OR forma IS NOT NULL)
-);
-
-CREATE TABLE financiamentos (
-  id               BIGSERIAL PRIMARY KEY,
-  cliente_id       BIGINT NOT NULL REFERENCES clientes(id) ON DELETE RESTRICT,
-  veiculo_id       BIGINT NOT NULL REFERENCES veiculos(id) ON DELETE RESTRICT,
-  banco            VARCHAR(60) NOT NULL,
-  valor_financiado NUMERIC(12,2) NOT NULL CHECK (valor_financiado > 0),
-  entrada          NUMERIC(12,2) NOT NULL CHECK (entrada >= 0),
-  parcelas         SMALLINT NOT NULL CHECK (parcelas BETWEEN 1 AND 120),
-  taxa_mensal      NUMERIC(6,5) NOT NULL CHECK (taxa_mensal >= 0),
-  valor_parcela    NUMERIC(12,2) NOT NULL,
-  inicio           DATE NOT NULL,
-  parcelas_pagas   SMALLINT NOT NULL DEFAULT 0,
-  criado_em        TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT parcelas_pagas_validas CHECK (parcelas_pagas BETWEEN 0 AND parcelas)
-);
-```
+Os enums são persistidos como `VARCHAR` com `CHECK`, conforme a decisão de stack do documento
+[08](08-decisao-stack-back-end.md). `financiamentos` ainda existe somente no protótipo e não tem
+migration no back-end.
 
 `venda_unica_por_veiculo` traduz em banco a regra "veículo vendido não pode ser vendido de
 novo". Se a loja precisar registrar recompra e revenda do mesmo carro, essa restrição cai e
@@ -271,7 +284,7 @@ a regra volta para a aplicação — decisão de produto.
 
 ## Dados de exemplo (seed)
 
-O protótipo carrega 15 veículos, 5 clientes, 4 vendas, ~40 lançamentos e 3 financiamentos
-(`store.ts:255`). O escopo pedia no mínimo 10 veículos e 3 vendas — atendido com folga.
+O protótipo carrega 15 veículos, 5 clientes, 4 vendas, 59 lançamentos e 3 financiamentos
+(`seedBase` e `seedFinanceiro` em `store.ts`). O escopo pedia no mínimo 10 veículos e 3 vendas — atendido com folga.
 Vale portar esse mesmo seed para o banco: os cálculos das telas já foram conferidos contra
 ele.
