@@ -220,6 +220,8 @@ ter pelo menos 6 caracteres.".
 
 Ordem: mais recente primeiro, desempate por id decrescente (`store.ts:444`).
 
+**Escopo por perfil:** vendedor logado recebe só as próprias vendas; admin e gerente recebem todas.
+
 Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, modelo, ano,
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
@@ -229,6 +231,17 @@ placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
   "cliente": { "id": 2, "nome": "Rodrigo Pacheco Lima" },
   "diferenca": 0.00 }
 ```
+
+### `GET /api/vendas/{id}`
+
+Devolve a venda ou `404`. **O mesmo escopo da listagem vale aqui:** vendedor pedindo a venda de
+outro recebe `403` (e não `404`, que mentiria sobre a venda não existir):
+
+```json
+{ "erro": "Você não tem permissão para acessar uma venda de outro vendedor." }
+```
+
+Admin e gerente leem qualquer venda.
 
 ### `POST /api/vendas` — endpoint transacional
 
@@ -248,6 +261,15 @@ quatro KPIs logo depois.
 
 Erros: `409` "Este veículo já foi vendido." · `422` validações · `404` veículo ou cliente
 inexistente.
+
+**Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
+nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
+transferir a comissão. Admin e gerente continuam escolhendo o vendedor pelo corpo. Conta de vendedor
+sem funcionário vinculado não tem nome para atribuir e recebe `403`:
+
+```json
+{ "erro": "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas." }
+```
 
 **Regras de desconto** (`desconto = (preço de tabela − valor_venda) / preço`; venda acima da
 tabela — ágio — é sempre livre):
