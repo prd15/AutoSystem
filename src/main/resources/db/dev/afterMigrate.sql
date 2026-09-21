@@ -1,45 +1,45 @@
 -- Seed de demonstracao (perfil dev). Callback afterMigrate: roda apos as migrations.
--- Idempotente: so popula quando a base esta vazia. Atende o escopo (>=10 veiculos, >=3 vendas):
--- 15 veiculos, 5 clientes, 4 vendas.
+-- Idempotente: so popula quando a base esta vazia. Os dados base reproduzem o seedBase do front:
+-- 15 veiculos, 5 clientes, 5 funcionarios e 4 vendas.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM veiculos) THEN
 
-        INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, placa, status) VALUES
-            ('Honda',      'Civic EXL',        2021, 'Prata',    42300, 129900.00, 'RKA2B31', 'disponivel'),
-            ('Toyota',     'Corolla XEI',      2022, 'Branco',   31000, 142500.00, 'BRA1C23', 'disponivel'),
-            ('Volkswagen', 'Nivus Highline',   2023, 'Cinza',    18500, 138000.00, 'GHI4D56', 'disponivel'),
-            ('Chevrolet',  'Onix Premier',     2022, 'Preto',    27400,  98500.00, 'JKL5E78', 'disponivel'),
-            ('Hyundai',    'HB20 Diamond',     2021, 'Vermelho', 39900,  84900.00, 'MNO6F90', 'disponivel'),
-            ('Jeep',       'Renegade Longitude',2020,'Branco',   61200, 112000.00, 'PQR7G12', 'reservado'),
-            ('Fiat',       'Pulse Impetus',    2023, 'Cinza',    15200, 116900.00, 'STU8H34', 'reservado'),
-            ('Renault',    'Kwid Zen',         2022, 'Laranja',  22100,  62900.00, NULL,      'disponivel'),
-            ('Nissan',     'Kicks SV',         2021, 'Prata',    48700, 105000.00, 'VWX9J56', 'disponivel'),
-            ('Ford',       'Ranger XLT',       2019, 'Preto',    88000, 189900.00, NULL,      'disponivel'),
-            ('Toyota',     'Hilux SRV',        2020, 'Prata',    72000, 245000.00, 'YZA0K78', 'disponivel'),
-            ('Volkswagen', 'T-Cross Comfort',  2022, 'Azul',     25600, 124900.00, NULL,      'disponivel'),
-            ('Chevrolet',  'Tracker LTZ',      2023, 'Branco',   12300, 139900.00, 'BCD1L90', 'disponivel'),
-            ('Honda',      'City Touring',     2022, 'Cinza',    33400, 109900.00, NULL,      'disponivel'),
-            ('Fiat',       'Argo Trekking',    2021, 'Vermelho', 41500,  76900.00, 'EFG2M13', 'disponivel');
+        INSERT INTO veiculos
+            (marca, modelo, ano, cor, quilometragem, preco, placa, status, criado_em)
+        VALUES
+            ('Honda',      'Civic EXL',       2021, 'Prata',    42300, 129900.00, 'RKA2B31', 'disponivel', CURRENT_DATE - 18),
+            ('Toyota',     'Corolla XEi',     2020, 'Preto',    58910, 118500.00, 'PQT7C09', 'reservado',  CURRENT_DATE - 41),
+            ('Volkswagen', 'Nivus Highline',  2022, 'Branco',   21040, 112000.00, 'SDF4J77', 'vendido',    CURRENT_DATE - 66),
+            ('Fiat',       'Argo Drive',      2019, 'Vermelho', 76500,  62400.00, 'MNB1A22', 'disponivel', CURRENT_DATE - 97),
+            ('Chevrolet',  'Onix LTZ',        2021, 'Cinza',    38200,  74900.00, 'LKJ9F55', 'disponivel', CURRENT_DATE - 9),
+            ('Hyundai',    'HB20 Comfort',    2018, 'Branco',   91300,  52800.00, 'GTR3E18', 'vendido',    CURRENT_DATE - 120),
+            ('Jeep',       'Renegade Sport',  2022, 'Verde',    18700, 128700.00, 'BVC6H44', 'disponivel', CURRENT_DATE - 27),
+            ('Renault',    'Kwid Zen',        2023, 'Laranja',   9800,  59900.00, 'ZXC8K90', 'disponivel', CURRENT_DATE - 4),
+            ('Ford',       'Ka SE',           2019, 'Prata',    68400,  48900.00, 'QWE5L31', 'reservado',  CURRENT_DATE - 73),
+            ('Volkswagen', 'T-Cross 200TSI',  2021, 'Azul',     44900, 118900.00, 'TYU2M67', 'vendido',    CURRENT_DATE - 55),
+            ('Toyota',     'Yaris XL Plus',   2020, 'Prata',    52100,  79900.00, 'IOP4N12', 'disponivel', CURRENT_DATE - 34),
+            ('Honda',      'HR-V EX',         2022, 'Preto',    27600, 149900.00, 'ASD7P83', 'disponivel', CURRENT_DATE - 12),
+            ('Chevrolet',  'Tracker Premier', 2023, 'Branco',   15200, 139900.00, NULL,      'disponivel', CURRENT_DATE - 2),
+            ('Nissan',     'Kicks Advance',   2021, 'Cinza',    36800, 104900.00, 'HJK2Q45', 'vendido',    CURRENT_DATE - 140),
+            ('Fiat',       'Pulse Audace',    2022, 'Vermelho', 24100,  98900.00, 'UIO6R21', 'disponivel', CURRENT_DATE - 88);
 
-        INSERT INTO clientes (nome, cpf, telefone, email) VALUES
-            ('Marina Alves Ribeiro',  '48211390027', '(34) 99999-0001', 'marina@exemplo.com'),
-            ('Rodrigo Pacheco Lima',  '31584200960', '(34) 99999-0002', 'rodrigo@exemplo.com'),
-            ('Camila Souza Andrade',  '10520070028', '(34) 99999-0003', NULL),
-            ('Felipe Nunes Carvalho', '15350946056', '(34) 99999-0004', 'felipe@exemplo.com'),
-            ('Aline Barbosa Rocha',   '04998529017', '(34) 99999-0005', NULL);
+        INSERT INTO clientes (nome, cpf, telefone, email, criado_em) VALUES
+            ('Marina Alves Ribeiro',  '52998224725', '(11) 98812-4471', 'marina.alves@email.com',  CURRENT_DATE - 70),
+            ('Rodrigo Pacheco Lima',  '16899535009', '(11) 99143-2280', 'rodrigo.lima@email.com',  CURRENT_DATE - 50),
+            ('Camila Duarte Nogueira','11144477735', '(19) 98220-7719', NULL,                       CURRENT_DATE - 20),
+            ('Eduardo Tavares Melo',  '12345678909', '(11) 97455-1102', 'eduardo.melo@email.com',  CURRENT_DATE - 130),
+            ('Letícia Barbosa Faria', '98765432100', '(21) 98771-0034', 'leticia.faria@email.com', CURRENT_DATE - 8);
 
-        -- 4 vendas: marca os veiculos como vendido e registra a venda
-        UPDATE veiculos SET status = 'vendido'
-            WHERE placa IN ('RKA2B31', 'GHI4D56', 'JKL5E78', 'MNO6F90');
+        -- As quatro vendas e os veiculos vendidos sao os mesmos do front.
 
         INSERT INTO vendas (veiculo_id, cliente_id, vendedor, valor_venda, data_venda)
         SELECT v.id, c.id, d.vendedor, d.valor, d.data
         FROM (VALUES
-            ('RKA2B31', '48211390027', 'Alan Ferreira',  125000.00, DATE '2026-09-03'),
-            ('GHI4D56', '31584200960', 'Beatriz Ramos',  135000.00, DATE '2026-09-07'),
-            ('JKL5E78', '10520070028', 'Caio Monteiro',   95000.00, DATE '2026-08-22'),
-            ('MNO6F90', '15350946056', 'Alan Ferreira',   83000.00, DATE '2026-09-10')
+            ('SDF4J77', '52998224725', 'Patrícia Gomes', 109500.00, CURRENT_DATE - 6),
+            ('GTR3E18', '16899535009', 'Alan Ferreira',    51000.00, CURRENT_DATE - 38),
+            ('TYU2M67', '11144477735', 'Patrícia Gomes', 117000.00, CURRENT_DATE - 2),
+            ('HJK2Q45', '12345678909', 'Beatriz Ramos',  101900.00, CURRENT_DATE - 95)
         ) AS d(placa, cpf, vendedor, valor, data)
         JOIN veiculos v ON v.placa = d.placa
         JOIN clientes c ON c.cpf = d.cpf;
@@ -84,28 +84,129 @@ BEGIN
 
     END IF;
 
-    -- Financeiro (card C1): amostra do fluxo de caixa (entradas/saidas, pagos/pendentes/atrasado)
-    -- relativa a "hoje", para o painel ter dados. Nao e o gerador exato do front (seedFinanceiro),
-    -- e sim uma amostra representativa que exercita resumo, fluxo mensal e saidas por categoria.
+    -- Financeiro (card C1): reproducao do seedFinanceiro do front.
     IF NOT EXISTS (SELECT 1 FROM lancamentos) THEN
 
-        INSERT INTO lancamentos (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, veiculo_id) VALUES
-            ('saida',   'despesa_fixa', 'Aluguel da loja',        8500.00, date_trunc('month', CURRENT_DATE)::date + 4, date_trunc('month', CURRENT_DATE)::date + 4, 'pago',     'boleto', NULL),
-            ('saida',   'marketing',    'Anúncios online',        1200.00, CURRENT_DATE - 10,                           CURRENT_DATE - 10,                           'pago',     'cartao', NULL),
-            ('saida',   'oficina',      'Peças e revisão',         900.00, CURRENT_DATE - 40,                           CURRENT_DATE - 40,                           'pago',     'pix',    NULL),
-            ('entrada', 'venda',        'Sinal de venda à vista', 5000.00, CURRENT_DATE - 5,                            CURRENT_DATE - 5,                            'pago',     'pix',    NULL),
-            ('entrada', 'outros',       'Reembolso de seguro',     400.00, CURRENT_DATE + 15,                           NULL,                                        'pendente', NULL,     NULL),
-            ('saida',   'impostos',     'Impostos do mês',        3200.00, CURRENT_DATE + 8,                            NULL,                                        'pendente', NULL,     NULL),
-            ('saida',   'oficina',      'Funilaria (vencida)',     750.00, CURRENT_DATE - 3,                            NULL,                                        'pendente', NULL,     NULL);
-
-        -- Comissao pendente por venda semeada (vinculada a venda_id + vendedor_id): alimenta o
-        -- card de Comissoes (C2) e cobre a regra "lancamento de venda nao pode ser excluido".
-        INSERT INTO lancamentos (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, venda_id, vendedor_id)
-        SELECT 'saida', 'comissao', 'Comissão ' || v.vendedor, ROUND(v.valor_venda * 0.015, 2),
-               (date_trunc('month', v.data_venda) + interval '1 month - 1 day')::date,
-               NULL, 'pendente', NULL, v.id, v.vendedor_id
+        -- Entrada e comissao de cada venda do seed.
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma,
+             venda_id, veiculo_id)
+        SELECT 'entrada', 'venda', 'Venda ' || ve.marca || ' ' || ve.modelo,
+               v.valor_venda, v.data_venda, v.data_venda, 'pago',
+               CASE WHEN ve.placa IN ('SDF4J77', 'HJK2Q45') THEN 'financiamento' ELSE 'pix' END,
+               v.id, v.veiculo_id
         FROM vendas v
-        WHERE v.vendedor_id IS NOT NULL;
+        JOIN veiculos ve ON ve.id = v.veiculo_id;
+
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma,
+             venda_id, veiculo_id, vendedor_id)
+        SELECT 'saida', 'comissao',
+               'Comissão ' || f.nome || ' · ' || ve.marca || ' ' || ve.modelo,
+               ROUND(v.valor_venda * f.comissao / 100, 2),
+               (date_trunc('month', v.data_venda) + interval '1 month - 1 day')::date,
+               CASE WHEN ve.placa IN ('GTR3E18', 'HJK2Q45')
+                    THEN (date_trunc('month', v.data_venda) + interval '1 month - 1 day')::date
+                    ELSE NULL END,
+               CASE WHEN ve.placa IN ('GTR3E18', 'HJK2Q45') THEN 'pago' ELSE 'pendente' END,
+               CASE WHEN ve.placa IN ('GTR3E18', 'HJK2Q45') THEN 'pix' ELSE NULL END,
+               v.id, v.veiculo_id, v.vendedor_id
+        FROM vendas v
+        JOIN veiculos ve ON ve.id = v.veiculo_id
+        JOIN funcionarios f ON f.id = v.vendedor_id;
+
+        -- Compra dos mesmos 12 veiculos usados pelo seedFinanceiro do front.
+        WITH custos(placa, fator) AS (VALUES
+            ('RKA2B31', 0.80::numeric), ('PQT7C09', 0.83::numeric),
+            ('SDF4J77', 0.81::numeric), ('LKJ9F55', 0.84::numeric),
+            ('GTR3E18', 0.85::numeric), ('BVC6H44', 0.80::numeric),
+            ('ZXC8K90', 0.86::numeric), ('TYU2M67', 0.82::numeric),
+            ('ASD7P83', 0.79::numeric), ('HJK2Q45', 0.82::numeric),
+            ('UIO6R21', 0.81::numeric)
+        ), veiculos_com_placa_vazia(fator) AS (VALUES (0.83::numeric))
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, veiculo_id)
+        SELECT 'saida', 'compra_veiculo', 'Compra ' || v.marca || ' ' || v.modelo,
+               ROUND(v.preco * c.fator / 100, 0) * 100,
+               v.criado_em::date, v.criado_em::date, 'pago', 'transferencia', v.id
+        FROM veiculos v
+        JOIN custos c ON c.placa = v.placa
+        UNION ALL
+        SELECT 'saida', 'compra_veiculo', 'Compra ' || v.marca || ' ' || v.modelo,
+               ROUND(v.preco * c.fator / 100, 0) * 100,
+               v.criado_em::date, v.criado_em::date, 'pago', 'transferencia', v.id
+        FROM veiculos v
+        CROSS JOIN veiculos_com_placa_vazia c
+        WHERE v.placa IS NULL AND v.marca = 'Chevrolet' AND v.modelo = 'Tracker Premier';
+
+        -- Despesas fixas, marketing e variaveis dos ultimos seis meses.
+        WITH meses AS (
+            SELECT m, (date_trunc('month', CURRENT_DATE) - make_interval(months => m))::date AS inicio
+            FROM generate_series(5, 0, -1) AS m
+        ), recorrentes AS (
+            SELECT m, inicio, d.*
+            FROM meses
+            CROSS JOIN LATERAL (VALUES
+                ('saida', 'despesa_fixa', 'Aluguel do pátio e loja',       8500.00 + m * 0, 10, 'boleto'),
+                ('saida', 'despesa_fixa', 'Folha de pagamento',           21400.00 + m * 0, 5, 'transferencia'),
+                ('saida', 'despesa_fixa', 'Energia, água e internet',      1250.00 + m * 40, 15, 'boleto'),
+                ('saida', 'marketing',    'Anúncios em portais de veículos',1800.00 + m * 0, 3, 'cartao')
+            ) AS d(tipo, categoria, descricao, valor, dia, forma)
+        )
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma)
+        SELECT tipo, categoria, descricao, valor, inicio + (dia - 1),
+               CASE WHEN m = 0 AND categoria = 'despesa_fixa' THEN NULL ELSE inicio + (dia - 1) END,
+               CASE WHEN m = 0 AND categoria = 'despesa_fixa' THEN 'pendente' ELSE 'pago' END,
+               CASE WHEN m = 0 AND categoria = 'despesa_fixa' THEN NULL ELSE forma END
+        FROM recorrentes;
+
+        WITH meses AS (
+            SELECT m, (date_trunc('month', CURRENT_DATE) - make_interval(months => m))::date AS inicio
+            FROM generate_series(4, 0, -2) AS m
+        )
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma)
+        SELECT 'saida', 'oficina', 'Peças e preparação de veículos', 2350.00 + m * 120,
+               inicio + 17, inicio + 17, 'pago', 'pix'
+        FROM meses;
+
+        WITH meses AS (
+            SELECT m, (date_trunc('month', CURRENT_DATE) - make_interval(months => m))::date AS inicio
+            FROM generate_series(5, 1, -1) AS m
+        )
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma)
+        SELECT 'saida', 'impostos', 'Simples Nacional', 3900.00 + m * 150,
+               inicio + 19, inicio + 19, 'pago', 'boleto'
+        FROM meses;
+
+        WITH meses AS (
+            SELECT m, (date_trunc('month', CURRENT_DATE) - make_interval(months => m))::date AS inicio
+            FROM generate_series(4, 1, -1) AS m
+        )
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma)
+        SELECT 'entrada', 'oficina', 'Serviços de oficina a terceiros', 3200.00 + m * 300,
+               inicio + 24, inicio + 24, 'pago', 'pix'
+        FROM meses;
+
+        -- Pendencias do mes atual e uma oficina pendente do mes anterior.
+        INSERT INTO lancamentos
+            (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, veiculo_id)
+        SELECT 'saida', 'impostos', 'IPVA de veículos em estoque', 4620.00,
+               date_trunc('month', CURRENT_DATE)::date + 21,
+               NULL::date, 'pendente', NULL::varchar, NULL::bigint
+        UNION ALL
+        SELECT 'entrada', 'outros', 'Repasse de seguro (sinistro pátio)', 6800.00,
+               date_trunc('month', CURRENT_DATE)::date + 11,
+               NULL::date, 'pendente', NULL::varchar, NULL::bigint
+        UNION ALL
+        SELECT 'saida', 'oficina', 'Retífica de motor · Fiat Argo', 2900.00,
+               (date_trunc('month', CURRENT_DATE) - interval '1 month')::date + 26,
+               NULL::date, 'pendente', NULL::varchar, v.id
+        FROM veiculos v
+        WHERE v.placa = 'MNB1A22';
 
     END IF;
 END $$;
