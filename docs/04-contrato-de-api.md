@@ -61,6 +61,10 @@ do vendedor (coluna `vendas.vendedor`); o `vendedor_id` será consolidado no car
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
 nulos quando a operação não tem sessão (seed).
 
+**Valores de enum** (`status`, `combustivel`, `cambio`, `forma_pagamento`): valor fora da lista
+devolve `422` com `campos.<campo>` = "Valor inválido. Valores aceitos: a, b, c." — igual a
+qualquer outra validação de campo. JSON realmente malformado continua `400`.
+
 ## Veículos
 
 ### `GET /api/veiculos`
@@ -110,7 +114,7 @@ Devolve o veículo ou 404.
 
 Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status e (opcionais)
 `versao` (até 50 caracteres), `combustivel` (`gasolina` \| `etanol` \| `flex` \| `diesel` \| `hibrido` \| `eletrico`)
-e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`). Valor de `combustivel`/`cambio` fora da lista → `400`.
+e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`).
 `preco` aceita no máximo 2 casas decimais (o servidor arredonda o que grava para 2 casas; formato inválido → `422`).
 Respostas: `201` com o veículo criado (inclui os três campos, também no envelope de `GET /api/veiculos`) ·
 `422` com erros por campo · `409` se a placa já existe.
@@ -181,7 +185,7 @@ Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, da
 `data_admissao` são obrigatórios; `cpf` aceita máscara e é guardado só com os 11 dígitos
 (unicidade comparada pelos dígitos); `comissao ≥ 0` e, se `cargo ≠ vendedor`, é gravada como `0`.
 `409` com `campos.cpf` "Já existe um funcionário cadastrado com este CPF." (no `PUT`, "…outro
-funcionário…"). Valor de `cargo`/`status` fora da lista → `400`.
+funcionário…"). Valor de `cargo`/`status` fora da lista → `422` (ver "Valores de enum" acima).
 
 ```json
 { "id": 1, "nome": "Patrícia Gomes", "cpf": "12345678910", "telefone": "(34) 99999-1001",

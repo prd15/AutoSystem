@@ -7,6 +7,9 @@ import br.com.autosystem.commons.exception.PermissaoNegadaException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -24,8 +27,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 // Tratamento de erro global. Devolve ProblemDetail (RFC 9457) com as propriedades
 // estendidas { erro, campos } que o front espera (docs/04). Regra de seguranca do
@@ -183,11 +188,65 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleJsonMalformado(HttpMessageNotReadableException ex) {
+        // Valor fora da lista de um enum (combustivel, cambio, status, forma_pagamento) e erro de
+        // campo, nao JSON quebrado: vira 422 com "campos", como as demais validacoes. JSON
+        // realmente malformado continua 400, com mensagem propria.
+        Class<?> enumInvalido = enumDoErro(ex.getCause());
+        if (enumInvalido != null) {
+            return enumForaDaLista((JsonMappingException) ex.getCause(), enumInvalido);
+        }
         log.warn("JSON malformado ou tipo invalido: {}", ex.getMostSpecificCause().getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
         pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "JSON malformado ou valor de campo inválido.");
         return pd;
+    }
+
+    // O Jackson reporta valor de enum fora da lista de duas formas: InvalidFormatException quando
+    // converte direto, e ValueInstantiationException quando o @JsonCreator do enum lanca.
+    private static Class<?> enumDoErro(Throwable causa) {
+        if (causa instanceof InvalidFormatException ife
+                && ife.getTargetType() != null && ife.getTargetType().isEnum()) {
+            return ife.getTargetType();
+        }
+        if (causa instanceof ValueInstantiationException vie
+                && vie.getType() != null && vie.getType().isEnumType()) {
+            return vie.getType().getRawClass();
+        }
+        return null;
+    }
+
+    private ProblemDetail enumForaDaLista(JsonMappingException ex, Class<?> enumType) {
+        String campo = paraSnakeCase(caminhoDoCampo(ex));
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
+        pd.setTitle("Dados inválidos");
+        pd.setProperty("erro", "Verifique os campos destacados e tente novamente.");
+        pd.setProperty("campos", Map.of(campo,
+                "Valor inválido. Valores aceitos: " + valoresAceitos(enumType) + "."));
+        return pd;
+    }
+
+    // Caminho do campo no JSON, como o Jackson reporta: "combustivel", "comercial.limiteDesconto".
+    private static String caminhoDoCampo(JsonMappingException ex) {
+        return ex.getPath().stream()
+                .map(JsonMappingException.Reference::getFieldName)
+                .filter(nome -> nome != null && !nome.isBlank())
+                .collect(Collectors.joining("."));
+    }
+
+    // Valores que o enum aceita no JSON, na ordem declarada (o @JsonValue e sempre getValor()).
+    private static String valoresAceitos(Class<?> enumType) {
+        return Arrays.stream(enumType.getEnumConstants())
+                .map(GlobalExceptionHandler::valorNoJson)
+                .collect(Collectors.joining(", "));
+    }
+
+    private static String valorNoJson(Object constante) {
+        try {
+            return String.valueOf(constante.getClass().getMethod("getValor").invoke(constante));
+        } catch (ReflectiveOperationException e) {
+            return String.valueOf(constante).toLowerCase();
+        }
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
