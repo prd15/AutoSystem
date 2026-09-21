@@ -116,6 +116,32 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.vendedor").value("Beatriz Ramos"));
     }
 
+    // Venda orfa (vendedor_id nulo) sumiria da lista do vendedor legitimo e faltaria para comissao,
+    // entao nome que nao resolve para exatamente um vendedor ativo e recusado em vez de gravado.
+    @Test
+    void admin_registrandoComNomeInexistente_retorna422() throws Exception {
+        Long veiculoId = veiculoDisponivel("EEE0006").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("admin@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVenda(veiculoId, "Fulano Que Nao Existe")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor").value("Nenhum vendedor ativo com este nome."));
+    }
+
+    @Test
+    void admin_registrandoComNomeDeHomonimo_retorna422() throws Exception {
+        vendedor("Alan Ferreira", "33333333333");
+        Long veiculoId = veiculoDisponivel("FFF0007").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("admin@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVenda(veiculoId, "Alan Ferreira")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor")
+                        .value("H\u00e1 mais de um vendedor ativo com este nome. Selecione pelo identificador."));
+    }
+
     // Nao existe regra de escopo em lancamentos, nem rota GET /api/lancamentos/{id}: o que barra o
     // vendedor e o matcher da matriz do B3 (SegurancaConfig), que cobre /api/lancamentos/** inteiro.
     // Este teste verifica esse matcher na colecao, que e a rota que existe de fato.
@@ -129,23 +155,53 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
     // recem-criado nao enxerga as vendas do "Alan Ferreira" original.
     @Test
     void vendedorHomonimo_naoLeVendaDoOutro_retorna403() throws Exception {
-        Funcionario sosia = vendedor("Alan Ferreira", "33333333333");
-        conta("sosia@autosystem.com.br", Perfil.VENDEDOR, sosia.getId());
+        criarSosiaComVendaPropria();
 
         mockMvc.perform(get("/api/vendas/" + vendaDoAlan).session(login("sosia@autosystem.com.br")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.erro").exists());
     }
 
-    // E o homonimo tambem nao herda as vendas do outro na listagem.
+    // Caso simetrico: cada homonimo tem a sua venda e cada um le so a propria, no detalhe...
     @Test
-    void vendedorHomonimo_naoListaVendaDoOutro() throws Exception {
-        Funcionario sosia = vendedor("Alan Ferreira", "33333333333");
-        conta("sosia@autosystem.com.br", Perfil.VENDEDOR, sosia.getId());
+    void homonimos_cadaUmLeSoAPropriaVenda_noDetalhe() throws Exception {
+        Long vendaDoSosia = criarSosiaComVendaPropria();
+
+        mockMvc.perform(get("/api/vendas/" + vendaDoSosia).session(login("sosia@autosystem.com.br")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(vendaDoSosia));
+        mockMvc.perform(get("/api/vendas/" + vendaDoAlan).session(login("alan@autosystem.com.br")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(vendaDoAlan));
+
+        // ... e cruzado, cada um e barrado na venda do outro.
+        mockMvc.perform(get("/api/vendas/" + vendaDoAlan).session(login("sosia@autosystem.com.br")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/vendas/" + vendaDoSosia).session(login("alan@autosystem.com.br")))
+                .andExpect(status().isForbidden());
+    }
+
+    // ... e na listagem: mesmo nome, uma venda cada, um item para cada um.
+    @Test
+    void homonimos_cadaUmListaSoAPropriaVenda() throws Exception {
+        Long vendaDoSosia = criarSosiaComVendaPropria();
 
         mockMvc.perform(get("/api/vendas").session(login("sosia@autosystem.com.br")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(vendaDoSosia));
+
+        mockMvc.perform(get("/api/vendas").session(login("alan@autosystem.com.br")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(vendaDoAlan));
+    }
+
+    // Segundo "Alan Ferreira", com conta propria e uma venda so dele. Devolve o id da venda.
+    private Long criarSosiaComVendaPropria() {
+        Funcionario sosia = vendedor("Alan Ferreira", "33333333333");
+        conta("sosia@autosystem.com.br", Perfil.VENDEDOR, sosia.getId());
+        return venda(sosia, "SOS0005").getId();
     }
 
     // Renomear o funcionario nao pode fazer ele perder as proprias vendas (o vinculo e por id).

@@ -6,6 +6,7 @@ import br.com.autosystem.cliente.ClienteRepository;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -40,6 +41,11 @@ class VendaDescontoContratoTest extends IntegracaoTest {
         v.setPreco(new BigDecimal("100000.00"));
         v.setStatus(StatusVeiculo.DISPONIVEL);
         return veiculoRepository.save(v).getId();
+    }
+
+    @BeforeEach
+    void vendedorDoCorpo() {
+        vendedorAtivo("Alan Ferreira");
     }
 
     private Long novoCliente() {

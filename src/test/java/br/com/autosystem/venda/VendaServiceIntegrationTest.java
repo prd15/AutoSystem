@@ -51,6 +51,7 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
 
     @Test
     void registrar_persisteVenda_eMudaVeiculoParaVendido() {
+        vendedorAtivo("Alan Ferreira");
         Long veiculoId = novoVeiculo();
         Long clienteId = novoCliente();
 
@@ -69,6 +70,8 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
 
     @Test
     void registrar_veiculoJaVendido_naoRegistraSegundaVenda() {
+        // Só a primeira venda chega a resolver o vendedor; a segunda para antes, no veiculo vendido.
+        vendedorAtivo("Alan");
         Long veiculoId = novoVeiculo();
         Long clienteId = novoCliente();
         vendaService.registrar(

@@ -5,11 +5,15 @@ import br.com.autosystem.cliente.ClienteRepository;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.funcionario.Cargo;
+import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
+import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
 import br.com.autosystem.venda.dto.VendaRequest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -18,12 +22,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,6 +49,18 @@ class VendaServiceTest {
     FuncionarioRepository funcionarioRepository;
     @InjectMocks
     VendaService service;
+
+    // Registrar exige que o nome do corpo resolva para exatamente um vendedor ativo. lenient porque
+    // os testes que param antes (veiculo/cliente inexistente, desconto invalido) nao chegam a usar.
+    @BeforeEach
+    void vendedorAtivo() {
+        Funcionario f = new Funcionario();
+        f.setId(9L);
+        f.setNome("Alan Ferreira");
+        lenient().when(funcionarioRepository
+                        .findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO))
+                .thenReturn(List.of(f));
+    }
 
     private Veiculo veiculo(StatusVeiculo status) {
         Veiculo v = new Veiculo();

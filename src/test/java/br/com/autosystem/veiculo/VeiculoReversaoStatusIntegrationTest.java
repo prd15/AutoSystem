@@ -56,6 +56,7 @@ class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
 
     @Test
     void put_veiculoComVenda_paraDisponivel_retorna409_eMantemVendido() throws Exception {
+        vendedorAtivo("Alan Ferreira");
         Long veiculoId = novoVeiculoDisponivel();
         Long clienteId = novoCliente();
         vendaService.registrar(new VendaRequest(veiculoId, clienteId, "Alan Ferreira",
