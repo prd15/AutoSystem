@@ -20,6 +20,6 @@ public abstract class IntegracaoTest {
 
     @BeforeEach
     void limparBanco() {
-        jdbc.execute("TRUNCATE TABLE vendas, veiculos, clientes, usuarios RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE TABLE vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
     }
 }
