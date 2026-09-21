@@ -25,8 +25,7 @@ public class ConfiguracaoController {
         return service.buscar();
     }
 
-    // PUT: apenas admin. TODO(card B3): restringir a admin (403 p/ gerente/vendedor) quando a
-    // autenticacao entrar; por ora fica aberto, pois ainda nao ha perfis logados.
+    // PUT: apenas admin (SegurancaConfig restringe a rota; gerente e vendedor recebem 403).
     @PutMapping
     public ConfiguracaoResponse atualizar(@Valid @RequestBody ConfiguracaoRequest request) {
         return service.atualizar(request);
