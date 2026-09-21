@@ -98,4 +98,17 @@ class VendaDescontoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.valor_venda").exists())
                 .andExpect(jsonPath("$.data_venda").value("2026-09-10"));
     }
+
+    // forma_pagamento e enum: valor fora da lista tambem vira 422 com o campo (card #108).
+    @Test
+    void formaPagamentoForaDaLista_retorna422ComCampo() throws Exception {
+        Long veiculoId = veiculoDe100k();
+        Long clienteId = novoCliente();
+
+        mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo(veiculoId, clienteId, "100000.00", "permuta")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.forma_pagamento")
+                        .value("Valor inválido. Valores aceitos: avista, financiamento, consorcio."));
+    }
 }
