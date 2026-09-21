@@ -31,7 +31,7 @@ export function LoginPage() {
   const [carregando, setCarregando] =
     useState(false)
 
-  const fazerLogin = (
+  const fazerLogin = async (
     evento: React.FormEvent
   ) => {
     evento.preventDefault()
@@ -52,7 +52,7 @@ export function LoginPage() {
 
     setCarregando(true)
 
-    const resultado = entrar(
+    const resultado = await entrar(
       email,
       senha
     )

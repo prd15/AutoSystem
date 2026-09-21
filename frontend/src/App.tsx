@@ -4,7 +4,8 @@ import {
   Receipt,
   UserPlus,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { EVENTO_SESSAO_INVALIDA } from "@/api"
 import {
   AppProvider,
   useApp,
@@ -219,7 +220,22 @@ function Conteudo() {
 }
 
 function AplicacaoAutenticada() {
-  const { autenticado } = useAuth()
+  const { autenticado, sair } = useAuth()
+
+  useEffect(() => {
+    const encerrarSessao = () => sair()
+
+    window.addEventListener(
+      EVENTO_SESSAO_INVALIDA,
+      encerrarSessao,
+    )
+
+    return () =>
+      window.removeEventListener(
+        EVENTO_SESSAO_INVALIDA,
+        encerrarSessao,
+      )
+  }, [sair])
 
   if (!autenticado) {
     return (
