@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,6 +60,19 @@ class DataFormatoContratoTest extends IntegracaoTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data_venda").value(matchesPattern(ISO_DATA)))
                 .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)));
+    }
+
+    @Test
+    void usuarioConsultado_temCriadoEmEAtualizadoEmEmYyyyMmDd() throws Exception {
+        Long usuarioId = jdbc.queryForObject("""
+                INSERT INTO usuarios (nome, email, senha, perfil, ativo)
+                VALUES ('Usuario Data', 'usuario.data@autosystem.com.br', 'hash-de-teste', 'ADMIN', TRUE)
+                RETURNING id""", Long.class);
+
+        mockMvc.perform(get("/api/usuarios/" + usuarioId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)))
+                .andExpect(jsonPath("$.atualizado_em").value(matchesPattern(ISO_DATA)));
     }
 
 }
