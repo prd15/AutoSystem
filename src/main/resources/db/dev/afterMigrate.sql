@@ -5,24 +5,28 @@ DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM veiculos) THEN
 
+        -- versao/combustivel/cambio (V3): o seedBase do front declara os campos mas nao os preenche,
+        -- entao os valores abaixo vem da ficha real de cada modelo. Servem para a tela de Estoque
+        -- ter o que exibir e para o QA testar filtro e detalhe sem cadastrar veiculo na mao.
         INSERT INTO veiculos
-            (marca, modelo, ano, cor, quilometragem, preco, placa, status, criado_em)
+            (marca, modelo, versao, ano, cor, quilometragem, combustivel, cambio,
+             preco, placa, status, criado_em)
         VALUES
-            ('Honda',      'Civic EXL',       2021, 'Prata',    42300, 129900.00, 'RKA2B31', 'disponivel', CURRENT_DATE - 18),
-            ('Toyota',     'Corolla XEi',     2020, 'Preto',    58910, 118500.00, 'PQT7C09', 'reservado',  CURRENT_DATE - 41),
-            ('Volkswagen', 'Nivus Highline',  2022, 'Branco',   21040, 112000.00, 'SDF4J77', 'vendido',    CURRENT_DATE - 66),
-            ('Fiat',       'Argo Drive',      2019, 'Vermelho', 76500,  62400.00, 'MNB1A22', 'disponivel', CURRENT_DATE - 97),
-            ('Chevrolet',  'Onix LTZ',        2021, 'Cinza',    38200,  74900.00, 'LKJ9F55', 'disponivel', CURRENT_DATE - 9),
-            ('Hyundai',    'HB20 Comfort',    2018, 'Branco',   91300,  52800.00, 'GTR3E18', 'vendido',    CURRENT_DATE - 120),
-            ('Jeep',       'Renegade Sport',  2022, 'Verde',    18700, 128700.00, 'BVC6H44', 'disponivel', CURRENT_DATE - 27),
-            ('Renault',    'Kwid Zen',        2023, 'Laranja',   9800,  59900.00, 'ZXC8K90', 'disponivel', CURRENT_DATE - 4),
-            ('Ford',       'Ka SE',           2019, 'Prata',    68400,  48900.00, 'QWE5L31', 'reservado',  CURRENT_DATE - 73),
-            ('Volkswagen', 'T-Cross 200TSI',  2021, 'Azul',     44900, 118900.00, 'TYU2M67', 'vendido',    CURRENT_DATE - 55),
-            ('Toyota',     'Yaris XL Plus',   2020, 'Prata',    52100,  79900.00, 'IOP4N12', 'disponivel', CURRENT_DATE - 34),
-            ('Honda',      'HR-V EX',         2022, 'Preto',    27600, 149900.00, 'ASD7P83', 'disponivel', CURRENT_DATE - 12),
-            ('Chevrolet',  'Tracker Premier', 2023, 'Branco',   15200, 139900.00, NULL,      'disponivel', CURRENT_DATE - 2),
-            ('Nissan',     'Kicks Advance',   2021, 'Cinza',    36800, 104900.00, 'HJK2Q45', 'vendido',    CURRENT_DATE - 140),
-            ('Fiat',       'Pulse Audace',    2022, 'Vermelho', 24100,  98900.00, 'UIO6R21', 'disponivel', CURRENT_DATE - 88);
+            ('Honda',      'Civic EXL',       'EXL',            2021, 'Prata',    42300, 'flex',     'automatico',   129900.00, 'RKA2B31', 'disponivel', CURRENT_DATE - 18),
+            ('Toyota',     'Corolla XEi',     'XEi',            2020, 'Preto',    58910, 'flex',     'cvt',          118500.00, 'PQT7C09', 'reservado',  CURRENT_DATE - 41),
+            ('Volkswagen', 'Nivus Highline',  'Highline 200TSI',2022, 'Branco',   21040, 'flex',     'automatico',   112000.00, 'SDF4J77', 'vendido',    CURRENT_DATE - 66),
+            ('Fiat',       'Argo Drive',      'Drive 1.0',      2019, 'Vermelho', 76500, 'flex',     'manual',        62400.00, 'MNB1A22', 'disponivel', CURRENT_DATE - 97),
+            ('Chevrolet',  'Onix LTZ',        'LTZ 1.0 Turbo',  2021, 'Cinza',    38200, 'flex',     'automatico',    74900.00, 'LKJ9F55', 'disponivel', CURRENT_DATE - 9),
+            ('Hyundai',    'HB20 Comfort',    'Comfort Plus',   2018, 'Branco',   91300, 'flex',     'manual',        52800.00, 'GTR3E18', 'vendido',    CURRENT_DATE - 120),
+            ('Jeep',       'Renegade Sport',  'Sport T270',     2022, 'Verde',    18700, 'flex',     'automatico',   128700.00, 'BVC6H44', 'disponivel', CURRENT_DATE - 27),
+            ('Renault',    'Kwid Zen',        'Zen 1.0',        2023, 'Laranja',   9800, 'flex',     'manual',        59900.00, 'ZXC8K90', 'disponivel', CURRENT_DATE - 4),
+            ('Ford',       'Ka SE',           'SE 1.0',         2019, 'Prata',    68400, 'flex',     'manual',        48900.00, 'QWE5L31', 'reservado',  CURRENT_DATE - 73),
+            ('Volkswagen', 'T-Cross 200TSI',  'Comfortline',    2021, 'Azul',     44900, 'flex',     'automatico',   118900.00, 'TYU2M67', 'vendido',    CURRENT_DATE - 55),
+            ('Toyota',     'Yaris XL Plus',   'XL Plus Connect',2020, 'Prata',    52100, 'flex',     'automatico',    79900.00, 'IOP4N12', 'disponivel', CURRENT_DATE - 34),
+            ('Honda',      'HR-V EX',         'EX 1.5',         2022, 'Preto',    27600, 'flex',     'cvt',          149900.00, 'ASD7P83', 'disponivel', CURRENT_DATE - 12),
+            ('Chevrolet',  'Tracker Premier', 'Premier 1.2',    2023, 'Branco',   15200, 'flex',     'automatico',   139900.00, NULL,      'disponivel', CURRENT_DATE - 2),
+            ('Nissan',     'Kicks Advance',   'Advance 1.6',    2021, 'Cinza',    36800, 'flex',     'cvt',          104900.00, 'HJK2Q45', 'vendido',    CURRENT_DATE - 140),
+            ('Fiat',       'Pulse Audace',    'Audace T200',    2022, 'Vermelho', 24100, 'flex',     'cvt',           98900.00, 'UIO6R21', 'disponivel', CURRENT_DATE - 88);
 
         INSERT INTO clientes (nome, cpf, telefone, email, criado_em) VALUES
             ('Marina Alves Ribeiro',  '52998224725', '(11) 98812-4471', 'marina.alves@email.com',  CURRENT_DATE - 70),
