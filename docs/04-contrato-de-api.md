@@ -221,6 +221,9 @@ ter pelo menos 6 caracteres.".
 Ordem: mais recente primeiro, desempate por id decrescente (`store.ts:444`).
 
 **Escopo por perfil:** vendedor logado recebe só as próprias vendas; admin e gerente recebem todas.
+O vínculo usado é `vendas.vendedor_id` (FK para `funcionarios`), nunca o nome: homônimos são pessoas
+diferentes e renomear um funcionário não muda o que ele enxerga. Venda sem `vendedor_id` não pertence
+a ninguém — invisível para vendedor, visível para admin e gerente.
 
 Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, modelo, ano,
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
@@ -264,7 +267,9 @@ inexistente.
 
 **Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
 nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
-transferir a comissão. Admin e gerente continuam escolhendo o vendedor pelo corpo. Conta de vendedor
+transferir a comissão; grava-se o `vendedor_id` dele e o nome na coluna de texto. Admin e gerente
+continuam escolhendo o vendedor pelo corpo, e aí o `vendedor_id` só é preenchido quando o nome casa
+com exatamente um vendedor ativo (havendo homônimos, a venda nasce sem vínculo). Conta de vendedor
 sem funcionário vinculado não tem nome para atribuir e recebe `403`:
 
 ```json
