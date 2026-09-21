@@ -215,9 +215,9 @@ export type ClienteDTO = {
   telefone: string;
   email: string | null;
   criado_em: DataISO;
-  compras?: number;
-  total_gasto?: Decimal;
-  ultima_compra?: DataISO | null;
+  compras: number;
+  total_gasto: Decimal;
+  ultima_compra: DataISO | null;
 };
 
 export type ClienteEntrada = {
