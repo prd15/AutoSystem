@@ -1,6 +1,5 @@
 import { Field } from "@/components/field"
 import { Input } from "@/components/ui/input"
-import { store } from "@/data/store"
 import { mascaraCPF, mascaraTelefone } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -61,7 +60,7 @@ export function separarNomeCompleto(nomeCompleto: string) {
 
 export function validarCliente(
   c: ClienteFormDados,
-  ignorarId?: number,
+  _ignorarId?: number,
   cpfOriginal?: string
 ): Partial<Record<keyof ClienteFormDados, string>> {
   const e: Partial<Record<keyof ClienteFormDados, string>> = {}
@@ -90,8 +89,6 @@ export function validarCliente(
     e.cpf = "Informe o CPF."
   } else if (cpfFoiAlterado && !cpfValido(c.cpf)) {
     e.cpf = "CPF inválido. Confira os dígitos."
-  } else if (store.cpfEmUso(c.cpf, ignorarId)) {
-    e.cpf = "Já existe um cliente com este CPF."
   }
 
   if (!c.telefone.trim()) {

@@ -1,16 +1,18 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import {
   Eye,
   Mail,
   Pencil,
   Phone,
+  RefreshCw,
   Search,
   UserPlus,
   Users,
   X,
 } from "lucide-react"
 
+import { ApiError, clientesApi, type ClienteDTO } from "@/api"
 import { useApp } from "@/app-context"
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
@@ -31,17 +33,26 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { store, useEstado } from "@/data/store"
-import { dataBR, iniciais, moeda, moedaCurta } from "@/lib/format"
+import {
+  dataBR,
+  iniciais,
+  mascaraCPF,
+  moeda,
+  moedaCurta,
+} from "@/lib/format"
 
 import { ClienteDialog } from "./cliente-dialog"
 
 export function ClientesPage() {
-  useEstado()
-
   const { novoCliente, setNovoCliente } = useApp()
 
   const [busca, setBusca] = useState("")
+  const [clientes, setClientes] = useState<ClienteDTO[]>([])
+  const [carregando, setCarregando] = useState(true)
+  const [erroCarregamento, setErroCarregamento] = useState<
+    string | null
+  >(null)
+  const [versaoDados, setVersaoDados] = useState(0)
   const [clienteDetalhesId, setClienteDetalhesId] = useState<
     number | null
   >(null)
@@ -49,51 +60,58 @@ export function ClientesPage() {
     number | null
   >(null)
 
-  const clientes = store.clientes()
-  const vendas = store.listarVendas()
+  useEffect(() => {
+    const controller = new AbortController()
 
-  const linhas = useMemo(() => {
-    const termo = busca.trim().toLowerCase()
+    const carregar = async () => {
+      setCarregando(true)
+      setErroCarregamento(null)
 
-    return clientes
-      .map((c) => {
-        const compras = vendas.filter((v) => v.cliente_id === c.id)
+      try {
+        const resposta = await clientesApi.listar(
+          busca.trim() || undefined,
+          controller.signal
+        )
 
-        return {
-          ...c,
-          compras: compras.length,
-          total: compras.reduce((s, v) => s + v.valor_venda, 0),
-          ultima: compras[0]?.data_venda ?? null,
+        if (!controller.signal.aborted) {
+          setClientes(resposta)
         }
-      })
-      .filter(
-        (c) =>
-          !termo ||
-          c.nome.toLowerCase().includes(termo) ||
-          c.cpf
-            .replace(/\D/g, "")
-            .includes(termo.replace(/\D/g, "") || "§") ||
-          c.email.toLowerCase().includes(termo)
-      )
-      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
-  }, [clientes, vendas, busca])
+      } catch (erro) {
+        if (controller.signal.aborted) return
 
-  const totalGasto = linhas.reduce((s, c) => s + c.total, 0)
+        setErroCarregamento(
+          erro instanceof ApiError
+            ? erro.message
+            : "Não foi possível carregar os clientes."
+        )
+      } finally {
+        if (!controller.signal.aborted) {
+          setCarregando(false)
+        }
+      }
+    }
+
+    void carregar()
+
+    return () => controller.abort()
+  }, [busca, versaoDados])
+
+  const totalGasto = useMemo(
+    () => clientes.reduce((soma, cliente) => soma + cliente.total_gasto, 0),
+    [clientes]
+  )
 
   const clienteDetalhes =
     clienteDetalhesId !== null
-      ? store.obterCliente(clienteDetalhesId)
+      ? clientes.find((cliente) => cliente.id === clienteDetalhesId) ?? null
       : null
 
-  const comprasClienteDetalhes =
-    clienteDetalhesId !== null
-      ? vendas.filter((v) => v.cliente_id === clienteDetalhesId)
-      : []
+  const clienteEdicao =
+    clienteEdicaoId !== null
+      ? clientes.find((cliente) => cliente.id === clienteEdicaoId) ?? null
+      : null
 
-  const totalClienteDetalhes = comprasClienteDetalhes.reduce(
-    (s, v) => s + v.valor_venda,
-    0
-  )
+  const recarregar = () => setVersaoDados((versao) => versao + 1)
 
   return (
     <div className="space-y-4">
@@ -121,19 +139,43 @@ export function ClientesPage() {
           )}
         </div>
 
-        <p className="text-muted-foreground ml-auto text-[12.5px]">
-          <span className="tabular text-foreground font-medium">
-            {linhas.length}
-          </span>{" "}
-          {linhas.length === 1 ? "cliente" : "clientes"} ·{" "}
-          <span className="tabular text-foreground font-medium">
-            {moedaCurta(totalGasto)}
-          </span>{" "}
-          em compras
-        </p>
+        {!carregando && !erroCarregamento && (
+          <p className="text-muted-foreground ml-auto text-[12.5px]">
+            <span className="tabular text-foreground font-medium">
+              {clientes.length}
+            </span>{" "}
+            {clientes.length === 1 ? "cliente" : "clientes"} ·{" "}
+            <span className="tabular text-foreground font-medium">
+              {moedaCurta(totalGasto)}
+            </span>{" "}
+            em compras
+          </p>
+        )}
       </div>
 
-      {linhas.length === 0 ? (
+      {carregando ? (
+        <div className="bg-card shadow-card rounded-xl">
+          <EmptyState
+            icone={Users}
+            titulo="Carregando clientes"
+            descricao="Buscando os dados mais recentes no servidor."
+          />
+        </div>
+      ) : erroCarregamento ? (
+        <div className="bg-card shadow-card rounded-xl">
+          <EmptyState
+            icone={Users}
+            titulo="Não foi possível carregar os clientes"
+            descricao={erroCarregamento}
+            acao={
+              <Button size="sm" variant="outline" onClick={recarregar}>
+                <RefreshCw className="size-4" />
+                Tentar novamente
+              </Button>
+            }
+          />
+        </div>
+      ) : clientes.length === 0 ? (
         <div className="bg-card shadow-card rounded-xl">
           <EmptyState
             icone={Users}
@@ -181,7 +223,7 @@ export function ClientesPage() {
               </TableHeader>
 
               <TableBody>
-                {linhas.map((c) => (
+                {clientes.map((c) => (
                   <TableRow
                     key={c.id}
                     className="cursor-pointer"
@@ -205,7 +247,7 @@ export function ClientesPage() {
                     </TableCell>
 
                     <TableCell className="tabular text-muted-foreground">
-                      {c.cpf}
+                      {mascaraCPF(c.cpf)}
                     </TableCell>
 
                     <TableCell>
@@ -235,8 +277,8 @@ export function ClientesPage() {
                     </TableCell>
 
                     <TableCell className="tabular text-right font-medium">
-                      {c.total > 0 ? (
-                        moeda(c.total)
+                      {c.total_gasto > 0 ? (
+                        moeda(c.total_gasto)
                       ) : (
                         <span className="text-muted-foreground font-normal">
                           —
@@ -245,7 +287,9 @@ export function ClientesPage() {
                     </TableCell>
 
                     <TableCell className="tabular text-muted-foreground text-right">
-                      {c.ultima ? dataBR(c.ultima) : "—"}
+                      {c.ultima_compra
+                        ? dataBR(c.ultima_compra)
+                        : "—"}
                     </TableCell>
 
                     <TableCell className="pr-4 text-right">
@@ -288,14 +332,16 @@ export function ClientesPage() {
       <ClienteDialog
         aberto={novoCliente}
         onOpenChange={setNovoCliente}
+        onSalvo={recarregar}
       />
 
       <ClienteDialog
         aberto={clienteEdicaoId !== null}
-        clienteId={clienteEdicaoId}
+        cliente={clienteEdicao}
         onOpenChange={(aberto) => {
           if (!aberto) setClienteEdicaoId(null)
         }}
+        onSalvo={recarregar}
       />
 
       <Dialog
@@ -324,7 +370,7 @@ export function ClientesPage() {
                       CPF
                     </p>
                     <p className="tabular text-[13px] font-medium">
-                      {clienteDetalhes.cpf}
+                      {mascaraCPF(clienteDetalhes.cpf)}
                     </p>
                   </div>
 
@@ -353,7 +399,7 @@ export function ClientesPage() {
                       Compras
                     </p>
                     <p className="tabular text-[15px] font-semibold">
-                      {comprasClienteDetalhes.length}
+                      {clienteDetalhes.compras}
                     </p>
                   </div>
 
@@ -362,52 +408,20 @@ export function ClientesPage() {
                       Total gasto
                     </p>
                     <p className="tabular text-[15px] font-semibold">
-                      {moeda(totalClienteDetalhes)}
+                      {moeda(clienteDetalhes.total_gasto)}
                     </p>
                   </div>
                 </div>
 
-                <div>
-                  <p className="mb-2 text-[13px] font-semibold">
-                    Histórico de compras
+                <div className="bg-secondary/60 rounded-lg px-3 py-2.5">
+                  <p className="text-muted-foreground text-[11.5px]">
+                    Última compra
                   </p>
-
-                  {comprasClienteDetalhes.length === 0 ? (
-                    <p className="text-muted-foreground rounded-lg border px-3 py-5 text-center text-[12.5px]">
-                      Nenhuma compra registrada para este cliente.
-                    </p>
-                  ) : (
-                    <div className="divide-y overflow-hidden rounded-lg border">
-                      {comprasClienteDetalhes.map((venda) => {
-                        const veiculo = store.obterVeiculo(
-                          venda.veiculo_id
-                        )
-
-                        return (
-                          <div
-                            key={venda.id}
-                            className="flex items-center justify-between gap-3 px-3 py-2.5"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-[12.5px] font-medium">
-                                {veiculo
-                                  ? `${veiculo.marca} ${veiculo.modelo}`
-                                  : "Veículo removido"}
-                              </p>
-                              <p className="text-muted-foreground text-[11.5px]">
-                                {dataBR(venda.data_venda)} ·{" "}
-                                {venda.vendedor}
-                              </p>
-                            </div>
-
-                            <p className="tabular shrink-0 text-[12.5px] font-semibold">
-                              {moeda(venda.valor_venda)}
-                            </p>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
+                  <p className="tabular text-[15px] font-semibold">
+                    {clienteDetalhes.ultima_compra
+                      ? dataBR(clienteDetalhes.ultima_compra)
+                      : "Nenhuma compra registrada"}
+                  </p>
                 </div>
               </div>
 

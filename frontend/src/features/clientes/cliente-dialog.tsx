@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
+import {
+  ApiError,
+  clientesApi,
+  type ClienteDTO,
+} from "@/api"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -10,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { store } from "@/data/store"
+import { mascaraCPF, mascaraTelefone } from "@/lib/format"
 import {
   ClienteForm,
   clienteVazio,
@@ -22,57 +27,49 @@ import {
 export function ClienteDialog({
   aberto,
   onOpenChange,
-  clienteId = null,
+  cliente = null,
+  onSalvo,
 }: {
   aberto: boolean
   onOpenChange: (v: boolean) => void
-  clienteId?: number | null
+  cliente?: ClienteDTO | null
+  onSalvo: () => void
 }) {
   const [dados, setDados] = useState<ClienteFormDados>(clienteVazio)
   const [erros, setErros] = useState<
     Partial<Record<keyof ClienteFormDados, string>>
   >({})
-  const [cpfOriginal, setCpfOriginal] = useState("")
-  const editando = clienteId !== null
+  const [salvando, setSalvando] = useState(false)
+  const editando = cliente !== null
 
   useEffect(() => {
     if (!aberto) return
 
     setErros({})
 
-    if (clienteId === null) {
+    if (cliente === null) {
       setDados(clienteVazio)
-      setCpfOriginal("")
-      return
-    }
-
-    const cliente = store.obterCliente(clienteId)
-
-    if (!cliente) {
-      setDados(clienteVazio)
-      setCpfOriginal("")
       return
     }
 
     const nomeSeparado = separarNomeCompleto(cliente.nome)
 
-    setCpfOriginal(cliente.cpf)
     setDados({
       nome: nomeSeparado.nome,
       sobrenome: nomeSeparado.sobrenome,
-      cpf: cliente.cpf,
-      telefone: cliente.telefone,
-      email: cliente.email,
+      cpf: mascaraCPF(cliente.cpf),
+      telefone: mascaraTelefone(cliente.telefone),
+      email: cliente.email ?? "",
     })
-  }, [aberto, clienteId])
+  }, [aberto, cliente])
 
-  const salvar = (e: React.FormEvent) => {
+  const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
 
     const encontrados = validarCliente(
       dados,
-      clienteId ?? undefined,
-      editando ? cpfOriginal : undefined
+      cliente?.id,
+      cliente?.cpf
     )
 
     setErros(encontrados)
@@ -84,48 +81,70 @@ export function ClienteDialog({
       nome: nomeCompleto,
       cpf: dados.cpf,
       telefone: dados.telefone,
-      email: dados.email.trim(),
+      email: dados.email.trim() || null,
     }
 
-    if (clienteId !== null) {
-      const resultado = store.atualizarCliente(clienteId, payload)
+    setSalvando(true)
 
-      if ("erro" in resultado) {
-        toast.error("Não foi possível atualizar o cliente", {
-          description: resultado.erro,
-        })
-        return
+    try {
+      if (cliente !== null) {
+        await clientesApi.atualizar(cliente.id, payload)
+      } else {
+        await clientesApi.criar(payload)
       }
 
-      toast.success("Cliente atualizado", {
-        description: nomeCompleto,
-      })
+      toast.success(
+        cliente !== null ? "Cliente atualizado" : "Cliente cadastrado",
+        { description: nomeCompleto }
+      )
       onOpenChange(false)
-      return
+      onSalvo()
+    } catch (erro) {
+      if (erro instanceof ApiError) {
+        const errosServidor: Partial<
+          Record<keyof ClienteFormDados, string>
+        > = {}
+
+        if (erro.campos.nome) errosServidor.nome = erro.campos.nome
+        if (erro.campos.cpf) errosServidor.cpf = erro.campos.cpf
+        if (erro.campos.telefone) {
+          errosServidor.telefone = erro.campos.telefone
+        }
+        if (erro.campos.email) errosServidor.email = erro.campos.email
+
+        if (Object.keys(errosServidor).length > 0) {
+          setErros((atuais) => ({
+            ...atuais,
+            ...errosServidor,
+          }))
+        }
+
+        toast.error(
+          cliente !== null
+            ? "Não foi possível atualizar o cliente"
+            : "Não foi possível cadastrar o cliente",
+          { description: erro.message }
+        )
+      } else {
+        toast.error(
+          cliente !== null
+            ? "Não foi possível atualizar o cliente"
+            : "Não foi possível cadastrar o cliente",
+          { description: "Tente novamente em instantes." }
+        )
+      }
+    } finally {
+      setSalvando(false)
     }
-
-    const resultado = store.criarCliente(payload)
-
-    if ("erro" in resultado) {
-      setErros((atuais) => ({
-        ...atuais,
-        cpf: resultado.erro,
-      }))
-
-      toast.error("Não foi possível cadastrar o cliente", {
-        description: resultado.erro,
-      })
-      return
-    }
-
-    toast.success("Cliente cadastrado", {
-      description: nomeCompleto,
-    })
-    onOpenChange(false)
   }
 
   return (
-    <Dialog open={aberto} onOpenChange={onOpenChange}>
+    <Dialog
+      open={aberto}
+      onOpenChange={(proximo) => {
+        if (!salvando) onOpenChange(proximo)
+      }}
+    >
       <DialogContent className="glass shadow-pop gap-0 overflow-hidden rounded-2xl border-0 p-0 sm:max-w-[520px]">
         <form onSubmit={salvar} noValidate>
           <DialogHeader className="border-b px-6 py-5">
@@ -152,11 +171,20 @@ export function ClienteDialog({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
+              disabled={salvando}
             >
               Cancelar
             </Button>
-            <Button type="submit" className="min-w-28">
-              {editando ? "Salvar alterações" : "Cadastrar"}
+            <Button
+              type="submit"
+              className="min-w-28"
+              disabled={salvando}
+            >
+              {salvando
+                ? "Salvando..."
+                : editando
+                  ? "Salvar alterações"
+                  : "Cadastrar"}
             </Button>
           </DialogFooter>
         </form>
