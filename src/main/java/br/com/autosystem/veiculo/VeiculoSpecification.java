@@ -25,11 +25,12 @@ public final class VeiculoSpecification {
             }
 
             if (busca != null && !busca.isBlank()) {
-                String like = "%" + busca.trim().toLowerCase() + "%";
+                // Escapa '%' e '_' digitados (e o '\') para que sejam literais, nao curingas.
+                String like = "%" + escaparLike(busca.trim().toLowerCase()) + "%";
                 predicados.add(cb.or(
-                        cb.like(cb.lower(root.get("marca")), like),
-                        cb.like(cb.lower(root.get("modelo")), like),
-                        cb.like(cb.lower(cb.coalesce(root.get("placa"), "")), like)
+                        cb.like(cb.lower(root.get("marca")), like, '\\'),
+                        cb.like(cb.lower(root.get("modelo")), like, '\\'),
+                        cb.like(cb.lower(cb.coalesce(root.get("placa"), "")), like, '\\')
                 ));
             }
             if (status != null) {
@@ -47,5 +48,9 @@ public final class VeiculoSpecification {
 
             return cb.and(predicados.toArray(new Predicate[0]));
         };
+    }
+
+    private static String escaparLike(String termo) {
+        return termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }

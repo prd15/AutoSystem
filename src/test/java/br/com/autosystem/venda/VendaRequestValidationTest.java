@@ -50,6 +50,13 @@ class VendaRequestValidationTest {
     }
 
     @Test
+    void valorComMaisDeDuasCasas_geraViolacao() {
+        var req = new VendaRequest(1L, 2L, "Alan", new BigDecimal("95000.999"),
+                LocalDate.now(), FormaPagamentoVenda.AVISTA);
+        assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("valorVenda"));
+    }
+
+    @Test
     void requestValido_semViolacoes() {
         var req = new VendaRequest(1L, 2L, "Alan", new BigDecimal("95000.00"),
                 LocalDate.now(), FormaPagamentoVenda.AVISTA);

@@ -83,6 +83,20 @@ class VeiculoServiceTest {
     }
 
     @Test
+    void criar_arredondaPrecoParaDuasCasas() {
+        when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var req = new VeiculoRequest("Honda", "Civic", 2021, "Prata", 1000,
+                new BigDecimal("100000.5"), "", null, null, null, null);
+        service.criar(req);
+
+        ArgumentCaptor<Veiculo> captor = ArgumentCaptor.forClass(Veiculo.class);
+        verify(repository).save(captor.capture());
+        assertThat(captor.getValue().getPreco()).isEqualByComparingTo("100000.50");
+        assertThat(captor.getValue().getPreco().scale()).isEqualTo(2);
+    }
+
+    @Test
     void criar_comPlacaDuplicada_lancaBusinessException_comCampoPlaca_eNaoSalva() {
         when(repository.findByPlaca("ABC1D23")).thenReturn(Optional.of(new Veiculo()));
 

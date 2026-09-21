@@ -88,6 +88,16 @@ class ClienteServiceIntegrationTest extends IntegracaoTest {
     }
 
     @Test
+    void busca_trataCuringaDeLikeComoLiteral() {
+        service.cadastrar(new ClienteRequest("Ana Souza", "482.113.900-27", "(34) 99999-0000", "ana@x.com"));
+        service.cadastrar(new ClienteRequest("Bruno Lima", "529.982.247-25", "(34) 90000-0000", "bruno@y.com"));
+
+        // '%' e '_' sao literais, nao curingas -> nao casam todo mundo.
+        assertThat(service.listar("%")).isEmpty();
+        assertThat(service.listar("_")).isEmpty();
+    }
+
+    @Test
     void atualizar_alteraCampos_eMantemDerivados() {
         var cliente = service.cadastrar(new ClienteRequest("Ana", "482.113.900-27", "(34) 99999-0000", "ana@x.com"));
 

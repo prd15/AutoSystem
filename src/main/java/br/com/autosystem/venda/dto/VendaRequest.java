@@ -2,6 +2,7 @@ package br.com.autosystem.venda.dto;
 
 import br.com.autosystem.venda.FormaPagamentoVenda;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
@@ -13,25 +14,26 @@ import java.time.LocalDate;
 // JSON em snake_case: veiculo_id, cliente_id, valor_venda, data_venda, forma_pagamento.
 public record VendaRequest(
 
-        @NotNull(message = "O veiculo e obrigatorio")
+        @NotNull(message = "O veículo é obrigatório")
         Long veiculoId,
 
-        @NotNull(message = "O cliente e obrigatorio")
+        @NotNull(message = "O cliente é obrigatório")
         Long clienteId,
 
-        @NotBlank(message = "O vendedor e obrigatorio")
-        @Size(max = 100, message = "O vendedor deve ter no maximo 100 caracteres")
+        @NotBlank(message = "O vendedor é obrigatório")
+        @Size(max = 100, message = "O vendedor deve ter no máximo 100 caracteres")
         String vendedor,
 
-        @NotNull(message = "O valor da venda e obrigatorio")
+        @NotNull(message = "O valor da venda é obrigatório")
         @DecimalMin(value = "0.01", message = "O valor da venda deve ser maior que zero")
+        @Digits(integer = 10, fraction = 2, message = "O valor da venda excede o formato permitido (máx. 10 dígitos e 2 casas)")
         BigDecimal valorVenda,
 
-        @NotNull(message = "A data da venda e obrigatoria")
-        @PastOrPresent(message = "A data da venda nao pode ser futura")
+        @NotNull(message = "A data da venda é obrigatória")
+        @PastOrPresent(message = "A data da venda não pode ser futura")
         LocalDate dataVenda,
 
-        @NotNull(message = "A forma de pagamento e obrigatoria")
+        @NotNull(message = "A forma de pagamento é obrigatória")
         FormaPagamentoVenda formaPagamento
 ) {
 }

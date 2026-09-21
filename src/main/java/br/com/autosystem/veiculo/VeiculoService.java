@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Year;
@@ -71,7 +72,7 @@ public class VeiculoService {
     public VeiculoResponse buscarPorId(Long id) {
         return repository.findById(id)
                 .map(this::toResponse)
-                .orElseThrow(() -> new EntityNotFoundException("Veiculo nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
     }
 
     @Transactional(readOnly = true)
@@ -100,7 +101,7 @@ public class VeiculoService {
     @Transactional
     public VeiculoResponse atualizar(Long id, VeiculoRequest req) {
         Veiculo veiculo = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Veiculo nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         // Regra: veiculo com venda registrada nao volta ao estoque -> so pode continuar 'vendido'.
         if (req.status() != StatusVeiculo.VENDIDO && vendaRepository.findByVeiculoId(id).isPresent()) {
             throw new BusinessException(
@@ -114,7 +115,7 @@ public class VeiculoService {
     @Transactional
     public void excluir(Long id) {
         if (!repository.existsById(id)) {
-            throw new EntityNotFoundException("Veiculo nao encontrado.");
+            throw new EntityNotFoundException("Veículo não encontrado.");
         }
         // Regra 3: veiculo com venda registrada nao pode ser excluido. Devolve os dados da
         // venda no 409 (a FK ON DELETE RESTRICT ainda protege o banco como ultima linha).
@@ -134,7 +135,7 @@ public class VeiculoService {
         v.setAno(req.ano());
         v.setCor(req.cor().trim());
         v.setQuilometragem(req.quilometragem());
-        v.setPreco(req.preco());
+        v.setPreco(req.preco().setScale(2, RoundingMode.HALF_UP));
         v.setPlaca(normalizarPlaca(req.placa()));
         v.setStatus(req.status() != null ? req.status() : StatusVeiculo.DISPONIVEL);
         v.setVersao(req.versao() == null || req.versao().isBlank() ? null : req.versao().trim());

@@ -57,17 +57,23 @@ public class ClienteService {
         String termo = busca.trim();
         String termoCpf = soDigitos(termo);
         // CPF e guardado so com digitos; por isso a comparacao usa o termo sem mascara.
+        // ESCAPE '\' + escaparLike: '%' e '_' digitados sao literais, nao curingas.
         return jdbcClient.sql(SQL_BASE + """
-                         WHERE c.nome ILIKE :like
-                            OR COALESCE(c.email, '') ILIKE :like
-                            OR (:cpf <> '' AND c.cpf LIKE :likeCpf)
+                         WHERE c.nome ILIKE :like ESCAPE '\\'
+                            OR COALESCE(c.email, '') ILIKE :like ESCAPE '\\'
+                            OR (:cpf <> '' AND c.cpf LIKE :likeCpf ESCAPE '\\')
                          GROUP BY c.id
                          ORDER BY c.nome
                         """)
-                .param("like", "%" + termo + "%")
+                .param("like", "%" + escaparLike(termo) + "%")
                 .param("cpf", termoCpf)
-                .param("likeCpf", "%" + termoCpf + "%")
+                .param("likeCpf", "%" + escaparLike(termoCpf) + "%")
                 .query(MAPPER).list();
+    }
+
+    // Escapa os curingas do LIKE ('%' e '_') e o proprio '\' para tratar o termo como literal.
+    private String escaparLike(String termo) {
+        return termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     @Transactional(readOnly = true)
@@ -75,7 +81,7 @@ public class ClienteService {
         return jdbcClient.sql(SQL_BASE + " WHERE c.id = :id GROUP BY c.id")
                 .param("id", id)
                 .query(MAPPER).optional()
-                .orElseThrow(() -> new EntityNotFoundException("Cliente nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
     }
 
     @Transactional
@@ -93,7 +99,7 @@ public class ClienteService {
     @Transactional
     public ClienteResponse atualizar(Long id, ClienteRequest req) {
         Cliente cliente = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Cliente nao encontrado."));
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
         String cpf = soDigitos(req.cpf());
         validarCpfDisponivel(cpf, id); // idAtual permite manter o proprio CPF
 

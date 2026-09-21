@@ -16,7 +16,7 @@ public class VeiculoComVendaException extends BusinessException {
     private final VendaVinculada venda;
 
     public VeiculoComVendaException(Long id, LocalDate dataVenda, BigDecimal valorVenda, String cliente) {
-        super("Este veiculo possui uma venda registrada em " + dataVenda.format(DATA_BR) + ".");
+        super("Este veículo possui uma venda registrada em " + dataVenda.format(DATA_BR) + ".");
         this.venda = new VendaVinculada(id, dataVenda, valorVenda, cliente);
     }
 

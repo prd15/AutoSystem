@@ -6,6 +6,8 @@ import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -35,7 +37,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidacao(MethodArgumentNotValidException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
-        pd.setTitle("Dados invalidos");
+        pd.setTitle("Dados inválidos");
         pd.setProperty("erro", "Verifique os campos destacados e tente novamente.");
 
         Map<String, String> campos = new LinkedHashMap<>();
@@ -57,7 +59,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ValidacaoException.class)
     public ProblemDetail handleValidacaoDeCampo(ValidacaoException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
-        pd.setTitle("Dados invalidos");
+        pd.setTitle("Dados inválidos");
         pd.setProperty("erro", ex.getMessage());
         pd.setProperty("campos", ex.getCampos());
         return pd;
@@ -66,7 +68,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EntityNotFoundException.class)
     public ProblemDetail handleNaoEncontrado(EntityNotFoundException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        pd.setTitle("Nao encontrado");
+        pd.setTitle("Não encontrado");
         pd.setProperty("erro", ex.getMessage());
         return pd;
     }
@@ -116,7 +118,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public ProblemDetail handleRotaInexistente(NoResourceFoundException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        pd.setTitle("Nao encontrado");
+        pd.setTitle("Não encontrado");
         pd.setProperty("erro", "Recurso não encontrado.");
         return pd;
     }
@@ -125,7 +127,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ProblemDetail handleTipoDeParametro(MethodArgumentTypeMismatchException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "Parâmetro inválido.");
         return pd;
     }
@@ -134,7 +136,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ProblemDetail handleParametroAusente(MissingServletRequestParameterException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "Parâmetro obrigatório ausente.");
         return pd;
     }
@@ -143,7 +145,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ProblemDetail handleMetodoNaoSuportado(HttpRequestMethodNotSupportedException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.METHOD_NOT_ALLOWED);
-        pd.setTitle("Metodo nao suportado");
+        pd.setTitle("Método não suportado");
         pd.setProperty("erro", "Método não suportado para este recurso.");
         return pd;
     }
@@ -153,8 +155,20 @@ public class GlobalExceptionHandler {
         // Mensagem fixa ao cliente (nao expor ex.getMessage()); detalhe tecnico so no log.
         log.warn("Argumento invalido: {}", ex.getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
+        pd.setTitle("Requisição inválida");
         pd.setProperty("erro", "Requisição inválida.");
+        return pd;
+    }
+
+    // Parametro de query/path que fere @Min/@Max/@Pattern (metodos @Validated) -> 400.
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleParametroInvalido(ConstraintViolationException ex) {
+        String msg = ex.getConstraintViolations().stream().findFirst()
+                .map(ConstraintViolation::getMessage)
+                .orElse("Parâmetro inválido.");
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        pd.setTitle("Requisição inválida");
+        pd.setProperty("erro", msg);
         return pd;
     }
 
@@ -162,18 +176,34 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleJsonMalformado(HttpMessageNotReadableException ex) {
         log.warn("JSON malformado ou tipo invalido: {}", ex.getMostSpecificCause().getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        pd.setTitle("Requisicao invalida");
-        pd.setProperty("erro", "JSON malformado ou valor de campo invalido.");
+        pd.setTitle("Requisição inválida");
+        pd.setProperty("erro", "JSON malformado ou valor de campo inválido.");
         return pd;
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleIntegridade(DataIntegrityViolationException ex) {
-        // detalhe do banco (nomes de tabela/coluna) so no log; corpo generico ao cliente
-        log.warn("Violacao de integridade: {}", ex.getMostSpecificCause().getMessage());
+        // Sob concorrencia, o check-then-write pode perder para a constraint do banco. Remapeia
+        // pelo nome da constraint para a mensagem de regra (o detalhe tecnico fica so no log).
+        String causa = ex.getMostSpecificCause().getMessage();
+        log.warn("Violacao de integridade: {}", causa);
+        String detalhe = causa == null ? "" : causa.toLowerCase();
+
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         pd.setTitle("Conflito");
-        pd.setProperty("erro", "Operacao viola uma restricao de integridade (registro duplicado ou em uso).");
+        if (detalhe.contains("idx_veiculos_placa")) {
+            String msg = "Já existe um veículo cadastrado com esta placa.";
+            pd.setProperty("erro", msg);
+            pd.setProperty("campos", Map.of("placa", msg));
+        } else if (detalhe.contains("clientes_cpf_key")) {
+            String msg = "Já existe um cliente com este CPF.";
+            pd.setProperty("erro", msg);
+            pd.setProperty("campos", Map.of("cpf", msg));
+        } else if (detalhe.contains("venda_unica_por_veiculo")) {
+            pd.setProperty("erro", "Este veículo já foi vendido.");
+        } else {
+            pd.setProperty("erro", "Operação viola uma restrição de integridade (registro duplicado ou em uso).");
+        }
         return pd;
     }
 

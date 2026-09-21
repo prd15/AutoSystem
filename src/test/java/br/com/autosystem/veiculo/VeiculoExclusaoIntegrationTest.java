@@ -43,7 +43,7 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
 
         mockMvc.perform(delete("/api/veiculos/{id}", veiculoId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Este veiculo possui uma venda registrada em 03/09/2026."))
+                .andExpect(jsonPath("$.erro").value("Este veículo possui uma venda registrada em 03/09/2026."))
                 .andExpect(jsonPath("$.venda.id").isNumber())
                 .andExpect(jsonPath("$.venda.data_venda").value("2026-09-03"))
                 .andExpect(jsonPath("$.venda.valor_venda").exists())

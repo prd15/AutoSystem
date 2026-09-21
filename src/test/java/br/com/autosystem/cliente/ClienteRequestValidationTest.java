@@ -38,6 +38,18 @@ class ClienteRequestValidationTest {
     }
 
     @Test
+    void telefoneComMenosDe10Digitos_geraViolacao() {
+        var req = new ClienteRequest("Ana", "529.982.247-25", "1", "ana@x.com");
+        assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("telefone"));
+    }
+
+    @Test
+    void telefoneFixoComMascaraE10Digitos_ehValido() {
+        var req = new ClienteRequest("Ana", "529.982.247-25", "(34) 3333-0000", "ana@x.com");
+        assertThat(validator.validate(req)).noneMatch(v -> v.getPropertyPath().toString().equals("telefone"));
+    }
+
+    @Test
     void requestValido_semViolacoes() {
         var req = new ClienteRequest("Ana", "529.982.247-25", "(34) 99999-0001", "ana@x.com");
         assertThat(validator.validate(req)).isEmpty();

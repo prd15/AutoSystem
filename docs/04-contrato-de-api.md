@@ -111,6 +111,7 @@ Devolve o veículo ou 404.
 Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status e (opcionais)
 `versao` (até 50 caracteres), `combustivel` (`gasolina` \| `etanol` \| `flex` \| `diesel` \| `hibrido` \| `eletrico`)
 e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`). Valor de `combustivel`/`cambio` fora da lista → `400`.
+`preco` aceita no máximo 2 casas decimais (o servidor arredonda o que grava para 2 casas; formato inválido → `422`).
 Respostas: `201` com o veículo criado (inclui os três campos, também no envelope de `GET /api/veiculos`) ·
 `422` com erros por campo · `409` se a placa já existe.
 
@@ -148,7 +149,7 @@ Pode ser `GET /api/veiculos?vendavel=true` — decisão de estilo.
 |---|---|---|
 | `GET` | `/api/clientes?busca=` | Busca por nome, e-mail ou CPF; o termo do CPF é normalizado (só dígitos), então acha mesmo digitado com máscara (`482.113.900-27`) |
 | `GET` | `/api/clientes/{id}` | |
-| `POST` | `/api/clientes` | Aceita CPF com ou sem máscara (`@CPF` valida o dígito; guarda só dígitos). `409` com `campos.cpf` "Já existe um cliente com este CPF." quando o CPF já existe; `422` com erros por campo |
+| `POST` | `/api/clientes` | Aceita CPF com ou sem máscara (`@CPF` valida o dígito; guarda só dígitos). `telefone` exige DDD e 10 ou 11 dígitos (máscara é aceita). `409` com `campos.cpf` "Já existe um cliente com este CPF." quando o CPF já existe; `422` com erros por campo |
 
 Toda resposta de cliente (listagem, `GET /{id}`, `POST`, `PUT`) traz os campos derivados
 (`clientes-page.tsx:29`):
@@ -257,6 +258,8 @@ tabela — ágio — é sempre livre):
   "O desconto de {X}% ultrapassa o limite permitido de 10,00%." (percentual com 2 casas e
   vírgula; o teto virará `configuracoes.limite_desconto` no card B4).
 
+`valor_venda` aceita no máximo 2 casas decimais (o servidor arredonda para 2 casas antes de validar o desconto e gravar; formato inválido → `422`).
+
 > Mensagens idênticas às do front (`store.validarDescontoVenda`), que é a fonte da verdade.
 
 **Este é o endpoint que define a exigência de banco transacional.**
@@ -277,7 +280,7 @@ Recomendado o segundo.
 | Rota | Devolve | Origem |
 |---|---|---|
 | `GET /api/indicadores` | Os 8 números da visão geral, incluindo mês anterior | `store.ts:475` |
-| `GET /api/indicadores/faturamento-mensal?meses=6` | Série com mês, rótulo, faturamento e nº de vendas | `store.ts:496` |
+| `GET /api/indicadores/faturamento-mensal?meses=6` | Série com mês, rótulo, faturamento e nº de vendas. `meses` entre 1 e 36 (padrão 6); fora da faixa → `400` | `store.ts:496` |
 | `GET /api/indicadores/estoque-por-marca` | Marca, quantidade e valor, ordenado por valor | `store.ts:515` |
 
 ```json
@@ -388,6 +391,7 @@ formulário, que já sabem exibir mensagem com `role="alert"`.
 | Código | Uso |
 |---|---|
 | `200` / `201` / `204` | Sucesso |
+| `400` | Requisição inválida: parâmetro de query/path fora da faixa (`meses`), tipo errado, ausente, enum inválido ou JSON malformado |
 | `404` | Registro inexistente |
 | `409` | Conflito de regra: placa duplicada, CPF duplicado, veículo já vendido, exclusão bloqueada |
 | `422` | Validação de campo |
