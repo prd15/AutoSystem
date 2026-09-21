@@ -47,6 +47,9 @@ class VendaServiceTest {
     // sem stub, devolve lista vazia -> venda gravada sem vendedor_id.
     @Mock
     FuncionarioRepository funcionarioRepository;
+    // Teto de desconto vem das configuracoes (card #107); nos testes fixo em 10%, que e o padrao.
+    @Mock
+    br.com.autosystem.configuracao.ConfiguracaoService configuracaoService;
     @InjectMocks
     VendaService service;
 
@@ -60,6 +63,7 @@ class VendaServiceTest {
         lenient().when(funcionarioRepository
                         .findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO))
                 .thenReturn(List.of(f));
+        lenient().when(configuracaoService.limiteDesconto()).thenReturn(new BigDecimal("10.00"));
     }
 
     private Veiculo veiculo(StatusVeiculo status) {

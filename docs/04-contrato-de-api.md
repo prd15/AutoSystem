@@ -294,9 +294,10 @@ tabela — ágio — é sempre livre):
 
 - desconto só é permitido em venda **à vista** → senão `422` `campos.valor_venda`
   "Desconto é permitido somente em vendas à vista.";
-- desconto limitado a **10 %** → acima disso `422` `campos.valor_venda`
-  "O desconto de {X}% ultrapassa o limite permitido de 10,00%." (percentual com 2 casas e
-  vírgula; o teto virará `configuracoes.limite_desconto` no card B4).
+- desconto limitado ao teto de `configuracoes.comercial.limite_desconto` → acima disso `422`
+  `campos.valor_venda` "O desconto de {X}% ultrapassa o limite permitido de {teto}%." (percentual
+  com 2 casas e vírgula). O teto é lido a cada venda; só o admin altera, e o `PUT /api/configuracoes`
+  recusa valor acima de **10 %**, que é o máximo da regra de negócio.
 
 `valor_venda` aceita no máximo 2 casas decimais (o servidor arredonda para 2 casas antes de validar o desconto e gravar; formato inválido → `422`).
 
@@ -341,7 +342,7 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 | Método | Rota | Notas |
 |---|---|---|
 | `GET` | `/api/configuracoes` | Todos os perfis logados |
-| `PUT` | `/api/configuracoes` | **Só admin** (403 p/ gerente/vendedor — ligado no card B3/login); corpo completo; `200` com o salvo; `422` por campo |
+| `PUT` | `/api/configuracoes` | **Só admin** (403 p/ gerente e vendedor); corpo completo; `200` com o salvo; `422` por campo. `comercial.limite_desconto` aceita no máximo **10,00** — acima disso `422` "O limite de desconto não pode passar de 10%" |
 
 ```json
 {

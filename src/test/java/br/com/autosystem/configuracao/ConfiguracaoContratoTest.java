@@ -56,7 +56,7 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
     void put_atualiza_eDevolveOSalvo() throws Exception {
         String corpo = """
                 {"concessionaria":{"nome":"Auto Novo","cnpj":null,"telefone":null,"email":null,"cidade":"Uberlandia","uf":"mg"},
-                 "comercial":{"comissao_padrao":2.00,"limite_desconto":15.00},
+                 "comercial":{"comissao_padrao":2.00,"limite_desconto":8.00},
                  "financeiro":{"dia_pagamento_comissao":15,"prazo_primeira_parcela":45}}""";
 
         mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo))
@@ -68,6 +68,21 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         mockMvc.perform(get("/api/configuracoes"))
                 .andExpect(jsonPath("$.concessionaria.nome").value("Auto Novo"))
                 .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(45));
+    }
+
+    // Teto do teto: a decisao do P.O. de 18/09/2026 limita o desconto a 10%, e a API recusa
+    // configurar acima disso - antes aceitava ate 100%, e a venda continuava barrando em 10%.
+    @Test
+    void put_comLimiteDescontoAcimaDeDez_retorna422() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto X"},
+                 "comercial":{"comissao_padrao":1.50,"limite_desconto":15.00},
+                 "financeiro":{"dia_pagamento_comissao":30,"prazo_primeira_parcela":30}}""";
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos['comercial.limite_desconto']")
+                        .value("O limite de desconto não pode passar de 10%"));
     }
 
     @Test

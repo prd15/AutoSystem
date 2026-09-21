@@ -60,7 +60,7 @@ public record ConfiguracaoRequest(
 
             @NotNull(message = "Informe o limite de desconto")
             @DecimalMin(value = "0.00", message = "O limite de desconto não pode ser negativo")
-            @DecimalMax(value = "100.00", message = "O limite de desconto não pode passar de 100%")
+            @DecimalMax(value = "10.00", message = "O limite de desconto não pode passar de 10%")
             @Digits(integer = 3, fraction = 2, message = "Limite de desconto inválido")
             BigDecimal limiteDesconto
     ) {

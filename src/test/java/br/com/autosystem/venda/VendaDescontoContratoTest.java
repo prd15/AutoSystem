@@ -3,6 +3,8 @@ package br.com.autosystem.venda;
 import br.com.autosystem.IntegracaoTest;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
+import br.com.autosystem.configuracao.Configuracao;
+import br.com.autosystem.configuracao.ConfiguracaoRepository;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
@@ -30,6 +32,8 @@ class VendaDescontoContratoTest extends IntegracaoTest {
     VeiculoRepository veiculoRepository;
     @Autowired
     ClienteRepository clienteRepository;
+    @Autowired
+    ConfiguracaoRepository configuracaoRepository;
 
     private Long veiculoDe100k() {
         Veiculo v = new Veiculo();
@@ -46,6 +50,15 @@ class VendaDescontoContratoTest extends IntegracaoTest {
     @BeforeEach
     void vendedorDoCorpo() {
         vendedorAtivo("Alan Ferreira");
+        limiteDescontoConfigurado("10.00");
+    }
+
+    // configuracoes e registro unico e nao e truncada entre os testes: sempre deixo explicito
+    // qual teto vale no teste, porque a venda agora le esse valor.
+    private void limiteDescontoConfigurado(String percentual) {
+        Configuracao c = configuracaoRepository.findTopByOrderByIdAsc().orElseThrow();
+        c.setLimiteDesconto(new BigDecimal(percentual));
+        configuracaoRepository.save(c);
     }
 
     private Long novoCliente() {
@@ -97,5 +110,30 @@ class VendaDescontoContratoTest extends IntegracaoTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.valor_venda").exists())
                 .andExpect(jsonPath("$.data_venda").value("2026-09-10"));
+    }
+
+    // Ponta a ponta do card #107: o teto da venda vem de configuracoes.comercial.limite_desconto.
+    @Test
+    void comLimiteConfiguradoEm5_descontoDe8PorCento_retorna422() throws Exception {
+        limiteDescontoConfigurado("5.00");
+        Long veiculoId = veiculoDe100k();
+        Long clienteId = novoCliente();
+
+        mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo(veiculoId, clienteId, "92000.00", "avista")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_venda")
+                        .value("O desconto de 8,00% ultrapassa o limite permitido de 5,00%."));
+    }
+
+    @Test
+    void comLimiteConfiguradoEm5_descontoDe4PorCento_retorna201() throws Exception {
+        limiteDescontoConfigurado("5.00");
+        Long veiculoId = veiculoDe100k();
+        Long clienteId = novoCliente();
+
+        mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo(veiculoId, clienteId, "96000.00", "avista")))
+                .andExpect(status().isCreated());
     }
 }

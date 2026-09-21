@@ -24,7 +24,7 @@ class AcessoMatrizContratoTest extends IntegracaoTest {
 
     private static final String CONFIG = """
             {"concessionaria":{"nome":"Auto Novo","cnpj":null,"telefone":null,"email":null,"cidade":"Uberlandia","uf":"mg"},
-             "comercial":{"comissao_padrao":2.00,"limite_desconto":15.00},
+             "comercial":{"comissao_padrao":2.00,"limite_desconto":8.00},
              "financeiro":{"dia_pagamento_comissao":15,"prazo_primeira_parcela":45}}""";
 
     @Test
