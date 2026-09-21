@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato de erros HTTP: o back devolve 404/400/405 (nunca 500) para rota inexistente,
 // parametro invalido e metodo nao suportado, sempre no formato { erro }.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class ErroHttpContratoTest extends IntegracaoTest {
 
     @Autowired

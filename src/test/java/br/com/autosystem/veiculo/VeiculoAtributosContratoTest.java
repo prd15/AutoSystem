@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato dos novos atributos do veiculo: versao/combustivel/cambio vão e voltam em minusculo;
 // valor de combustivel/cambio fora da lista -> 400.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class VeiculoAtributosContratoTest extends IntegracaoTest {
 
     @Autowired

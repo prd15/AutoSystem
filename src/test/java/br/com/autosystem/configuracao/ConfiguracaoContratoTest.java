@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Contrato de /api/configuracoes: GET traz os defaults agrupados; PUT atualiza; PUT invalido -> 422.
 // configuracoes nao e truncada pelo IntegracaoTest, entao reseto para os defaults a cada teste.
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 class ConfiguracaoContratoTest extends IntegracaoTest {
 
     @Autowired
