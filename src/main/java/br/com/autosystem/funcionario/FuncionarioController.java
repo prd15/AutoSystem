@@ -1,5 +1,6 @@
 package br.com.autosystem.funcionario;
 
+import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
@@ -9,6 +10,7 @@ import br.com.autosystem.usuario.dto.AcessoResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,11 +56,12 @@ public class FuncionarioController {
         return service.atualizar(id, request);
     }
 
-    // Cria a conta de login do funcionario (card B2). Restricao a admin/gerente e a regra
-    // "gerente nao cria admin" ficam para o card B3 (login), marcadas em AcessoService.
+    // Cria a conta de login do funcionario. A rota aceita admin/gerente, mas somente admin
+    // pode atribuir o proprio perfil administrativo.
     @PostMapping("/{id}/acesso")
     public ResponseEntity<AcessoResponse> criarAcesso(@PathVariable("id") Long id,
-                                                      @Valid @RequestBody AcessoRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(acessoService.criarAcesso(id, request));
+                                                      @Valid @RequestBody AcessoRequest request,
+                                                      @AuthenticationPrincipal UsuarioPrincipal principal) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(acessoService.criarAcesso(id, request, principal));
     }
 }

@@ -50,7 +50,7 @@ class AcessoServiceTest {
     void criarAcesso_funcionarioInexistente_lancaEntityNotFound() {
         when(funcionarioRepository.findById(999L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.criarAcesso(999L, req("x@x.com", Perfil.VENDEDOR)))
+        assertThatThrownBy(() -> service.criarAcesso(999L, req("x@x.com", Perfil.VENDEDOR), null))
                 .isInstanceOf(EntityNotFoundException.class);
         verify(usuarioRepository, never()).save(any());
     }
@@ -60,7 +60,7 @@ class AcessoServiceTest {
         when(funcionarioRepository.findById(1L)).thenReturn(Optional.of(funcionario()));
         when(usuarioRepository.findByFuncionarioId(1L)).thenReturn(Optional.of(new Usuario()));
 
-        assertThatThrownBy(() -> service.criarAcesso(1L, req("ana@x.com", Perfil.VENDEDOR)))
+        assertThatThrownBy(() -> service.criarAcesso(1L, req("ana@x.com", Perfil.VENDEDOR), null))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("já possui acesso");
         verify(usuarioRepository, never()).save(any());
@@ -73,7 +73,7 @@ class AcessoServiceTest {
         when(usuarioRepository.findByEmail("ana@x.com")).thenReturn(Optional.of(new Usuario()));
 
         BusinessException ex = catchThrowableOfType(
-                () -> service.criarAcesso(1L, req("ANA@x.com", Perfil.VENDEDOR)), BusinessException.class);
+                () -> service.criarAcesso(1L, req("ANA@x.com", Perfil.VENDEDOR), null), BusinessException.class);
 
         assertThat(ex.getCampos()).containsEntry("email", "Este e-mail já está sendo utilizado por outro usuário.");
         verify(usuarioRepository, never()).save(any());
@@ -88,7 +88,7 @@ class AcessoServiceTest {
         when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // perfil ausente -> padrao VENDEDOR; e-mail normalizado para minusculo.
-        AcessoResponse resp = service.criarAcesso(1L, req("Ana@AutoSystem.com.BR", null));
+        AcessoResponse resp = service.criarAcesso(1L, req("Ana@AutoSystem.com.BR", null), null);
 
         ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
         verify(usuarioRepository).save(captor.capture());

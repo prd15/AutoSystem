@@ -169,11 +169,11 @@ mudar o `status` para `inativo`.
 
 | Método | Rota | Quem | Notas |
 |---|---|---|---|
-| `GET` | `/api/funcionarios` | admin, gerente¹ | Todos, ordenados por nome |
+| `GET` | `/api/funcionarios` | admin, gerente | Todos, ordenados por nome |
 | `GET` | `/api/funcionarios/vendedores-ativos` | todos | Cargo `vendedor` e status `ativo`; item `{id, nome, comissao}` |
-| `POST` | `/api/funcionarios` | admin, gerente¹ | `201` com o funcionário; `409` `campos.cpf`; `422` por campo |
-| `PUT` | `/api/funcionarios/{id}` | admin, gerente¹ | `200` · `404` · `409` `campos.cpf` · `422` |
-| `POST` | `/api/funcionarios/{id}/acesso` | admin, gerente¹ | Cria a conta de login do funcionário (ver abaixo) |
+| `POST` | `/api/funcionarios` | admin, gerente | `201` com o funcionário; `409` `campos.cpf`; `422` por campo |
+| `PUT` | `/api/funcionarios/{id}` | admin, gerente | `200` · `404` · `409` `campos.cpf` · `422` |
+| `POST` | `/api/funcionarios/{id}/acesso` | admin, gerente | Cria a conta de login do funcionário (ver abaixo) |
 
 Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, data_admissao}`.
 `cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
@@ -198,17 +198,14 @@ ele ainda não tem acesso. `perfil` sai em minúsculo (`admin` \| `gerente` \| `
 Cria a conta de login do funcionário (card B2). O nome da conta é o nome do funcionário e a
 senha é guardada como **hash BCrypt** (nunca texto puro). Corpo `{email, senha, perfil, ativo}`
 — `perfil` (padrão `vendedor`) e `ativo` (padrão `true`) são opcionais. `201` com
-`{email, perfil, ativo}`.
+`{email, perfil, ativo}`. Gerentes podem atribuir os perfis `gerente` e `vendedor`; o perfil
+`admin` só pode ser atribuído por um usuário autenticado como administrador.
 
 Erros: `404` "Funcionário não encontrado." · `409` "Este funcionário já possui acesso ao
 sistema." · `409` `campos.email` "Este e-mail já está sendo utilizado por outro usuário." ·
 `422` `campos.email` "Informe o e-mail de acesso." · `422` `campos.senha` "A senha inicial deve
-ter pelo menos 6 caracteres.".
-
-> ¹ O controle de acesso por perfil (admin/gerente) depende do login e será ligado no **card
-> B3**; enquanto não existe autenticação, as rotas ficam abertas (marcado com `TODO(card B3)`
-> no controller). No mesmo card entram a regra "gerente não cria conta admin" (→ `403`) e o
-> mascaramento do e-mail de contas admin para quem não é admin na listagem.
+ter pelo menos 6 caracteres." · `403` "Somente administradores podem criar contas com perfil de
+Administrador." quando um gerente tenta atribuir o perfil `admin`.
 
 ## Vendas
 
