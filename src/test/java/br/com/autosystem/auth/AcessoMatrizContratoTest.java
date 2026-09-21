@@ -87,6 +87,27 @@ class AcessoMatrizContratoTest extends IntegracaoTest {
     }
 
     @Test
+    @WithMockUser(roles = "VENDEDOR")
+    void vendedor_naoAlteraConfiguracoes_403() throws Exception {
+        mockMvc.perform(put("/api/configuracoes").with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(CONFIG))
+                .andExpect(status().isForbidden());
+    }
+
+    // A tela le o limite de desconto e os dados da loja em qualquer perfil; so a escrita e restrita.
+    @Test
+    @WithMockUser(roles = "VENDEDOR")
+    void vendedor_leConfiguracoes_200() throws Exception {
+        mockMvc.perform(get("/api/configuracoes")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "GERENTE")
+    void gerente_leConfiguracoes_200() throws Exception {
+        mockMvc.perform(get("/api/configuracoes")).andExpect(status().isOk());
+    }
+
+    @Test
     @WithMockUser(roles = "ADMIN")
     void admin_acessaUsuarios_200() throws Exception {
         mockMvc.perform(get("/api/usuarios")).andExpect(status().isOk());
