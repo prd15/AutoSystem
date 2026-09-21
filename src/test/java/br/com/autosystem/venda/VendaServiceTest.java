@@ -5,6 +5,7 @@ import br.com.autosystem.cliente.ClienteRepository;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
@@ -36,6 +37,10 @@ class VendaServiceTest {
     VeiculoRepository veiculoRepository;
     @Mock
     ClienteRepository clienteRepository;
+    // Usado so para resolver o vinculo do vendedor quando quem registra e admin/gerente;
+    // sem stub, devolve lista vazia -> venda gravada sem vendedor_id.
+    @Mock
+    FuncionarioRepository funcionarioRepository;
     @InjectMocks
     VendaService service;
 

@@ -58,7 +58,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
     @BeforeEach
     void seed() {
         Funcionario alan = vendedor("Alan Ferreira", "11111111111");
-        vendedor("Beatriz Ramos", "22222222222");
+        Funcionario beatriz = vendedor("Beatriz Ramos", "22222222222");
 
         conta("alan@autosystem.com.br", Perfil.VENDEDOR, alan.getId());
         conta("admin@autosystem.com.br", Perfil.ADMIN, null);
@@ -69,8 +69,8 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
         cliente.setTelefone("34999990000");
         clienteRepository.save(cliente);
 
-        vendaDoAlan = venda("Alan Ferreira", "AAA0001").getId();
-        vendaDaBeatriz = venda("Beatriz Ramos", "BBB0002").getId();
+        vendaDoAlan = venda(alan, "AAA0001").getId();
+        vendaDaBeatriz = venda(beatriz, "BBB0002").getId();
     }
 
     @Test
@@ -116,12 +116,50 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.vendedor").value("Beatriz Ramos"));
     }
 
-    // O furo equivalente nao existe em /api/lancamentos: a matriz do B3 ja barra a rota inteira
-    // para vendedor. Teste de regressao para o dia em que alguem afrouxar o matcher.
+    // Nao existe regra de escopo em lancamentos, nem rota GET /api/lancamentos/{id}: o que barra o
+    // vendedor e o matcher da matriz do B3 (SegurancaConfig), que cobre /api/lancamentos/** inteiro.
+    // Este teste verifica esse matcher na colecao, que e a rota que existe de fato.
     @Test
-    void vendedor_naoAlcancaLancamentoPorId_retorna403() throws Exception {
-        mockMvc.perform(get("/api/lancamentos/1").session(login("alan@autosystem.com.br")))
+    void vendedor_naoAlcancaLancamentos_barradoPeloMatcherDaMatriz() throws Exception {
+        mockMvc.perform(get("/api/lancamentos").session(login("alan@autosystem.com.br")))
                 .andExpect(status().isForbidden());
+    }
+
+    // Homonimos sao pessoas diferentes: a autorizacao e por vendedor_id, entao um "Alan Ferreira"
+    // recem-criado nao enxerga as vendas do "Alan Ferreira" original.
+    @Test
+    void vendedorHomonimo_naoLeVendaDoOutro_retorna403() throws Exception {
+        Funcionario sosia = vendedor("Alan Ferreira", "33333333333");
+        conta("sosia@autosystem.com.br", Perfil.VENDEDOR, sosia.getId());
+
+        mockMvc.perform(get("/api/vendas/" + vendaDoAlan).session(login("sosia@autosystem.com.br")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.erro").exists());
+    }
+
+    // E o homonimo tambem nao herda as vendas do outro na listagem.
+    @Test
+    void vendedorHomonimo_naoListaVendaDoOutro() throws Exception {
+        Funcionario sosia = vendedor("Alan Ferreira", "33333333333");
+        conta("sosia@autosystem.com.br", Perfil.VENDEDOR, sosia.getId());
+
+        mockMvc.perform(get("/api/vendas").session(login("sosia@autosystem.com.br")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    // Renomear o funcionario nao pode fazer ele perder as proprias vendas (o vinculo e por id).
+    @Test
+    void vendedorRenomeado_continuaVendoAsProprias() throws Exception {
+        Funcionario alan = funcionarioRepository.findAll().stream()
+                .filter(f -> "Alan Ferreira".equals(f.getNome()))
+                .findFirst()
+                .orElseThrow();
+        alan.setNome("Alan Ferreira de Souza");
+        funcionarioRepository.save(alan);
+
+        mockMvc.perform(get("/api/vendas/" + vendaDoAlan).session(login("alan@autosystem.com.br")))
+                .andExpect(status().isOk());
     }
 
     private String corpoVenda(Long veiculoId, String vendedor) {
@@ -176,7 +214,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
         return veiculoRepository.save(v);
     }
 
-    private Venda venda(String vendedor, String placa) {
+    private Venda venda(Funcionario vendedor, String placa) {
         Veiculo v = veiculoDisponivel(placa);
         v.setStatus(StatusVeiculo.VENDIDO);
         veiculoRepository.save(v);
@@ -184,7 +222,8 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
-        venda.setVendedor(vendedor);
+        venda.setVendedor(vendedor.getNome());
+        venda.setVendedorId(vendedor.getId());
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         return vendaRepository.save(venda);
