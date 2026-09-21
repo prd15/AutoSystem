@@ -1,11 +1,14 @@
 package br.com.autosystem.venda;
 
+import br.com.autosystem.commons.security.EscopoVendedor;
+import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.venda.dto.VendaRequest;
 import br.com.autosystem.venda.dto.VendaResponse;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,16 +25,20 @@ import java.util.List;
 public class VendaController {
 
     private final VendaService service;
+    private final EscopoVendedor escopoVendedor;
 
-    public VendaController(VendaService service) {
+    public VendaController(VendaService service, EscopoVendedor escopoVendedor) {
         this.service = service;
+        this.escopoVendedor = escopoVendedor;
     }
 
+    // Vendedor logado vê só as próprias vendas; admin/gerente veem todas (card B3).
     @GetMapping
     public List<VendaResponse> listar(
+            @AuthenticationPrincipal UsuarioPrincipal principal,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
-        return service.listar(de, ate);
+        return service.listar(de, ate, escopoVendedor.filtro(principal));
     }
 
     @GetMapping("/{id}")

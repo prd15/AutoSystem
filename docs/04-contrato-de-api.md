@@ -52,8 +52,14 @@ permissão → `403 { "erro": "Você não tem permissão para acessar este recur
 > O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
 > `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.
 >
-> **Filtra-vendedor** (vendas/indicadores só do vendedor logado) e as colunas de auditoria
-> `criado_por`/`atualizado_por` entram na 2ª parte do card B3.
+**Filtra-vendedor:** quando o logado é `vendedor`, `GET /api/vendas` traz só as vendas dele e os
+indicadores (`vendas_no_mes`, `faturamento_mes`, mês anterior e a série mensal) contam só as
+dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. O escopo é pelo nome
+do vendedor (coluna `vendas.vendedor`); o `vendedor_id` será consolidado no card D1.
+
+**Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações)
+gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
+nulos quando a operação não tem sessão (seed).
 
 ## Veículos
 

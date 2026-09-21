@@ -1,8 +1,11 @@
 package br.com.autosystem.indicador;
 
+import br.com.autosystem.commons.security.EscopoVendedor;
+import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.indicador.dto.EstoquePorMarca;
 import br.com.autosystem.indicador.dto.FaturamentoMensal;
 import br.com.autosystem.indicador.dto.IndicadoresResponse;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -15,19 +18,23 @@ import java.util.List;
 public class IndicadorController {
 
     private final IndicadorService service;
+    private final EscopoVendedor escopoVendedor;
 
-    public IndicadorController(IndicadorService service) {
+    public IndicadorController(IndicadorService service, EscopoVendedor escopoVendedor) {
         this.service = service;
+        this.escopoVendedor = escopoVendedor;
     }
 
+    // Números de vendas contam só as do vendedor logado; o estoque continua da loja (card B3).
     @GetMapping
-    public IndicadoresResponse indicadores() {
-        return service.indicadores();
+    public IndicadoresResponse indicadores(@AuthenticationPrincipal UsuarioPrincipal principal) {
+        return service.indicadores(escopoVendedor.filtro(principal));
     }
 
     @GetMapping("/faturamento-mensal")
-    public List<FaturamentoMensal> faturamentoMensal(@RequestParam(defaultValue = "6") int meses) {
-        return service.faturamentoMensal(meses);
+    public List<FaturamentoMensal> faturamentoMensal(@AuthenticationPrincipal UsuarioPrincipal principal,
+                                                     @RequestParam(defaultValue = "6") int meses) {
+        return service.faturamentoMensal(meses, escopoVendedor.filtro(principal));
     }
 
     @GetMapping("/estoque-por-marca")
