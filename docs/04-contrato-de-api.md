@@ -311,38 +311,47 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 `comissao_padrao`/`limite_desconto` em % (número, 2 casas). `limite_desconto` é o teto usado pelo
 `POST /api/vendas` (card D1). Semente inicial com esses valores.
 
-## Financeiro — fora do escopo aprovado
+## Financeiro (Gestão Financeira)
 
-Documentado porque existe no protótipo. Só implementar se o módulo entrar no plano.
+Card C1 (implementado). Todas as rotas exigem **admin ou gerente** (matriz do B3). `data` é
+derivada: **`pago_em` quando pago, senão `vencimento`** (o back guarda os dois separados). Ao
+criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago).
 
 ### Lançamentos
 
 | Método | Rota | Notas |
 |---|---|---|
-| `GET` | `/api/lancamentos` | Params: `de`, `ate`, `tipo`, `categoria`, `status` (inclui `atrasado`), `busca` |
-| `POST` | `/api/lancamentos` | Cria lançamento manual |
-| `PUT` | `/api/lancamentos/{id}` | Se `venda_id` != null, só `status`, `forma` e `data` são aceitos (`store.ts:573`) |
-| `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; se estava vencido, a data vira hoje |
-| `DELETE` | `/api/lancamentos/{id}` | `409` quando `venda_id` != null |
+| `GET` | `/api/lancamentos` | Params: `de`, `ate` (sobre `data`), `tipo`, `categoria`, `status` (`pago`\|`pendente`\|`atrasado`), `busca` (descrição + rótulo da categoria + vendedor, sem diferenciar maiúsculas). Ordem: `data` desc, id desc |
+| `POST` | `/api/lancamentos` | Lançamento manual. Corpo `{tipo, categoria, descricao, valor, data, status, forma, veiculo_id}`. `venda_id`/`vendedor` sempre nulos |
+| `PUT` | `/api/lancamentos/{id}` | Mesmo corpo. Se `venda_id` != null, aplica **só** `status`, `forma` e `data`. `404` · `422` |
+| `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; `status`=pago e, se estava vencido, `pago_em`=hoje (senão o vencimento). `404` · `422` `campos.forma` |
+| `DELETE` | `/api/lancamentos/{id}` | `204`; `404` "Lançamento não encontrado."; `409` "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada." quando `venda_id` != null |
 
-`status=atrasado` é um filtro derivado: pendente com data anterior a hoje.
+Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor}`.
+`tipo` ∈ (`entrada`\|`saida`); `categoria` compatível com o tipo (entrada: `venda`, `oficina`,
+`financiamento`, `outros`; saída: `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`,
+`marketing`, `impostos`, `outros`) — senão `422` `campos.categoria`. `forma` obrigatória quando
+pago (`422` `campos.forma` "Informe como foi pago.") e gravada nula quando pendente.
+`422`: `campos.descricao` "Descreva o lançamento." · `campos.valor` "Informe o valor." /
+"O valor deve ser maior que zero." · `campos.data` "Informe a data.". `status=atrasado` é
+derivado: pendente com `data` (= vencimento) anterior a hoje.
 
 ### Resumo e séries
 
 | Rota | Devolve |
 |---|---|
-| `GET /api/financeiro/resumo?de=&ate=` | entradas, saídas, saldo, a receber, a pagar, atrasados, previsto (ver [03](03-regras-e-calculos.md)) |
-| `GET /api/financeiro/fluxo-mensal?meses=6` | Por mês: entradas, saídas, saldo, acumulado |
-| `GET /api/financeiro/saidas-por-categoria?de=&ate=` | Categoria e valor, só saídas pagas |
+| `GET /api/financeiro/resumo?de=&ate=` | `{entradas, saidas, saldo, a_receber, a_pagar, atrasados, pendentes, previsto_entradas, previsto_saidas}`. **Assimetria proposital:** `entradas`/`saidas`/`saldo` e `previsto_*` olham os **pagos do período** (previsto = pagos + pendentes do período); `a_receber`/`a_pagar`/`atrasados`/`pendentes` olham **todos os pendentes** (ignoram o período) |
+| `GET /api/financeiro/fluxo-mensal?meses=6` | Últimos N meses até o atual (mês sem movimento incluído), só **pagos**. Item `{mes, rotulo, entradas, saidas, saldo, acumulado}`; `acumulado` = soma corrida desde o 1º mês |
+| `GET /api/financeiro/saidas-por-categoria?de=&ate=` | Só saídas **pagas** do período, somadas por categoria, `{categoria, valor}`, valor desc |
 
-### Comissões
+### Comissões — card C2 (pendente)
 
 | Método | Rota | Notas |
 |---|---|---|
 | `GET` | `/api/comissoes?de=&ate=` | Agrupado por vendedor: vendas, faturamento, gerada, paga, pendente, itens |
 | `POST` | `/api/comissoes/pagar` | Corpo `{ "vendedor": "...", "forma": "pix" }`; quita todas as pendentes **em uma transação**; devolve o total pago |
 
-### Financiamentos
+### Financiamentos — cards C3/C4 (pendente)
 
 | Método | Rota | Notas |
 |---|---|---|
