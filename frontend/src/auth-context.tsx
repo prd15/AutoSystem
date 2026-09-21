@@ -262,8 +262,17 @@ export function AuthProvider({
   const [restaurandoSessao, setRestaurandoSessao] =
     useState(true)
 
+  const [falhaConexao, setFalhaConexao] =
+    useState(false)
+
+  const [tentativaSessao, setTentativaSessao] =
+    useState(0)
+
   useEffect(() => {
     let ativo = true
+
+    setRestaurandoSessao(true)
+    setFalhaConexao(false)
 
     authApi.eu()
       .then((dados) => {
@@ -285,13 +294,17 @@ export function AuthProvider({
         )
       })
       .catch((erro: unknown) => {
+        if (!ativo) return
+
         if (
-          ativo &&
           erro instanceof ApiError &&
           erro.status === 401
         ) {
           setUsuarioId(null)
+          return
         }
+
+        setFalhaConexao(true)
       })
       .finally(() => {
         if (ativo) {
@@ -302,7 +315,7 @@ export function AuthProvider({
     return () => {
       ativo = false
     }
-  }, [])
+  }, [tentativaSessao])
 
   const usuario = useMemo(
     () =>
@@ -783,6 +796,30 @@ export function AuthProvider({
 
   if (restaurandoSessao) {
     return null
+  }
+
+  if (falhaConexao) {
+    return (
+      <main className="flex min-h-screen items-center justify-center p-4 text-center">
+        <div>
+          <h1 className="text-lg font-semibold">
+            Não foi possível falar com o servidor
+          </h1>
+
+          <button
+            type="button"
+            className="mt-4 rounded-md border px-4 py-2 text-sm font-medium"
+            onClick={() =>
+              setTentativaSessao(
+                (atual) => atual + 1
+              )
+            }
+          >
+            Tentar de novo
+          </button>
+        </div>
+      </main>
+    )
   }
 
   return (
