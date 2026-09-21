@@ -1,0 +1,215 @@
+package br.com.autosystem.financeiro;
+
+import br.com.autosystem.commons.exception.BusinessException;
+import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.financeiro.dto.LancamentoRequest;
+import br.com.autosystem.financeiro.dto.LancamentoResponse;
+import br.com.autosystem.funcionario.FuncionarioRepository;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class LancamentoService {
+
+    private final LancamentoRepository repository;
+    private final FuncionarioRepository funcionarioRepository;
+    private final JdbcClient jdbcClient;
+    private final Clock clock;
+
+    public LancamentoService(LancamentoRepository repository, FuncionarioRepository funcionarioRepository,
+                             JdbcClient jdbcClient, Clock clock) {
+        this.repository = repository;
+        this.funcionarioRepository = funcionarioRepository;
+        this.jdbcClient = jdbcClient;
+        this.clock = clock;
+    }
+
+    private static final String SELECT_BASE = """
+            SELECT l.id, l.tipo, l.categoria, l.descricao, l.valor,
+                   COALESCE(l.pago_em, l.vencimento) AS data,
+                   l.status, l.forma, l.venda_id, l.veiculo_id, f.nome AS vendedor
+            FROM lancamentos l
+            LEFT JOIN funcionarios f ON f.id = l.vendedor_id
+            """;
+
+    // Listagem com filtros dinamicos. "data" = COALESCE(pago_em, vencimento). status 'atrasado'
+    // e derivado (pendente com data < hoje). Busca casa descricao, nome do vendedor e rotulo da
+    // categoria (traduzido para os valores das categorias cujo rotulo contem o termo).
+    @Transactional(readOnly = true)
+    public List<LancamentoResponse> listar(LocalDate de, LocalDate ate, String tipo, String categoria,
+                                           String status, String busca) {
+        StringBuilder sql = new StringBuilder(SELECT_BASE).append(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+
+        if (de != null) {
+            sql.append(" AND COALESCE(l.pago_em, l.vencimento) >= :de");
+            params.put("de", de);
+        }
+        if (ate != null) {
+            sql.append(" AND COALESCE(l.pago_em, l.vencimento) <= :ate");
+            params.put("ate", ate);
+        }
+        if (preenchido(tipo)) {
+            sql.append(" AND l.tipo = :tipo");
+            params.put("tipo", TipoLancamento.fromValor(tipo).getValor());
+        }
+        if (preenchido(categoria)) {
+            sql.append(" AND l.categoria = :categoria");
+            params.put("categoria", CategoriaLancamento.fromValor(categoria).getValor());
+        }
+        if (preenchido(status)) {
+            if ("atrasado".equalsIgnoreCase(status)) {
+                sql.append(" AND l.status = 'pendente' AND COALESCE(l.pago_em, l.vencimento) < :hoje");
+                params.put("hoje", LocalDate.now(clock));
+            } else {
+                sql.append(" AND l.status = :status");
+                params.put("status", StatusLancamento.fromValor(status).getValor());
+            }
+        }
+        if (preenchido(busca)) {
+            String termo = busca.trim();
+            List<String> categoriasCasadas = categoriasComRotulo(termo);
+            sql.append(" AND (l.descricao ILIKE :busca ESCAPE '\\' OR f.nome ILIKE :busca ESCAPE '\\'");
+            params.put("busca", "%" + escaparLike(termo) + "%");
+            if (!categoriasCasadas.isEmpty()) {
+                sql.append(" OR l.categoria IN (:cats)");
+                params.put("cats", categoriasCasadas);
+            }
+            sql.append(")");
+        }
+        sql.append(" ORDER BY COALESCE(l.pago_em, l.vencimento) DESC, l.id DESC");
+
+        var spec = jdbcClient.sql(sql.toString());
+        for (Map.Entry<String, Object> e : params.entrySet()) {
+            spec = spec.param(e.getKey(), e.getValue());
+        }
+        return spec.query((rs, n) -> new LancamentoResponse(
+                rs.getLong("id"),
+                TipoLancamento.fromValor(rs.getString("tipo")),
+                CategoriaLancamento.fromValor(rs.getString("categoria")),
+                rs.getString("descricao"),
+                rs.getBigDecimal("valor"),
+                rs.getObject("data", LocalDate.class),
+                StatusLancamento.fromValor(rs.getString("status")),
+                rs.getString("forma") == null ? null : FormaPagamento.fromValor(rs.getString("forma")),
+                (Long) rs.getObject("venda_id"),
+                (Long) rs.getObject("veiculo_id"),
+                rs.getString("vendedor"))).list();
+    }
+
+    @Transactional
+    public LancamentoResponse criar(LancamentoRequest req) {
+        validar(req);
+        Lancamento l = new Lancamento();
+        l.setTipo(req.tipo());
+        l.setCategoria(req.categoria());
+        l.setDescricao(req.descricao().trim());
+        l.setValor(req.valor().setScale(2, RoundingMode.HALF_UP));
+        l.setVeiculoId(req.veiculoId());
+        aplicarStatusEData(l, req);
+        return resposta(repository.save(l));
+    }
+
+    @Transactional
+    public LancamentoResponse atualizar(Long id, LancamentoRequest req) {
+        Lancamento l = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
+
+        if (l.getVendaId() != null) {
+            // Gerado por venda: só status, forma e data podem mudar (o resto é derivado da venda).
+            aplicarStatusEData(l, req);
+        } else {
+            validar(req);
+            l.setTipo(req.tipo());
+            l.setCategoria(req.categoria());
+            l.setDescricao(req.descricao().trim());
+            l.setValor(req.valor().setScale(2, RoundingMode.HALF_UP));
+            l.setVeiculoId(req.veiculoId());
+            aplicarStatusEData(l, req);
+        }
+        return resposta(repository.save(l));
+    }
+
+    @Transactional
+    public LancamentoResponse quitar(Long id, FormaPagamento forma) {
+        Lancamento l = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
+        LocalDate hoje = LocalDate.now(clock);
+        l.setStatus(StatusLancamento.PAGO);
+        l.setForma(forma);
+        // Se estava vencido, paga hoje; senão, na data de vencimento (mesmo "data" visível).
+        l.setPagoEm(l.getVencimento().isBefore(hoje) ? hoje : l.getVencimento());
+        return resposta(repository.save(l));
+    }
+
+    @Transactional
+    public void excluir(Long id) {
+        Lancamento l = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
+        if (l.getVendaId() != null) {
+            throw new BusinessException(
+                    "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada.");
+        }
+        repository.delete(l);
+    }
+
+    // Regras de negocio do lancamento manual.
+    private void validar(LancamentoRequest req) {
+        if (!req.categoria().compativelCom(req.tipo())) {
+            throw new ValidacaoException("categoria", "Categoria incompatível com o tipo do lançamento.");
+        }
+        if (req.status() == StatusLancamento.PAGO && req.forma() == null) {
+            throw new ValidacaoException("forma", "Informe como foi pago.");
+        }
+    }
+
+    // data -> vencimento (sempre) e pago_em (quando pago). forma nula quando pendente.
+    private void aplicarStatusEData(Lancamento l, LancamentoRequest req) {
+        l.setStatus(req.status());
+        if (req.status() == StatusLancamento.PAGO) {
+            l.setVencimento(req.data());
+            l.setPagoEm(req.data());
+            l.setForma(req.forma());
+        } else {
+            l.setVencimento(req.data());
+            l.setPagoEm(null);
+            l.setForma(null); // pendente não tem forma
+        }
+    }
+
+    private LancamentoResponse resposta(Lancamento l) {
+        String vendedor = l.getVendedorId() == null ? null
+                : funcionarioRepository.findById(l.getVendedorId()).map(f -> f.getNome()).orElse(null);
+        return LancamentoResponse.from(l, vendedor);
+    }
+
+    private List<String> categoriasComRotulo(String termo) {
+        String t = termo.toLowerCase();
+        List<String> casadas = new ArrayList<>();
+        for (CategoriaLancamento c : CategoriaLancamento.values()) {
+            if (c.getRotulo().toLowerCase().contains(t)) {
+                casadas.add(c.getValor());
+            }
+        }
+        return casadas;
+    }
+
+    private boolean preenchido(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private String escaparLike(String termo) {
+        return termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+}

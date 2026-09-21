@@ -83,4 +83,29 @@ BEGIN
                           'alan@autosystem.com.br', 'beatriz@autosystem.com.br', 'caio@autosystem.com.br');
 
     END IF;
+
+    -- Financeiro (card C1): amostra do fluxo de caixa (entradas/saidas, pagos/pendentes/atrasado)
+    -- relativa a "hoje", para o painel ter dados. Nao e o gerador exato do front (seedFinanceiro),
+    -- e sim uma amostra representativa que exercita resumo, fluxo mensal e saidas por categoria.
+    IF NOT EXISTS (SELECT 1 FROM lancamentos) THEN
+
+        INSERT INTO lancamentos (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, veiculo_id) VALUES
+            ('saida',   'despesa_fixa', 'Aluguel da loja',        8500.00, date_trunc('month', CURRENT_DATE)::date + 4, date_trunc('month', CURRENT_DATE)::date + 4, 'pago',     'boleto', NULL),
+            ('saida',   'marketing',    'Anúncios online',        1200.00, CURRENT_DATE - 10,                           CURRENT_DATE - 10,                           'pago',     'cartao', NULL),
+            ('saida',   'oficina',      'Peças e revisão',         900.00, CURRENT_DATE - 40,                           CURRENT_DATE - 40,                           'pago',     'pix',    NULL),
+            ('entrada', 'venda',        'Sinal de venda à vista', 5000.00, CURRENT_DATE - 5,                            CURRENT_DATE - 5,                            'pago',     'pix',    NULL),
+            ('entrada', 'outros',       'Reembolso de seguro',     400.00, CURRENT_DATE + 15,                           NULL,                                        'pendente', NULL,     NULL),
+            ('saida',   'impostos',     'Impostos do mês',        3200.00, CURRENT_DATE + 8,                            NULL,                                        'pendente', NULL,     NULL),
+            ('saida',   'oficina',      'Funilaria (vencida)',     750.00, CURRENT_DATE - 3,                            NULL,                                        'pendente', NULL,     NULL);
+
+        -- Comissao pendente por venda semeada (vinculada a venda_id + vendedor_id): alimenta o
+        -- card de Comissoes (C2) e cobre a regra "lancamento de venda nao pode ser excluido".
+        INSERT INTO lancamentos (tipo, categoria, descricao, valor, vencimento, pago_em, status, forma, venda_id, vendedor_id)
+        SELECT 'saida', 'comissao', 'Comissão ' || v.vendedor, ROUND(v.valor_venda * 0.015, 2),
+               (date_trunc('month', v.data_venda) + interval '1 month - 1 day')::date,
+               NULL, 'pendente', NULL, v.id, v.vendedor_id
+        FROM vendas v
+        WHERE v.vendedor_id IS NOT NULL;
+
+    END IF;
 END $$;
