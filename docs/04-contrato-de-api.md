@@ -217,6 +217,13 @@ Administrador." quando um gerente tenta atribuir o perfil `admin`.
 
 Ordem: mais recente primeiro, desempate por id decrescente (`store.ts:444`).
 
+**Escopo por perfil:** vendedor logado recebe só as próprias vendas; admin e gerente recebem todas.
+O vínculo usado é `vendas.vendedor_id` (FK para `funcionarios`), nunca o nome: homônimos são pessoas
+diferentes e renomear um funcionário não muda o que ele enxerga. Venda sem `vendedor_id` não pertence
+a ninguém — invisível para vendedor, visível para admin e gerente. Conta de vendedor sem funcionário
+vinculado recebe `403` no detalhe **antes de qualquer consulta**, para que id existente e id
+inexistente respondam igual e não dê para descobrir quais vendas existem.
+
 Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, modelo, ano,
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
@@ -226,6 +233,17 @@ placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
   "cliente": { "id": 2, "nome": "Rodrigo Pacheco Lima" },
   "diferenca": 0.00 }
 ```
+
+### `GET /api/vendas/{id}`
+
+Devolve a venda ou `404`. **O mesmo escopo da listagem vale aqui:** vendedor pedindo a venda de
+outro recebe `403` (e não `404`, que mentiria sobre a venda não existir):
+
+```json
+{ "erro": "Você não tem permissão para acessar uma venda de outro vendedor." }
+```
+
+Admin e gerente leem qualquer venda.
 
 ### `POST /api/vendas` — endpoint transacional
 
@@ -245,6 +263,28 @@ quatro KPIs logo depois.
 
 Erros: `409` "Este veículo já foi vendido." · `422` validações · `404` veículo ou cliente
 inexistente.
+
+**Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
+nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
+transferir a comissão; grava-se o `vendedor_id` dele e o nome na coluna de texto. Admin e gerente
+continuam escolhendo o vendedor pelo corpo, e aí o `vendedor_id` é resolvido pelo nome. **Nenhuma
+venda nasce órfã:** nome que não casa com exatamente um vendedor ativo é recusado com `422` em
+`campos.vendedor`, porque sem vínculo a venda sumiria da lista do vendedor legítimo e faltaria para
+comissão e lançamento:
+
+```json
+{ "campos": { "vendedor": "Nenhum vendedor ativo com este nome." } }
+{ "campos": { "vendedor": "Há mais de um vendedor ativo com este nome. Selecione pelo identificador." } }
+```
+
+> Receber `vendedor_id` no corpo, em vez do nome, resolve isso de vez e está no card D1 — hoje o
+> front (`venda-dialog.tsx`) manda o nome. Vendas antigas com `vendedor_id` nulo continuam existindo
+> e seguem invisíveis para vendedor. Conta de vendedor
+sem funcionário vinculado não tem nome para atribuir e recebe `403`:
+
+```json
+{ "erro": "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas." }
+```
 
 **Regras de desconto** (`desconto = (preço de tabela − valor_venda) / preço`; venda acima da
 tabela — ágio — é sempre livre):

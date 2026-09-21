@@ -64,6 +64,7 @@ class ClienteServiceIntegrationTest extends IntegracaoTest {
 
     @Test
     void clienteComVendas_agregaComprasTotalEUltimaCompra() {
+        vendedorAtivo("Alan Ferreira");
         var cliente = service.cadastrar(new ClienteRequest("Ana Souza", "482.113.900-27", "(34) 99999-0000", null));
         vendaService.registrar(new VendaRequest(veiculo("100000.00"), cliente.id(), "Alan Ferreira",
                 new BigDecimal("95000.00"), LocalDate.of(2026, 9, 3), FormaPagamentoVenda.AVISTA));

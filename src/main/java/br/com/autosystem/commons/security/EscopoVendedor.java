@@ -18,6 +18,24 @@ public class EscopoVendedor {
         this.funcionarioRepository = funcionarioRepository;
     }
 
+    // Escopo por ID (vendas). Preferir este: comparar nome deixa homonimos compartilharem escopo
+    // e faz um funcionario renomeado perder as proprias vendas.
+    public EscopoVendas escopo(UsuarioPrincipal principal) {
+        if (principal == null || principal.getPerfil() != Perfil.VENDEDOR) {
+            return EscopoVendas.todas();
+        }
+        Long funcionarioId = principal.getFuncionarioId();
+        if (funcionarioId == null) {
+            return EscopoVendas.semVinculo();
+        }
+        // Vinculo apontando para funcionario inexistente vale tanto quanto vinculo nenhum.
+        return funcionarioRepository.findById(funcionarioId)
+                .map(f -> EscopoVendas.vinculado(f.getId(), f.getNome()))
+                .orElseGet(EscopoVendas::semVinculo);
+    }
+
+    // Escopo por nome, ainda usado pelos indicadores (IndicadorService filtra vendas por texto).
+    // TODO: migrar os indicadores para escopo(), pelo mesmo motivo do metodo acima.
     public String filtro(UsuarioPrincipal principal) {
         if (principal == null || principal.getPerfil() != Perfil.VENDEDOR) {
             return null;

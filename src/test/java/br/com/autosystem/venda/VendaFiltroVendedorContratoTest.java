@@ -53,7 +53,7 @@ class VendaFiltroVendedorContratoTest extends IntegracaoTest {
     @BeforeEach
     void seed() {
         Funcionario ana = vendedor("Ana Souza", "11111111111");
-        vendedor("Bruno Lima", "22222222222");
+        Funcionario bruno = vendedor("Bruno Lima", "22222222222");
 
         conta("ana@autosystem.com.br", Perfil.VENDEDOR, ana.getId());
         conta("admin@autosystem.com.br", Perfil.ADMIN, null);
@@ -64,9 +64,9 @@ class VendaFiltroVendedorContratoTest extends IntegracaoTest {
         cliente.setTelefone("34999990000");
         clienteRepository.save(cliente);
 
-        venda(cliente, "Ana Souza", "AAA0001");
-        venda(cliente, "Ana Souza", "AAA0002");
-        venda(cliente, "Bruno Lima", "BBB0003");
+        venda(cliente, ana, "AAA0001");
+        venda(cliente, ana, "AAA0002");
+        venda(cliente, bruno, "BBB0003");
     }
 
     private Funcionario vendedor(String nome, String cpf) {
@@ -92,7 +92,8 @@ class VendaFiltroVendedorContratoTest extends IntegracaoTest {
         usuarioRepository.save(u);
     }
 
-    private void venda(Cliente cliente, String vendedor, String placa) {
+    // Vinculo por vendedor_id, como o seed faz na carga: e por ele que o escopo filtra.
+    private void venda(Cliente cliente, Funcionario vendedor, String placa) {
         Veiculo v = new Veiculo();
         v.setMarca("Honda");
         v.setModelo("Civic");
@@ -107,7 +108,8 @@ class VendaFiltroVendedorContratoTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
-        venda.setVendedor(vendedor);
+        venda.setVendedor(vendedor.getNome());
+        venda.setVendedorId(vendedor.getId());
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         vendaRepository.save(venda);

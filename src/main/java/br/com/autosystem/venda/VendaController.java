@@ -38,17 +38,22 @@ public class VendaController {
             @AuthenticationPrincipal UsuarioPrincipal principal,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
-        return service.listar(de, ate, escopoVendedor.filtro(principal));
+        return service.listar(de, ate, escopoVendedor.escopo(principal));
     }
 
+    // Mesmo escopo da listagem: vendedor pedindo a venda de outro recebe 403.
     @GetMapping("/{id}")
-    public VendaResponse buscarPorId(@PathVariable("id") Long id) {
-        return service.buscarPorId(id);
+    public VendaResponse buscarPorId(@AuthenticationPrincipal UsuarioPrincipal principal,
+                                     @PathVariable("id") Long id) {
+        return service.buscarPorId(id, escopoVendedor.escopo(principal));
     }
 
-    // POST transacional: registra a venda e marca o veiculo como vendido.
+    // POST transacional: registra a venda e marca o veiculo como vendido. Vendedor logado registra
+    // sempre em nome proprio; admin/gerente escolhem o vendedor pelo corpo.
     @PostMapping
-    public ResponseEntity<VendaResponse> registrar(@Valid @RequestBody VendaRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.registrar(request));
+    public ResponseEntity<VendaResponse> registrar(@AuthenticationPrincipal UsuarioPrincipal principal,
+                                                   @Valid @RequestBody VendaRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(service.registrar(request, escopoVendedor.escopo(principal)));
     }
 }

@@ -35,6 +35,7 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
 
     @Test
     void excluir_veiculoComVenda_retorna409_comDadosDaVenda_eNaoRemove() throws Exception {
+        vendedorAtivo("Alan Ferreira");
         Long veiculoId = novoVeiculo();
         Long clienteId = novoCliente();
         vendaService.registrar(new VendaRequest(

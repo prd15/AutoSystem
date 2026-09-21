@@ -44,6 +44,13 @@ public class Venda {
     @Column(nullable = false, length = 100)
     private String vendedor;
 
+    // FK para funcionarios(id) (V5). Anulavel de proposito: venda antiga sem vinculo nao pertence
+    // a ninguem. E o campo que manda no escopo do vendedor; a coluna de texto acima segue viva ate
+    // a migracao completa do card D1. Long em vez de @ManyToOne: ninguem precisa do Funcionario
+    // carregado aqui, e assim a consulta da listagem nao ganha mais um join.
+    @Column(name = "vendedor_id")
+    private Long vendedorId;
+
     @Column(name = "valor_venda", nullable = false, precision = 12, scale = 2)
     private BigDecimal valorVenda;
 
@@ -84,6 +91,14 @@ public class Venda {
 
     public void setVendedor(String vendedor) {
         this.vendedor = vendedor;
+    }
+
+    public Long getVendedorId() {
+        return vendedorId;
+    }
+
+    public void setVendedorId(Long vendedorId) {
+        this.vendedorId = vendedorId;
     }
 
     public BigDecimal getValorVenda() {

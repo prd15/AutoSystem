@@ -18,6 +18,21 @@ public abstract class IntegracaoTest {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    // Vendedor ativo com este nome. Registrar venda exige que o nome resolva para exatamente um
+    // vendedor ativo (senao a venda nasceria orfa), entao os testes que registram precisam semear um.
+    // Devolve o id gerado, para quem precisar conferir o vinculo (vendas.vendedor_id).
+    protected Long vendedorAtivo(String nome) {
+        return jdbc.queryForObject("""
+                INSERT INTO funcionarios (nome, cpf, telefone, cargo, comissao, status, data_admissao)
+                VALUES (?, ?, '34999990000', 'vendedor', 1.50, 'ativo', DATE '2025-01-01')
+                RETURNING id""", Long.class, nome, cpfSintetico());
+    }
+
+    // CPF e UNIQUE e nao ha validacao de digito no banco: basta ser unico dentro do teste.
+    private String cpfSintetico() {
+        return String.valueOf(10000000000L + (System.nanoTime() % 89999999999L));
+    }
+
     @BeforeEach
     void limparBanco() {
         jdbc.execute("TRUNCATE TABLE lancamentos, vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
