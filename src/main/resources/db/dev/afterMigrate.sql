@@ -1,45 +1,45 @@
 -- Seed de demonstracao (perfil dev). Callback afterMigrate: roda apos as migrations.
--- Idempotente: so popula quando a base esta vazia. Atende o escopo (>=10 veiculos, >=3 vendas):
--- 15 veiculos, 5 clientes, 4 vendas.
+-- Idempotente: so popula quando a base esta vazia. Os dados base reproduzem o seedBase do front:
+-- 15 veiculos, 5 clientes, 5 funcionarios e 4 vendas.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM veiculos) THEN
 
-        INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, placa, status) VALUES
-            ('Honda',      'Civic EXL',        2021, 'Prata',    42300, 129900.00, 'RKA2B31', 'disponivel'),
-            ('Toyota',     'Corolla XEI',      2022, 'Branco',   31000, 142500.00, 'BRA1C23', 'disponivel'),
-            ('Volkswagen', 'Nivus Highline',   2023, 'Cinza',    18500, 138000.00, 'GHI4D56', 'disponivel'),
-            ('Chevrolet',  'Onix Premier',     2022, 'Preto',    27400,  98500.00, 'JKL5E78', 'disponivel'),
-            ('Hyundai',    'HB20 Diamond',     2021, 'Vermelho', 39900,  84900.00, 'MNO6F90', 'disponivel'),
-            ('Jeep',       'Renegade Longitude',2020,'Branco',   61200, 112000.00, 'PQR7G12', 'reservado'),
-            ('Fiat',       'Pulse Impetus',    2023, 'Cinza',    15200, 116900.00, 'STU8H34', 'reservado'),
-            ('Renault',    'Kwid Zen',         2022, 'Laranja',  22100,  62900.00, NULL,      'disponivel'),
-            ('Nissan',     'Kicks SV',         2021, 'Prata',    48700, 105000.00, 'VWX9J56', 'disponivel'),
-            ('Ford',       'Ranger XLT',       2019, 'Preto',    88000, 189900.00, NULL,      'disponivel'),
-            ('Toyota',     'Hilux SRV',        2020, 'Prata',    72000, 245000.00, 'YZA0K78', 'disponivel'),
-            ('Volkswagen', 'T-Cross Comfort',  2022, 'Azul',     25600, 124900.00, NULL,      'disponivel'),
-            ('Chevrolet',  'Tracker LTZ',      2023, 'Branco',   12300, 139900.00, 'BCD1L90', 'disponivel'),
-            ('Honda',      'City Touring',     2022, 'Cinza',    33400, 109900.00, NULL,      'disponivel'),
-            ('Fiat',       'Argo Trekking',    2021, 'Vermelho', 41500,  76900.00, 'EFG2M13', 'disponivel');
+        INSERT INTO veiculos
+            (marca, modelo, ano, cor, quilometragem, preco, placa, status, criado_em)
+        VALUES
+            ('Honda',      'Civic EXL',       2021, 'Prata',    42300, 129900.00, 'RKA2B31', 'disponivel', CURRENT_DATE - 18),
+            ('Toyota',     'Corolla XEi',     2020, 'Preto',    58910, 118500.00, 'PQT7C09', 'reservado',  CURRENT_DATE - 41),
+            ('Volkswagen', 'Nivus Highline',  2022, 'Branco',   21040, 112000.00, 'SDF4J77', 'vendido',    CURRENT_DATE - 66),
+            ('Fiat',       'Argo Drive',      2019, 'Vermelho', 76500,  62400.00, 'MNB1A22', 'disponivel', CURRENT_DATE - 97),
+            ('Chevrolet',  'Onix LTZ',        2021, 'Cinza',    38200,  74900.00, 'LKJ9F55', 'disponivel', CURRENT_DATE - 9),
+            ('Hyundai',    'HB20 Comfort',    2018, 'Branco',   91300,  52800.00, 'GTR3E18', 'vendido',    CURRENT_DATE - 120),
+            ('Jeep',       'Renegade Sport',  2022, 'Verde',    18700, 128700.00, 'BVC6H44', 'disponivel', CURRENT_DATE - 27),
+            ('Renault',    'Kwid Zen',        2023, 'Laranja',   9800,  59900.00, 'ZXC8K90', 'disponivel', CURRENT_DATE - 4),
+            ('Ford',       'Ka SE',           2019, 'Prata',    68400,  48900.00, 'QWE5L31', 'reservado',  CURRENT_DATE - 73),
+            ('Volkswagen', 'T-Cross 200TSI',  2021, 'Azul',     44900, 118900.00, 'TYU2M67', 'vendido',    CURRENT_DATE - 55),
+            ('Toyota',     'Yaris XL Plus',   2020, 'Prata',    52100,  79900.00, 'IOP4N12', 'disponivel', CURRENT_DATE - 34),
+            ('Honda',      'HR-V EX',         2022, 'Preto',    27600, 149900.00, 'ASD7P83', 'disponivel', CURRENT_DATE - 12),
+            ('Chevrolet',  'Tracker Premier', 2023, 'Branco',   15200, 139900.00, NULL,      'disponivel', CURRENT_DATE - 2),
+            ('Nissan',     'Kicks Advance',   2021, 'Cinza',    36800, 104900.00, 'HJK2Q45', 'vendido',    CURRENT_DATE - 140),
+            ('Fiat',       'Pulse Audace',    2022, 'Vermelho', 24100,  98900.00, 'UIO6R21', 'disponivel', CURRENT_DATE - 88);
 
-        INSERT INTO clientes (nome, cpf, telefone, email) VALUES
-            ('Marina Alves Ribeiro',  '48211390027', '(34) 99999-0001', 'marina@exemplo.com'),
-            ('Rodrigo Pacheco Lima',  '31584200960', '(34) 99999-0002', 'rodrigo@exemplo.com'),
-            ('Camila Souza Andrade',  '10520070028', '(34) 99999-0003', NULL),
-            ('Felipe Nunes Carvalho', '15350946056', '(34) 99999-0004', 'felipe@exemplo.com'),
-            ('Aline Barbosa Rocha',   '04998529017', '(34) 99999-0005', NULL);
+        INSERT INTO clientes (nome, cpf, telefone, email, criado_em) VALUES
+            ('Marina Alves Ribeiro',  '52998224725', '(11) 98812-4471', 'marina.alves@email.com',  CURRENT_DATE - 70),
+            ('Rodrigo Pacheco Lima',  '16899535009', '(11) 99143-2280', 'rodrigo.lima@email.com',  CURRENT_DATE - 50),
+            ('Camila Duarte Nogueira','11144477735', '(19) 98220-7719', NULL,                       CURRENT_DATE - 20),
+            ('Eduardo Tavares Melo',  '12345678909', '(11) 97455-1102', 'eduardo.melo@email.com',  CURRENT_DATE - 130),
+            ('Letícia Barbosa Faria', '98765432100', '(21) 98771-0034', 'leticia.faria@email.com', CURRENT_DATE - 8);
 
-        -- 4 vendas: marca os veiculos como vendido e registra a venda
-        UPDATE veiculos SET status = 'vendido'
-            WHERE placa IN ('RKA2B31', 'GHI4D56', 'JKL5E78', 'MNO6F90');
+        -- As quatro vendas e os veiculos vendidos sao os mesmos do front.
 
         INSERT INTO vendas (veiculo_id, cliente_id, vendedor, valor_venda, data_venda)
         SELECT v.id, c.id, d.vendedor, d.valor, d.data
         FROM (VALUES
-            ('RKA2B31', '48211390027', 'Alan Ferreira',  125000.00, DATE '2026-09-03'),
-            ('GHI4D56', '31584200960', 'Beatriz Ramos',  135000.00, DATE '2026-09-07'),
-            ('JKL5E78', '10520070028', 'Caio Monteiro',   95000.00, DATE '2026-08-22'),
-            ('MNO6F90', '15350946056', 'Alan Ferreira',   83000.00, DATE '2026-09-10')
+            ('SDF4J77', '52998224725', 'Patrícia Gomes', 109500.00, CURRENT_DATE - 6),
+            ('GTR3E18', '16899535009', 'Alan Ferreira',    51000.00, CURRENT_DATE - 38),
+            ('TYU2M67', '11144477735', 'Patrícia Gomes', 117000.00, CURRENT_DATE - 2),
+            ('HJK2Q45', '12345678909', 'Beatriz Ramos',  101900.00, CURRENT_DATE - 95)
         ) AS d(placa, cpf, vendedor, valor, data)
         JOIN veiculos v ON v.placa = d.placa
         JOIN clientes c ON c.cpf = d.cpf;
