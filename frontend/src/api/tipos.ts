@@ -14,6 +14,15 @@ export type Decimal = number;
 /** Data ISO sem hora: "2026-09-10". */
 export type DataISO = string;
 
+export type StatusFuncionario = "ativo" | "inativo";
+
+export type CargoFuncionario =
+  | "gerente"
+  | "vendedor"
+  | "financeiro"
+  | "administrativo"
+  | "mecanico";
+
 export type Status = "disponivel" | "reservado" | "vendido";
 
 export type Combustivel =
@@ -104,12 +113,9 @@ export type UsuarioEntrada = {
 /** Perfil devolvido pelos endpoints da sessão, em minúsculas. */
 export type PerfilUsuarioSessao = Lowercase<PerfilUsuario>;
 
-export type CargoFuncionarioSessao =
-  | "gerente"
-  | "vendedor"
-  | "financeiro"
-  | "administrativo"
-  | "mecanico";
+export type PerfilAcesso = PerfilUsuarioSessao;
+
+export type CargoFuncionarioSessao = CargoFuncionario;
 
 /** Usuário devolvido por POST /api/auth/login e GET /api/auth/eu. */
 export type UsuarioSessaoDTO = {
@@ -126,6 +132,61 @@ export type UsuarioSessaoDTO = {
     comissao: Decimal;
   } | null;
 };
+
+/* ----------------------------------------------------------------------------
+   Funcionários
+   ---------------------------------------------------------------------------- */
+
+export type AcessoDTO = {
+  email: string;
+  perfil: PerfilAcesso;
+  ativo: boolean;
+};
+
+export type AcessoEntrada = {
+  email: string;
+  senha: string;
+  perfil?: PerfilAcesso;
+  ativo?: boolean;
+};
+
+export type FuncionarioDTO = {
+  id: number;
+  nome: string;
+  cpf: string;
+  telefone: string;
+  email: string | null;
+  cargo: CargoFuncionario;
+  comissao: Decimal;
+  status: StatusFuncionario;
+  data_admissao: DataISO;
+  acesso: AcessoDTO | null;
+};
+
+export type FuncionarioEntrada = {
+  nome: string;
+  cpf: string;
+  telefone: string;
+  email: string | null;
+  cargo: CargoFuncionario;
+  comissao?: Decimal | null;
+  status?: StatusFuncionario;
+  data_admissao: DataISO;
+};
+
+/** Corpo completo exigido pelo PUT para preservar o estado atual do registro. */
+export type FuncionarioAtualizacaoEntrada = Omit<
+  FuncionarioEntrada,
+  "comissao" | "status"
+> & {
+  comissao: Decimal;
+  status: StatusFuncionario;
+};
+
+export type VendedorAtivoDTO = Pick<
+  FuncionarioDTO,
+  "id" | "nome" | "comissao"
+>;
 
 /* ----------------------------------------------------------------------------
    Veículos
