@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import {
   CalendarRange,
@@ -8,6 +8,7 @@ import {
   Wallet,
 } from "lucide-react"
 
+import { financeiroApi, type LancamentoDTO } from "@/api"
 import { useApp } from "@/app-context"
 import { Segmented } from "@/components/segmented"
 import { Input } from "@/components/ui/input"
@@ -15,15 +16,14 @@ import { Label } from "@/components/ui/label"
 import {
   store,
   useEstado,
-  type Lancamento,
 } from "@/data/store"
-import { hojeISO } from "@/lib/format"
 
 import { Comissoes } from "./comissoes"
 import { Consorcios } from "./consorcios"
 import { Financiamentos } from "./financiamentos"
 import { FluxoCaixa } from "./fluxo-caixa"
 import { LancamentoDialog } from "./lancamento-dialog"
+import { hojeFinanceiroISO } from "./lancamento-status"
 import { SimuladorDialog } from "./simulador-dialog"
 
 type Aba =
@@ -39,10 +39,10 @@ type Periodo =
   | "tudo"
   | "personalizado"
 
-function iso(d: Date) {
-  return d
-    .toISOString()
-    .slice(0, 10)
+function diasAntes(dataISO: string, dias: number) {
+  const [ano, mes, dia] = dataISO.split("-").map(Number)
+  // Aritmética de calendário, sem converter uma data recebida da API.
+  return new Date(Date.UTC(ano, mes - 1, dia - dias)).toISOString().slice(0, 10)
 }
 
 function intervalo(
@@ -53,49 +53,28 @@ function intervalo(
   de: string | null
   ate: string | null
 } {
-  const hoje = new Date()
+  const hoje = hojeFinanceiroISO()
 
   switch (p) {
-    case "mes":
+    case "mes": {
+      const [ano, mes] = hoje.split("-").map(Number)
+      const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
       return {
-        de: iso(
-          new Date(
-            hoje.getFullYear(),
-            hoje.getMonth(),
-            1
-          )
-        ),
-        ate: iso(
-          new Date(
-            hoje.getFullYear(),
-            hoje.getMonth() + 1,
-            0
-          )
-        ),
+        de: `${hoje.slice(0, 7)}-01`,
+        ate: `${hoje.slice(0, 7)}-${String(ultimoDia).padStart(2, "0")}`,
       }
+    }
 
     case "30": {
-      const d = new Date()
-
-      d.setDate(
-        d.getDate() - 30
-      )
-
       return {
-        de: iso(d),
+        de: diasAntes(hoje, 30),
         ate: null,
       }
     }
 
     case "90": {
-      const d = new Date()
-
-      d.setDate(
-        d.getDate() - 90
-      )
-
       return {
-        de: iso(d),
+        de: diasAntes(hoje, 90),
         ate: null,
       }
     }
@@ -145,14 +124,20 @@ export function FinanceiroPage() {
     useState("")
 
   const [ate, setAte] =
-    useState(hojeISO())
+    useState(hojeFinanceiroISO())
 
   const [
     editando,
     setEditando,
   ] = useState<
-    Lancamento | null
+    LancamentoDTO | null
   >(null)
+
+  const [versaoDados, setVersaoDados] = useState(0)
+  const [pendenciasFluxo, setPendenciasFluxo] = useState<{
+    chave: string
+    total: number
+  } | null>(null)
 
   const faixa = useMemo(
     () =>
@@ -168,8 +153,30 @@ export function FinanceiroPage() {
     ]
   )
 
-  const resumo =
-    store.resumoFinanceiro()
+  const periodoInvalido = Boolean(
+    faixa.de && faixa.ate && faixa.de > faixa.ate
+  )
+  const chaveResumo = `${faixa.de ?? ""}|${faixa.ate ?? ""}|${versaoDados}`
+
+  useEffect(() => {
+    if (periodoInvalido) return
+
+    const controller = new AbortController()
+
+    financeiroApi
+      .resumo(faixa, controller.signal)
+      .then((resumo) => {
+        if (!controller.signal.aborted) {
+          setPendenciasFluxo({ chave: chaveResumo, total: resumo.pendentes })
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        setPendenciasFluxo(null)
+      })
+
+    return () => controller.abort()
+  }, [chaveResumo, faixa, periodoInvalido])
 
   const comissoesPendentes =
     store.listarLancamentos({
@@ -204,7 +211,9 @@ export function FinanceiroPage() {
               icone:
                 Wallet,
               contagem:
-                resumo.pendentes ||
+                (!periodoInvalido &&
+                  pendenciasFluxo?.chave === chaveResumo &&
+                  pendenciasFluxo.total) ||
                 undefined,
             },
             {
@@ -364,6 +373,18 @@ export function FinanceiroPage() {
           onEditar={
             setEditando
           }
+          versaoDados={
+            versaoDados
+          }
+          periodoInvalido={
+            periodoInvalido
+          }
+          onDadosAlterados={() =>
+            setVersaoDados(
+              (versao) =>
+                versao + 1
+            )
+          }
         />
       )}
 
@@ -417,6 +438,12 @@ export function FinanceiroPage() {
         }}
         lancamento={
           editando
+        }
+        onSalvo={() =>
+          setVersaoDados(
+            (versao) =>
+              versao + 1
+          )
         }
       />
 

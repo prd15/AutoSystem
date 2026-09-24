@@ -1,13 +1,30 @@
 import { Badge } from "@/components/ui/badge"
-import type { Lancamento } from "@/data/store"
-import { dataCurta, hojeISO } from "@/lib/format"
+import type {
+  LancamentoDTO,
+} from "@/api"
+import { dataCurta } from "@/lib/format"
 
-export function estadoLancamento(l: Lancamento): "pago" | "pendente" | "atrasado" {
-  if (l.status === "pago") return "pago"
-  return l.data < hojeISO() ? "atrasado" : "pendente"
+const calendarioSaoPaulo = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
+export function hojeFinanceiroISO() {
+  const partes = calendarioSaoPaulo.formatToParts(new Date())
+  const valor = (tipo: Intl.DateTimeFormatPartTypes) =>
+    partes.find((parte) => parte.type === tipo)!.value
+
+  return `${valor("year")}-${valor("month")}-${valor("day")}`
 }
 
-export function LancamentoStatusBadge({ l }: { l: Lancamento }) {
+export function estadoLancamento(l: LancamentoDTO): "pago" | "pendente" | "atrasado" {
+  if (l.status === "pago") return "pago"
+  return l.data < hojeFinanceiroISO() ? "atrasado" : "pendente"
+}
+
+export function LancamentoStatusBadge({ l }: { l: LancamentoDTO }) {
   const e = estadoLancamento(l)
   if (e === "pago") return <Badge variant="success">Pago</Badge>
   if (e === "atrasado")

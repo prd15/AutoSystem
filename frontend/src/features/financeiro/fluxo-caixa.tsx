@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Receipt,
   Scale,
   Search,
@@ -17,6 +18,20 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+
+import {
+  ApiError,
+  financeiroApi,
+  veiculosApi,
+  type CategoriaLancamento,
+  type FluxoMensalDTO,
+  type FormaPagamento,
+  type LancamentoDTO,
+  type ResumoFinanceiroDTO,
+  type SaidaPorCategoriaDTO,
+  type TipoLancamento,
+  type VeiculoDTO,
+} from "@/api"
 
 import { EmptyState } from "@/components/empty-state"
 import { KpiCard } from "@/components/kpi-card"
@@ -36,6 +51,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -58,24 +74,42 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import {
-  ROTULO_CATEGORIA,
-  ROTULO_FORMA,
-  store,
-  type CategoriaLancamento,
-  type FormaPagamento,
-  type Lancamento,
-  type TipoLancamento,
-} from "@/data/store"
 import { dataBR, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import { LancamentoStatusBadge, estadoLancamento } from "./lancamento-status"
 
+type EstadoVeiculos =
+  | { situacao: "loading" }
+  | { situacao: "success"; itens: VeiculoDTO[] }
+  | { situacao: "error"; mensagem: string }
+
 type Faixa = { de: string | null; ate: string | null }
 type FiltroStatus = "todos" | "pago" | "pendente" | "atrasado"
 
 const FORMAS_RAPIDAS: FormaPagamento[] = ["pix", "transferencia", "boleto", "cartao", "dinheiro"]
+
+const ROTULO_CATEGORIA: Record<CategoriaLancamento, string> = {
+  venda: "Venda de veículo",
+  compra_veiculo: "Compra de veículo",
+  comissao: "Comissão",
+  despesa_fixa: "Despesa fixa",
+  oficina: "Oficina e peças",
+  marketing: "Marketing",
+  impostos: "Impostos e taxas",
+  financiamento: "Parcela de financiamento",
+  outros: "Outros",
+}
+
+const ROTULO_FORMA: Record<FormaPagamento, string> = {
+  pix: "Pix",
+  transferencia: "Transferência",
+  boleto: "Boleto",
+  cartao: "Cartão",
+  dinheiro: "Dinheiro",
+  financiamento: "Financiamento",
+  consorcio: "Consórcio",
+}
 
 type PontoTooltip = {
   active?: boolean
@@ -103,51 +137,215 @@ export function FluxoCaixa({
   rotuloPeriodo,
   onNovo,
   onEditar,
+  versaoDados,
+  periodoInvalido,
+  onDadosAlterados,
 }: {
   faixa: Faixa
   rotuloPeriodo: string
   onNovo: () => void
-  onEditar: (l: Lancamento) => void
+  onEditar: (l: LancamentoDTO) => void
+  versaoDados: number
+  periodoInvalido: boolean
+  onDadosAlterados: () => void
 }) {
   const [busca, setBusca] = useState("")
   const [tipo, setTipo] = useState<TipoLancamento | "todos">("todos")
   const [status, setStatus] = useState<FiltroStatus>("todos")
   const [categoria, setCategoria] = useState<CategoriaLancamento | "todas">("todas")
-  const [excluindo, setExcluindo] = useState<Lancamento | null>(null)
+  const [excluindo, setExcluindo] = useState<LancamentoDTO | null>(null)
+  const [resumo, setResumo] = useState<ResumoFinanceiroDTO | null>(null)
+  const [meses, setMeses] = useState<FluxoMensalDTO[]>([])
+  const [porCategoria, setPorCategoria] = useState<SaidaPorCategoriaDTO[]>([])
+  const [lista, setLista] = useState<LancamentoDTO[]>([])
+  const [estadoVeiculos, setEstadoVeiculos] = useState<EstadoVeiculos>({ situacao: "loading" })
+  const [tentativaVeiculos, setTentativaVeiculos] = useState(0)
+  const [chavePainelDados, setChavePainelDados] = useState<string | null>(null)
+  const [chaveListaDados, setChaveListaDados] = useState<string | null>(null)
+  const [erroPainel, setErroPainel] = useState<{ chave: string; mensagem: string } | null>(null)
+  const [erroLista, setErroLista] = useState<{ chave: string; mensagem: string } | null>(null)
+  const [tentativaPainel, setTentativaPainel] = useState(0)
+  const [tentativaLista, setTentativaLista] = useState(0)
+  const [mutandoId, setMutandoId] = useState<number | null>(null)
+  const chavePainel = `${faixa.de ?? ""}|${faixa.ate ?? ""}|${versaoDados}|${tentativaPainel}`
+  const chaveLista = `${chavePainel}|${tipo}|${status}|${categoria}|${busca.trim()}|${tentativaLista}`
+  const erroPainelAtual = erroPainel?.chave === chavePainel ? erroPainel.mensagem : null
+  const erroListaAtual = erroLista?.chave === chaveLista ? erroLista.mensagem : null
+  const carregandoPainel = chavePainelDados !== chavePainel && !erroPainelAtual
+  const carregandoLista = chaveListaDados !== chaveLista && !erroListaAtual
 
-  const resumo = store.resumoFinanceiro(faixa)
-  const meses = store.fluxoPorMes()
-  const porCategoria = store.saidasPorCategoria(faixa)
+  useEffect(() => {
+    if (periodoInvalido) return
+
+    const controller = new AbortController()
+
+    Promise.all([
+      financeiroApi.resumo(faixa, controller.signal),
+      financeiroApi.fluxoMensal(6, controller.signal),
+      financeiroApi.saidasPorCategoria(faixa, controller.signal),
+    ])
+      .then(([novoResumo, novoFluxo, novasCategorias]) => {
+        if (controller.signal.aborted) return
+        setResumo(novoResumo)
+        setMeses(novoFluxo)
+        setPorCategoria(novasCategorias)
+        setChavePainelDados(chavePainel)
+      })
+      .catch((erro) => {
+        if (controller.signal.aborted) return
+        setErroPainel({
+          chave: chavePainel,
+          mensagem:
+            erro instanceof ApiError
+              ? erro.message
+              : "Não foi possível carregar o resumo financeiro.",
+        })
+      })
+
+    return () => controller.abort()
+  }, [chavePainel, faixa, periodoInvalido])
+
+  useEffect(() => {
+    if (periodoInvalido) return
+
+    const controller = new AbortController()
+
+    financeiroApi.lancamentos
+      .listar(
+        {
+          de: faixa.de ?? undefined,
+          ate: faixa.ate ?? undefined,
+          tipo: tipo === "todos" ? undefined : tipo,
+          status: status === "todos" ? undefined : status,
+          categoria: categoria === "todas" ? undefined : categoria,
+          busca: busca.trim() || undefined,
+        },
+        controller.signal
+      )
+      .then((resposta) => {
+        if (!controller.signal.aborted) {
+          setLista(resposta)
+          setChaveListaDados(chaveLista)
+        }
+      })
+      .catch((erro) => {
+        if (controller.signal.aborted) return
+        setErroLista({
+          chave: chaveLista,
+          mensagem:
+            erro instanceof ApiError
+              ? erro.message
+              : "Não foi possível carregar os lançamentos.",
+        })
+      })
+
+    return () => controller.abort()
+  }, [busca, categoria, chaveLista, faixa, periodoInvalido, status, tipo])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    veiculosApi
+      .listar({}, controller.signal)
+      .then((resposta) => {
+        if (!controller.signal.aborted) setEstadoVeiculos({ situacao: "success", itens: resposta.itens })
+      })
+      .catch((erro) => {
+        if (controller.signal.aborted || (erro instanceof DOMException && erro.name === "AbortError")) return
+        setEstadoVeiculos({
+          situacao: "error",
+          mensagem: erro instanceof ApiError ? erro.message : "Tente novamente em instantes.",
+        })
+      })
+
+    return () => controller.abort()
+  }, [tentativaVeiculos])
+
   const totalCategorias = porCategoria.reduce((s, c) => s + c.valor, 0) || 1
-
-  const lista = useMemo(
-    () => store.listarLancamentos({ ...faixa, tipo, status, categoria, busca }),
-    [faixa, tipo, status, categoria, busca]
+  const veiculosPorId = useMemo(
+    () => new Map((estadoVeiculos.situacao === "success" ? estadoVeiculos.itens : []).map((veiculo) => [veiculo.id, veiculo])),
+    [estadoVeiculos]
   )
   const filtroAtivo = busca !== "" || tipo !== "todos" || status !== "todos" || categoria !== "todas"
   const totalLista = lista.reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : -l.valor), 0)
 
-  const quitar = (l: Lancamento, forma: FormaPagamento) => {
-    store.quitarLancamento(l.id, forma)
-    toast.success(l.tipo === "entrada" ? "Recebimento confirmado" : "Pagamento registrado", {
-      description: `${l.descricao} · ${moeda(l.valor)} via ${ROTULO_FORMA[forma]}`,
-    })
+  const quitar = async (l: LancamentoDTO, forma: FormaPagamento) => {
+    if (mutandoId !== null) return
+    setMutandoId(l.id)
+
+    try {
+      await financeiroApi.lancamentos.quitar(l.id, forma)
+      toast.success(l.tipo === "entrada" ? "Recebimento confirmado" : "Pagamento registrado", {
+        description: `${l.descricao} · ${moeda(l.valor)} via ${ROTULO_FORMA[forma]}`,
+      })
+      onDadosAlterados()
+    } catch (erro) {
+      toast.error("Não foi possível quitar o lançamento", {
+        description:
+          erro instanceof ApiError ? erro.message : "Tente novamente em instantes.",
+      })
+    } finally {
+      setMutandoId(null)
+    }
   }
 
-  const confirmarExclusao = () => {
-    if (!excluindo) return
-    const r = store.excluirLancamento(excluindo.id)
-    if ("erro" in r) toast.error("Não foi possível excluir", { description: r.erro })
-    else toast.success("Lançamento excluído", { description: excluindo.descricao })
-    setExcluindo(null)
+  const confirmarExclusao = async () => {
+    if (!excluindo || mutandoId !== null) return
+    setMutandoId(excluindo.id)
+
+    try {
+      await financeiroApi.lancamentos.excluir(excluindo.id)
+      toast.success("Lançamento excluído", { description: excluindo.descricao })
+      setExcluindo(null)
+      onDadosAlterados()
+    } catch (erro) {
+      toast.error("Não foi possível excluir", {
+        description:
+          erro instanceof ApiError ? erro.message : "Tente novamente em instantes.",
+      })
+    } finally {
+      setMutandoId(null)
+    }
   }
 
   return (
     <div className="space-y-4">
+      {periodoInvalido ? (
+        <div className="bg-card shadow-card rounded-xl">
+          <EmptyState
+            icone={Wallet}
+            titulo="Período inválido"
+            descricao="A data inicial não pode ser posterior à data final."
+          />
+        </div>
+      ) : carregandoPainel ? (
+        <div className="bg-card shadow-card rounded-xl">
+          <EmptyState
+            icone={Wallet}
+            titulo="Carregando resumo financeiro"
+            descricao="Buscando os dados mais recentes no servidor."
+          />
+        </div>
+      ) : erroPainelAtual || !resumo ? (
+        <div className="bg-card shadow-card rounded-xl">
+          <EmptyState
+            icone={Wallet}
+            titulo="Não foi possível carregar o resumo financeiro"
+            descricao={erroPainelAtual ?? "Tente novamente em instantes."}
+            acao={
+              <Button size="sm" variant="outline" onClick={() => setTentativaPainel((valor) => valor + 1)}>
+                <RefreshCw className="size-4" />
+                Tentar novamente
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <>
       {/* Indicadores */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard rotulo={`Entradas ${rotuloPeriodo}`} valor={moedaCompacta(resumo.entradas)} icone={ArrowDownLeft} tom="success" detalhe={`${moedaCurta(resumo.previstoEntradas - resumo.entradas)} ainda a receber no período`} />
-        <KpiCard rotulo={`Saídas ${rotuloPeriodo}`} valor={moedaCompacta(resumo.saidas)} icone={ArrowUpRight} tom="warning" detalhe={`${moedaCurta(resumo.previstoSaidas - resumo.saidas)} ainda a pagar no período`} />
+        <KpiCard rotulo={`Entradas ${rotuloPeriodo}`} valor={moedaCompacta(resumo.entradas)} icone={ArrowDownLeft} tom="success" detalhe={`${moedaCurta(resumo.previsto_entradas - resumo.entradas)} ainda a receber no período`} />
+        <KpiCard rotulo={`Saídas ${rotuloPeriodo}`} valor={moedaCompacta(resumo.saidas)} icone={ArrowUpRight} tom="warning" detalhe={`${moedaCurta(resumo.previsto_saidas - resumo.saidas)} ainda a pagar no período`} />
         <KpiCard
           rotulo="Saldo do período"
           valor={`${resumo.saldo < 0 ? "−" : ""}${moedaCompacta(Math.abs(resumo.saldo))}`}
@@ -158,11 +356,11 @@ export function FluxoCaixa({
         />
         <KpiCard
           rotulo="Pendências"
-          valor={moedaCompacta(resumo.aPagar)}
+          valor={moedaCompacta(resumo.a_pagar)}
           icone={Wallet}
           tom={resumo.atrasados > 0 ? "warning" : "neutral"}
           chip={resumo.atrasados > 0 ? { texto: `${resumo.atrasados} em atraso`, tom: "warning" } : undefined}
-          detalhe={`a pagar · ${moedaCurta(resumo.aReceber)} a receber`}
+          detalhe={`a pagar · ${moedaCurta(resumo.a_receber)} a receber`}
         />
       </div>
 
@@ -222,6 +420,8 @@ export function FluxoCaixa({
           )}
         </section>
       </div>
+        </>
+      )}
 
       {/* Lançamentos */}
       <section className="bg-card shadow-card overflow-hidden rounded-xl">
@@ -282,7 +482,50 @@ export function FluxoCaixa({
           </Button>
         </div>
 
-        {lista.length === 0 ? (
+        {estadoVeiculos.situacao === "error" && (
+          <div role="alert" className="border-t px-4 py-3 text-sm">
+            <p className="text-destructive">Não foi possível consultar os veículos: {estadoVeiculos.mensagem}. Os vínculos dos lançamentos permanecem preservados.</p>
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => { setEstadoVeiculos({ situacao: "loading" }); setTentativaVeiculos((valor) => valor + 1) }}>
+              <RefreshCw className="size-4" />
+              Tentar novamente
+            </Button>
+          </div>
+        )}
+        {estadoVeiculos.situacao === "success" && estadoVeiculos.itens.length === 0 && (
+          <p className="text-muted-foreground border-t px-4 py-3 text-sm">A consulta de veículos retornou vazia.</p>
+        )}
+
+        {periodoInvalido ? (
+          <div className="border-t">
+            <EmptyState
+              icone={Landmark}
+              titulo="Período inválido"
+              descricao="Ajuste as datas para carregar os lançamentos."
+            />
+          </div>
+        ) : carregandoLista ? (
+          <div className="border-t">
+            <EmptyState
+              icone={Landmark}
+              titulo="Carregando lançamentos"
+              descricao="Buscando os dados mais recentes no servidor."
+            />
+          </div>
+        ) : erroListaAtual ? (
+          <div className="border-t">
+            <EmptyState
+              icone={Landmark}
+              titulo="Não foi possível carregar os lançamentos"
+              descricao={erroListaAtual}
+              acao={
+                <Button size="sm" variant="outline" onClick={() => setTentativaLista((valor) => valor + 1)}>
+                  <RefreshCw className="size-4" />
+                  Tentar novamente
+                </Button>
+              }
+            />
+          </div>
+        ) : lista.length === 0 ? (
           <div className="border-t">
             <EmptyState icone={Landmark} titulo="Nenhum lançamento" descricao={filtroAtivo ? "Ajuste os filtros ou o período." : "Registre a primeira entrada ou saída do caixa."} />
           </div>
@@ -304,7 +547,7 @@ export function FluxoCaixa({
                 <TableBody>
                   {lista.map((l) => {
                     const automatico = l.venda_id !== null
-                    const veic = l.veiculo_id !== null ? store.obterVeiculo(l.veiculo_id) : null
+                    const veic = l.veiculo_id !== null ? veiculosPorId.get(l.veiculo_id) : undefined
                     const estado = estadoLancamento(l)
                     return (
                       <TableRow key={l.id} className={cn(estado === "atrasado" && "bg-destructive/[0.03]")} onDoubleClick={() => onEditar(l)}>
@@ -319,11 +562,17 @@ export function FluxoCaixa({
                                 {l.descricao}
                                 {automatico && <Lock className="text-muted-foreground size-3" aria-label="Gerado por venda" />}
                               </p>
-                              {veic && (
-                                <p className="text-muted-foreground text-[11.5px]">
-                                  {veic.marca} {veic.modelo} · {veic.placa || "sem placa"}
-                                </p>
-                              )}
+                              <p className="text-muted-foreground text-[11.5px]">
+                                {l.veiculo_id === null
+                                  ? "Sem veículo vinculado"
+                                  : estadoVeiculos.situacao === "loading"
+                                    ? `Veículo #${l.veiculo_id} · carregando consulta...`
+                                    : estadoVeiculos.situacao === "error"
+                                      ? `Veículo #${l.veiculo_id} · consulta indisponível`
+                                      : veic
+                                        ? `${veic.marca} ${veic.modelo} · ${veic.placa || "sem placa"}`
+                                        : `Veículo #${l.veiculo_id} não encontrado na listagem`}
+                              </p>
                             </div>
                           </div>
                         </TableCell>
@@ -338,7 +587,7 @@ export function FluxoCaixa({
                         <TableCell className="pr-3 text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" aria-label={`Ações de ${l.descricao}`} className="text-muted-foreground">
+                              <Button variant="ghost" size="icon-sm" aria-label={`Ações de ${l.descricao}`} className="text-muted-foreground" disabled={mutandoId !== null}>
                                 <MoreHorizontal className="size-4" />
                               </Button>
                             </DropdownMenuTrigger>
@@ -349,13 +598,15 @@ export function FluxoCaixa({
                                     <CircleCheck />
                                     {l.tipo === "entrada" ? "Confirmar recebimento" : "Marcar como pago"}
                                   </DropdownMenuSubTrigger>
-                                  <DropdownMenuSubContent className="glass shadow-pop">
-                                    {FORMAS_RAPIDAS.map((f) => (
-                                      <DropdownMenuItem key={f} onClick={() => quitar(l, f)}>
-                                        {ROTULO_FORMA[f]}
-                                      </DropdownMenuItem>
-                                    ))}
-                                  </DropdownMenuSubContent>
+                                  <DropdownMenuPortal>
+                                    <DropdownMenuSubContent className="glass shadow-pop">
+                                      {FORMAS_RAPIDAS.map((f) => (
+                                        <DropdownMenuItem key={f} onClick={() => void quitar(l, f)}>
+                                          {ROTULO_FORMA[f]}
+                                        </DropdownMenuItem>
+                                      ))}
+                                    </DropdownMenuSubContent>
+                                  </DropdownMenuPortal>
                                 </DropdownMenuSub>
                               )}
                               <DropdownMenuItem onClick={() => onEditar(l)}>
@@ -391,7 +642,7 @@ export function FluxoCaixa({
         )}
       </section>
 
-      <AlertDialog open={excluindo !== null} onOpenChange={(a) => !a && setExcluindo(null)}>
+      <AlertDialog open={excluindo !== null} onOpenChange={(a) => !a && mutandoId === null && setExcluindo(null)}>
         <AlertDialogContent className="glass shadow-pop rounded-2xl border-0 sm:max-w-[420px]">
           <AlertDialogHeader className="items-center text-center sm:items-center sm:text-center">
             <div className={cn("flex size-12 items-center justify-center rounded-2xl", excluindo?.venda_id !== null && excluindo?.venda_id !== undefined ? "bg-warning text-warning-foreground" : "bg-destructive/10 text-destructive")}>
@@ -418,8 +669,8 @@ export function FluxoCaixa({
             ) : (
               <>
                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmarExclusao() }} className="bg-destructive hover:bg-destructive/90 min-w-28 text-white">
-                  Excluir
+                <AlertDialogAction disabled={mutandoId !== null} onClick={(e) => { e.preventDefault(); void confirmarExclusao() }} className="bg-destructive hover:bg-destructive/90 min-w-28 text-white">
+                  {mutandoId !== null ? "Excluindo..." : "Excluir"}
                 </AlertDialogAction>
               </>
             )}
