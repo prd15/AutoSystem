@@ -370,9 +370,7 @@ export type LancamentoDTO = {
 export type LancamentoEntrada = Omit<
   LancamentoDTO,
   "id" | "venda_id" | "vendedor"
-> & {
-  vendedor?: string | null;
-};
+>;
 
 export type FiltroLancamentos = {
   de?: DataISO;

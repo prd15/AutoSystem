@@ -39,10 +39,10 @@ export const financeiroApi = {
     criar: (dados: LancamentoEntrada) =>
       api.post<LancamentoDTO>("/lancamentos", dados),
 
-    /** PUT /api/lancamentos/{id} — com venda_id, só status, forma e data são aceitos. */
+    /** PUT /api/lancamentos/{id} — DTO completo; com venda_id, o servidor só aplica status, forma e data. */
     atualizar: (
       id: number,
-      dados: Partial<LancamentoEntrada>
+      dados: LancamentoEntrada
     ) =>
       api.put<LancamentoDTO>(`/lancamentos/${id}`, dados),
 
