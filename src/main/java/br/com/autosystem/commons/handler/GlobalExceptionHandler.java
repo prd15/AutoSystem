@@ -271,6 +271,9 @@ public class GlobalExceptionHandler {
             pd.setProperty("erro", "Este veículo já foi vendido.");
         } else if (detalhe.contains("idx_financiamentos_veiculo_ativo")) {
             pd.setProperty("erro", "Este veículo já possui um financiamento ativo.");
+        } else if (detalhe.contains("consorcios_numero_cota_key")) {
+            // Dois cadastros simultaneos sortearam o mesmo numero: basta tentar de novo.
+            pd.setProperty("erro", "Não foi possível reservar o número da cota. Tente novamente.");
         } else {
             pd.setProperty("erro", "Operação viola uma restrição de integridade (registro duplicado ou em uso).");
         }
