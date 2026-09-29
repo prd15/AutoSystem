@@ -35,6 +35,7 @@ public abstract class IntegracaoTest {
 
     @BeforeEach
     void limparBanco() {
-        jdbc.execute("TRUNCATE TABLE financiamentos, lancamentos, vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
+        // consorcio_grupos nao entra: e dado de referencia semeado pela migration (como configuracoes).
+        jdbc.execute("TRUNCATE TABLE consorcios, financiamentos, lancamentos, vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
     }
 }
