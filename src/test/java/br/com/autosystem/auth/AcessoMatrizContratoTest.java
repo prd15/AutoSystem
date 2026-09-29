@@ -112,4 +112,16 @@ class AcessoMatrizContratoTest extends IntegracaoTest {
     void admin_acessaUsuarios_200() throws Exception {
         mockMvc.perform(get("/api/usuarios")).andExpect(status().isOk());
     }
+
+    @Test
+    @WithMockUser(roles = "VENDEDOR")
+    void vendedor_naoAcessaComissoes_403() throws Exception {
+        mockMvc.perform(get("/api/comissoes")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "GERENTE")
+    void gerente_acessaComissoes_200() throws Exception {
+        mockMvc.perform(get("/api/comissoes")).andExpect(status().isOk());
+    }
 }
