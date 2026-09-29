@@ -1,0 +1,50 @@
+package br.com.autosystem.consorcio.dto;
+
+import br.com.autosystem.consorcio.StatusConsorcio;
+import br.com.autosystem.consorcio.TipoLance;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+// Corpo de POST/PUT /api/consorcios (consorcio-sheet.tsx). Taxas, total e parcela NÃO vêm do
+// cliente: vêm do grupo e são calculadas no servidor. vendedor: nome (admin/gerente; o vendedor
+// logado é sempre ele mesmo). tipo_lance ausente = sem_lance. Regras entre campos (limite do grupo,
+// parcelas válidas, lance obrigatório com lance) ficam no service, com as mensagens do front.
+public record ConsorcioRequest(
+
+        @NotNull(message = "Selecione um cliente.")
+        Long clienteId,
+
+        String vendedor,
+
+        @NotBlank(message = "Informe a administradora.")
+        @Size(max = 80, message = "A administradora deve ter no máximo 80 caracteres")
+        String administradora,
+
+        @NotBlank(message = "Selecione um grupo de consórcio.")
+        String grupo,
+
+        @NotNull(message = "Informe o valor da carta.")
+        @DecimalMin(value = "0.01", message = "Informe o valor da carta.")
+        @Digits(integer = 10, fraction = 2, message = "O valor da carta excede o formato permitido (máx. 10 dígitos e 2 casas)")
+        BigDecimal valorCarta,
+
+        @NotNull(message = "Informe a quantidade de parcelas.")
+        Integer parcelas,
+
+        @NotNull(message = "Informe a data de adesão.")
+        LocalDate dataAdesao,
+
+        StatusConsorcio status,
+
+        TipoLance tipoLance,
+
+        @Digits(integer = 10, fraction = 2, message = "O valor do lance excede o formato permitido (máx. 10 dígitos e 2 casas)")
+        BigDecimal valorLance
+) {
+}
