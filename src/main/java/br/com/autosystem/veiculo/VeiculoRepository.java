@@ -1,7 +1,9 @@
 package br.com.autosystem.veiculo;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -26,4 +28,10 @@ public interface VeiculoRepository
     // Valor imobilizado em estoque = soma dos precos que NAO estao vendidos.
     @Query("select coalesce(sum(v.preco), 0) from Veiculo v where v.status <> :status")
     BigDecimal somarPrecoExcetoStatus(@Param("status") StatusVeiculo status);
+
+    // Trava a linha (SELECT ... FOR UPDATE) no registro de venda: duas vendas simultaneas do mesmo
+    // veiculo passam uma de cada vez, e a segunda ja o encontra vendido (409 com a mensagem certa).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from Veiculo v where v.id = :id")
+    Optional<Veiculo> travarPorId(@Param("id") Long id);
 }

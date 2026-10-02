@@ -7,6 +7,8 @@ import br.com.autosystem.indicador.dto.IndicadoresResponse;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.venda.FormaPagamentoVenda;
 import br.com.autosystem.venda.Venda;
 import br.com.autosystem.venda.VendaRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +36,7 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
     VendaRepository vendaRepository;
 
     private Cliente cliente;
+    private final Map<String, Funcionario> vendedores = new HashMap<>();
 
     @BeforeEach
     void seed() {
@@ -69,7 +74,8 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
-        venda.setVendedor(vendedor);
+        venda.setVendedor(vendedores.computeIfAbsent(vendedor, this::vendedorAtivoEntidade));
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(data);
         vendaRepository.save(venda);

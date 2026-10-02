@@ -32,16 +32,16 @@ public class IndicadorService {
               (SELECT COALESCE(SUM(preco), 0) FROM veiculos WHERE status <> 'vendido')         AS valor_estoque,
               (SELECT count(*) FROM vendas
                  WHERE data_venda >= :inicioMes AND data_venda < :proximoMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS vendas_no_mes,
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor_id IN (SELECT id FROM funcionarios WHERE nome = :vendedor))) AS vendas_no_mes,
               (SELECT count(*) FROM vendas
                  WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS vendas_mes_anterior,
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor_id IN (SELECT id FROM funcionarios WHERE nome = :vendedor))) AS vendas_mes_anterior,
               (SELECT COALESCE(SUM(valor_venda), 0) FROM vendas
                  WHERE data_venda >= :inicioMes AND data_venda < :proximoMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS faturamento_mes,
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor_id IN (SELECT id FROM funcionarios WHERE nome = :vendedor))) AS faturamento_mes,
               (SELECT COALESCE(SUM(valor_venda), 0) FROM vendas
                  WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS faturamento_mes_anterior
+                   AND (CAST(:vendedor AS text) IS NULL OR vendedor_id IN (SELECT id FROM funcionarios WHERE nome = :vendedor))) AS faturamento_mes_anterior
             """;
 
     @Transactional(readOnly = true)
@@ -50,7 +50,8 @@ public class IndicadorService {
     }
 
     // vendedor: null = loja inteira; caso contrario, so as vendas do vendedor (o estoque
-    // continua da loja toda). Filtra-vendedor do card B3.
+    // continua da loja toda). Filtra-vendedor do card B3. O nome e resolvido para vendedor_id via
+    // funcionarios, ja que vendas guarda so o id desde a V11 (a troca do filtro por id e do card 116).
     @Transactional(readOnly = true)
     public IndicadoresResponse indicadores(String vendedor) {
         LocalDate inicioMes = LocalDate.now(clock).withDayOfMonth(1);
@@ -80,7 +81,7 @@ public class IndicadorService {
                    COUNT(v.id)                          AS vendas
             FROM generate_series(CAST(:inicio AS timestamp), CAST(:fim AS timestamp), interval '1 month') AS m(mes)
             LEFT JOIN vendas v ON date_trunc('month', v.data_venda) = m.mes
-                 AND (CAST(:vendedor AS text) IS NULL OR v.vendedor = :vendedor)
+                 AND (CAST(:vendedor AS text) IS NULL OR v.vendedor_id IN (SELECT id FROM funcionarios WHERE nome = :vendedor))
             GROUP BY m.mes
             ORDER BY m.mes
             """;

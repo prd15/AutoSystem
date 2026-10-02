@@ -1,8 +1,12 @@
 package br.com.autosystem.venda;
 
 import br.com.autosystem.cliente.Cliente;
+import br.com.autosystem.consorcio.Consorcio;
+import br.com.autosystem.financiamento.Financiamento;
+import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.veiculo.Veiculo;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.FetchType;
@@ -24,6 +28,8 @@ import java.time.LocalDate;
 // Relacoes (padrao do professor: o lado "muitos"/filho carrega a FK):
 //   - @ManyToOne Cliente  (1 cliente realiza N vendas)
 //   - @OneToOne  Veiculo  (1 venda registra 1 veiculo; veiculo em no maximo 1 venda -> FK UNIQUE)
+//   - @ManyToOne Funcionario vendedor (guardado so por id; a API devolve o nome)
+//   - @OneToOne  Financiamento / Consorcio usado no pagamento (opcionais; cada um paga 1 venda)
 @Entity
 @Table(name = "vendas")
 @EntityListeners(AuditingEntityListener.class)
@@ -41,21 +47,28 @@ public class Venda {
     @JoinColumn(name = "cliente_id", nullable = false)
     private Cliente cliente;
 
-    @Column(nullable = false, length = 100)
-    private String vendedor;
-
-    // FK para funcionarios(id) (V5). Anulavel de proposito: venda antiga sem vinculo nao pertence
-    // a ninguem. E o campo que manda no escopo do vendedor; a coluna de texto acima segue viva ate
-    // a migracao completa do card D1. Long em vez de @ManyToOne: ninguem precisa do Funcionario
-    // carregado aqui, e assim a consulta da listagem nao ganha mais um join.
-    @Column(name = "vendedor_id")
-    private Long vendedorId;
+    // Vendedor por id (V11): nome se repete entre homonimos e muda quando o funcionario e renomeado.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "vendedor_id", nullable = false)
+    private Funcionario vendedor;
 
     @Column(name = "valor_venda", nullable = false, precision = 12, scale = 2)
     private BigDecimal valorVenda;
 
     @Column(name = "data_venda", nullable = false)
     private LocalDate dataVenda;
+
+    @Convert(converter = FormaPagamentoVendaConverter.class)
+    @Column(name = "forma_pagamento", nullable = false, length = 13)
+    private FormaPagamentoVenda formaPagamento;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "financiamento_id")
+    private Financiamento financiamento;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "consorcio_id")
+    private Consorcio consorcio;
 
     @CreatedDate
     @Column(name = "criado_em", nullable = false, updatable = false)
@@ -85,20 +98,12 @@ public class Venda {
         this.cliente = cliente;
     }
 
-    public String getVendedor() {
+    public Funcionario getVendedor() {
         return vendedor;
     }
 
-    public void setVendedor(String vendedor) {
+    public void setVendedor(Funcionario vendedor) {
         this.vendedor = vendedor;
-    }
-
-    public Long getVendedorId() {
-        return vendedorId;
-    }
-
-    public void setVendedorId(Long vendedorId) {
-        this.vendedorId = vendedorId;
     }
 
     public BigDecimal getValorVenda() {
@@ -115,6 +120,30 @@ public class Venda {
 
     public void setDataVenda(LocalDate dataVenda) {
         this.dataVenda = dataVenda;
+    }
+
+    public FormaPagamentoVenda getFormaPagamento() {
+        return formaPagamento;
+    }
+
+    public void setFormaPagamento(FormaPagamentoVenda formaPagamento) {
+        this.formaPagamento = formaPagamento;
+    }
+
+    public Financiamento getFinanciamento() {
+        return financiamento;
+    }
+
+    public void setFinanciamento(Financiamento financiamento) {
+        this.financiamento = financiamento;
+    }
+
+    public Consorcio getConsorcio() {
+        return consorcio;
+    }
+
+    public void setConsorcio(Consorcio consorcio) {
+        this.consorcio = consorcio;
     }
 
     public Instant getCriadoEm() {

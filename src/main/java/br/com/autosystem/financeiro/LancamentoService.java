@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +22,9 @@ import java.util.Map;
 
 @Service
 public class LancamentoService {
+
+    private static final BigDecimal CEM = new BigDecimal("100");
+    private static final int TAMANHO_DESCRICAO = 200;
 
     private final LancamentoRepository repository;
     private final FuncionarioRepository funcionarioRepository;
@@ -119,6 +123,51 @@ public class LancamentoService {
         l.setVeiculoId(req.veiculoId());
         aplicarStatusEData(l, req);
         return resposta(repository.save(l));
+    }
+
+    // Decisao do P.O. de 18/09/2026 (store.registrarVenda): toda venda gera, na mesma transacao,
+    // 1 entrada paga com o valor da venda e 1 saida pendente de comissao = valor × percentual do
+    // vendedor (2 casas), com vencimento no ultimo dia do mes da venda. Comissao que arredonda para
+    // zero (vendedor com 0%) nao vira lancamento: nao ha o que pagar, e o banco exige valor > 0.
+    @Transactional
+    public void registrarVenda(VendaNoCaixa venda) {
+        String veiculo = venda.marca() + " " + venda.modelo();
+
+        Lancamento entrada = new Lancamento();
+        entrada.setTipo(TipoLancamento.ENTRADA);
+        entrada.setCategoria(CategoriaLancamento.VENDA);
+        entrada.setDescricao(limitar("Venda " + veiculo));
+        entrada.setValor(venda.valorVenda());
+        entrada.setVencimento(venda.dataVenda());
+        entrada.setPagoEm(venda.dataVenda());
+        entrada.setStatus(StatusLancamento.PAGO);
+        entrada.setForma(venda.forma());
+        entrada.setVendaId(venda.vendaId());
+        entrada.setVeiculoId(venda.veiculoId());
+        repository.save(entrada);
+
+        BigDecimal valorComissao = venda.valorVenda()
+                .multiply(venda.comissaoPercentual())
+                .divide(CEM, 2, RoundingMode.HALF_UP);
+        if (valorComissao.signum() <= 0) {
+            return;
+        }
+        Lancamento comissao = new Lancamento();
+        comissao.setTipo(TipoLancamento.SAIDA);
+        comissao.setCategoria(CategoriaLancamento.COMISSAO);
+        comissao.setDescricao(limitar("Comissão " + venda.nomeVendedor() + " · " + veiculo));
+        comissao.setValor(valorComissao);
+        comissao.setVencimento(YearMonth.from(venda.dataVenda()).atEndOfMonth());
+        comissao.setStatus(StatusLancamento.PENDENTE);
+        comissao.setVendaId(venda.vendaId());
+        comissao.setVeiculoId(venda.veiculoId());
+        comissao.setVendedorId(venda.vendedorId());
+        repository.save(comissao);
+    }
+
+    // descricao e VARCHAR(200); nome (100) + marca e modelo (50 cada) podem passar disso.
+    private static String limitar(String descricao) {
+        return descricao.length() <= TAMANHO_DESCRICAO ? descricao : descricao.substring(0, TAMANHO_DESCRICAO);
     }
 
     @Transactional

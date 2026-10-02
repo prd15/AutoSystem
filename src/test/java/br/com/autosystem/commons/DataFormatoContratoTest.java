@@ -58,8 +58,8 @@ class DataFormatoContratoTest extends IntegracaoTest {
 
         mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data_venda").value(matchesPattern(ISO_DATA)))
-                .andExpect(jsonPath("$.criado_em").value(matchesPattern(ISO_DATA)));
+                .andExpect(jsonPath("$.venda.data_venda").value(matchesPattern(ISO_DATA)))
+                .andExpect(jsonPath("$.venda.criado_em").value(matchesPattern(ISO_DATA)));
     }
 
     @Test

@@ -7,6 +7,7 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.financiamento.dto.FinanciamentoDaVendaRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoResponse;
 import br.com.autosystem.financiamento.dto.SimulacaoRequest;
@@ -23,8 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
+
+import static br.com.autosystem.commons.Dinheiro.dinheiro;
 
 // Financiamentos (card C3). Regras e mensagens do front (store.criarFinanciamento,
 // registrarParcelaPaga); parcela e total sempre calculados aqui pela Tabela Price.
@@ -32,7 +37,8 @@ import java.util.Set;
 public class FinanciamentoService {
 
     private static final Set<Integer> PARCELAS_VALIDAS = Set.of(12, 24, 36, 48, 60, 72);
-    // Mesma tolerancia do front ao conferir financiado = valor do veiculo − entrada.
+    // Mesma tolerancia do front ao conferir financiado = valor do veiculo − entrada e, no contrato
+    // criado com a venda, valor do veiculo = valor da venda.
     private static final BigDecimal TOLERANCIA = new BigDecimal("0.01");
 
     private final FinanciamentoRepository repository;
@@ -71,7 +77,8 @@ public class FinanciamentoService {
             throw new AcessoNegadoException(
                     "Sua conta não está vinculada a um funcionário, então não é possível registrar financiamentos.");
         }
-        validarValores(req.valorVeiculo(), req.entrada(), req.valorFinanciado(), req.parcelas(), req.taxaMensal());
+        validarValores("", req.valorVeiculo(), null, req.entrada(), req.valorFinanciado(), req.parcelas(),
+                req.taxaMensal());
         StatusFinanciamento status = req.status() != null ? req.status() : StatusFinanciamento.EM_ANALISE;
         if (!StatusFinanciamento.INICIAIS.contains(status)) {
             throw new ValidacaoException("status", "A situação inicial deve ser em análise, aprovado ou ativo.");
@@ -81,27 +88,59 @@ public class FinanciamentoService {
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
         Veiculo veiculo = veiculoRepository.findById(req.veiculoId())
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
+        exigirVeiculoSemFinanciamento(veiculo);
+
+        Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), req.banco(), req.valorVeiculo(),
+                req.entrada(), dinheiro(req.valorFinanciado()), req.parcelas(), req.taxaMensal(), req.inicio());
+        f.setStatus(status);
+        return FinanciamentoResponse.from(repository.save(f));
+    }
+
+    // Contrato criado junto com a venda (store.registrarVendaComNovoFinanciamento): mesmas regras do
+    // cadastro, mais valor do veículo = valor da venda; financiado = valor − entrada e status ativo.
+    // Roda dentro da transação da venda, então se a venda falhar depois daqui o contrato também é
+    // desfeito. O cliente só é obtido (e, se for novo, criado) depois que todas as regras passaram.
+    // Erros de campo vêm prefixados com "financiamento.", que é onde o campo está no corpo da venda.
+    @Transactional
+    public Financiamento criarParaVenda(FinanciamentoDaVendaRequest req, BigDecimal valorVenda, Veiculo veiculo,
+                                        Funcionario vendedor, Supplier<Cliente> cliente) {
+        validarValores("financiamento.", req.valorVeiculo(), valorVenda, req.entrada(), null, req.parcelas(),
+                req.taxaMensal());
+        exigirVeiculoSemFinanciamento(veiculo);
+
+        BigDecimal financiado = dinheiro(req.valorVeiculo()).subtract(dinheiro(req.entrada()));
+        Financiamento f = novoContrato(cliente.get(), veiculo, vendedor, req.banco(), req.valorVeiculo(), req.entrada(),
+                financiado, req.parcelas(), req.taxaMensal(), req.inicio());
+        f.setStatus(StatusFinanciamento.ATIVO);
+        return repository.save(f);
+    }
+
+    private void exigirVeiculoSemFinanciamento(Veiculo veiculo) {
         if (repository.existsByVeiculoIdAndStatusNot(veiculo.getId(), StatusFinanciamento.CANCELADO)) {
             throw new BusinessException("Este veículo já possui um financiamento ativo.");
         }
+    }
 
+    // Parcela e total sempre pela Tabela Price, a partir do financiado já arredondado.
+    private static Financiamento novoContrato(Cliente cliente, Veiculo veiculo, Funcionario vendedor, String banco,
+                                              BigDecimal valorVeiculo, BigDecimal entrada, BigDecimal financiado,
+                                              int parcelas, BigDecimal taxa, LocalDate inicio) {
         Financiamento f = new Financiamento();
         f.setCliente(cliente);
         f.setVeiculo(veiculo);
-        f.setVendedor(vendedorDo(req, alvo));
-        f.setBanco(req.banco().trim());
-        f.setValorVeiculo(dinheiro(req.valorVeiculo()));
-        f.setEntrada(dinheiro(req.entrada()));
-        f.setValorFinanciado(dinheiro(req.valorFinanciado()));
-        f.setParcelas(req.parcelas());
-        f.setTaxaMensal(req.taxaMensal().setScale(6, RoundingMode.HALF_UP));
+        f.setVendedor(vendedor);
+        f.setBanco(banco.trim());
+        f.setValorVeiculo(dinheiro(valorVeiculo));
+        f.setEntrada(dinheiro(entrada));
+        f.setValorFinanciado(financiado);
+        f.setParcelas(parcelas);
+        f.setTaxaMensal(taxa.setScale(6, RoundingMode.HALF_UP));
         BigDecimal parcela = TabelaPrice.parcelaDoContrato(f.getValorFinanciado(), f.getTaxaMensal(), f.getParcelas());
         f.setValorParcela(parcela);
         f.setValorTotalFinanciamento(TabelaPrice.totalDoContrato(parcela, f.getParcelas()));
-        f.setInicio(req.inicio());
+        f.setInicio(inicio);
         f.setParcelasPagas(0);
-        f.setStatus(status);
-        return FinanciamentoResponse.from(repository.save(f));
+        return f;
     }
 
     // store.registrarParcelaPaga: +1 parcela; na última o contrato fica quitado, senão ativo.
@@ -133,34 +172,40 @@ public class FinanciamentoService {
 
     // Mesmas validações do cadastro (menos a do financiado, que aqui é calculado); nada é gravado.
     public SimulacaoResponse simular(SimulacaoRequest req) {
-        validarValores(req.valorVeiculo(), req.entrada(), null, req.parcelas(), req.taxaMensal());
+        validarValores("", req.valorVeiculo(), null, req.entrada(), null, req.parcelas(), req.taxaMensal());
         return TabelaPrice.simular(req.valorVeiculo(), req.entrada(), req.parcelas(), req.taxaMensal());
     }
 
     // Regras de store.criarFinanciamento, na mesma ordem (a primeira que falhar é a devolvida).
-    // valorFinanciado nulo = simulação (o financiado é derivado de valor − entrada).
-    private void validarValores(BigDecimal valorVeiculo, BigDecimal entrada, BigDecimal valorFinanciado,
-                                int parcelas, BigDecimal taxa) {
+    // valorFinanciado nulo = o financiado é derivado de valor − entrada (simulação e venda).
+    // valorVenda: só no contrato criado com a venda, que tem de financiar o valor negociado.
+    // prefixo: onde os campos ficam no corpo ("" no cadastro, "financiamento." na venda).
+    private void validarValores(String prefixo, BigDecimal valorVeiculo, BigDecimal valorVenda, BigDecimal entrada,
+                                BigDecimal valorFinanciado, int parcelas, BigDecimal taxa) {
         if (valorVeiculo.signum() <= 0) {
-            throw new ValidacaoException("valor_veiculo", "Informe um valor de veículo válido.");
+            throw new ValidacaoException(prefixo + "valor_veiculo", "Informe um valor de veículo válido.");
+        }
+        if (valorVenda != null && valorVeiculo.subtract(valorVenda).abs().compareTo(TOLERANCIA) > 0) {
+            throw new ValidacaoException(prefixo + "valor_veiculo",
+                    "O valor do veículo no financiamento deve ser igual ao valor negociado na venda.");
         }
         if (entrada.signum() < 0 || entrada.compareTo(valorVeiculo) >= 0) {
-            throw new ValidacaoException("entrada", "A entrada deve ser menor que o valor do veículo.");
+            throw new ValidacaoException(prefixo + "entrada", "A entrada deve ser menor que o valor do veículo.");
         }
         if (valorFinanciado != null) {
             if (valorFinanciado.signum() <= 0) {
-                throw new ValidacaoException("valor_financiado", "O valor financiado deve ser maior que zero.");
+                throw new ValidacaoException(prefixo + "valor_financiado", "O valor financiado deve ser maior que zero.");
             }
             if (valorFinanciado.subtract(valorVeiculo.subtract(entrada)).abs().compareTo(TOLERANCIA) > 0) {
-                throw new ValidacaoException("valor_financiado",
+                throw new ValidacaoException(prefixo + "valor_financiado",
                         "O valor financiado deve corresponder ao valor do veículo menos a entrada.");
             }
         }
         if (!PARCELAS_VALIDAS.contains(parcelas)) {
-            throw new ValidacaoException("parcelas", "Selecione uma quantidade de parcelas válida.");
+            throw new ValidacaoException(prefixo + "parcelas", "Selecione uma quantidade de parcelas válida.");
         }
         if (taxa.signum() < 0) {
-            throw new ValidacaoException("taxa_mensal", "A taxa mensal não pode ser negativa.");
+            throw new ValidacaoException(prefixo + "taxa_mensal", "A taxa mensal não pode ser negativa.");
         }
     }
 
@@ -183,9 +228,5 @@ public class FinanciamentoService {
     private Financiamento travar(Long id) {
         return repository.travarPorId(id)
                 .orElseThrow(() -> new EntityNotFoundException("Financiamento não encontrado."));
-    }
-
-    private static BigDecimal dinheiro(BigDecimal valor) {
-        return valor.setScale(2, RoundingMode.HALF_UP);
     }
 }

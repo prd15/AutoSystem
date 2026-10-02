@@ -1,6 +1,8 @@
 package br.com.autosystem.venda.dto;
 
+import br.com.autosystem.cliente.dto.ClienteRequest;
 import br.com.autosystem.venda.FormaPagamentoVenda;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -11,21 +13,26 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-// JSON em snake_case: veiculo_id, cliente_id, valor_venda, data_venda, forma_pagamento.
+// Corpo de POST /api/vendas (store.registrarVenda). JSON em snake_case.
+// Cliente: cliente_id (existente) OU cliente (cadastro rápido, criado na mesma transação da venda);
+// exatamente um dos dois, conferido no service. financiamento_id/consorcio_id conforme a forma.
+@ClienteDaVenda
 public record VendaRequest(
 
         @NotNull(message = "O veículo é obrigatório")
         Long veiculoId,
 
-        @NotNull(message = "O cliente é obrigatório")
         Long clienteId,
+
+        @Valid
+        ClienteRequest cliente,
 
         @NotBlank(message = "O vendedor é obrigatório")
         @Size(max = 100, message = "O vendedor deve ter no máximo 100 caracteres")
         String vendedor,
 
         @NotNull(message = "O valor da venda é obrigatório")
-        @DecimalMin(value = "0.01", message = "O valor da venda deve ser maior que zero")
+        @DecimalMin(value = "0.01", message = "O valor da venda deve ser maior que zero.")
         @Digits(integer = 10, fraction = 2, message = "O valor da venda excede o formato permitido (máx. 10 dígitos e 2 casas)")
         BigDecimal valorVenda,
 
@@ -34,6 +41,10 @@ public record VendaRequest(
         LocalDate dataVenda,
 
         @NotNull(message = "A forma de pagamento é obrigatória")
-        FormaPagamentoVenda formaPagamento
-) {
+        FormaPagamentoVenda formaPagamento,
+
+        Long financiamentoId,
+
+        Long consorcioId
+) implements ClienteDaVenda.Corpo {
 }

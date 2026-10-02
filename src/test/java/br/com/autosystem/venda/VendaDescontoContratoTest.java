@@ -108,8 +108,8 @@ class VendaDescontoContratoTest extends IntegracaoTest {
         mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON)
                         .content(corpo(veiculoId, clienteId, "95000.00", "avista")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.valor_venda").exists())
-                .andExpect(jsonPath("$.data_venda").value("2026-09-10"));
+                .andExpect(jsonPath("$.venda.valor_venda").exists())
+                .andExpect(jsonPath("$.venda.data_venda").value("2026-09-10"));
     }
 
     // Ponta a ponta do card #107: o teto da venda vem de configuracoes.comercial.limite_desconto.

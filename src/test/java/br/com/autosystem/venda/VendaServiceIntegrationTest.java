@@ -13,6 +13,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,8 +63,8 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
         Long clienteId = novoCliente();
 
         var resp = vendaService.registrar(
-                new VendaRequest(veiculoId, clienteId, "Alan Ferreira", new BigDecimal("95000.00"),
-                        LocalDate.now(), FormaPagamentoVenda.AVISTA));
+                new VendaRequest(veiculoId, clienteId, null, "Alan Ferreira", new BigDecimal("95000.00"),
+                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null)).venda().resumo();
 
         assertThat(resp.id()).isNotNull();
         assertThat(resp.diferenca()).isEqualByComparingTo("-5000.00"); // desconto: valor_venda - preco
@@ -75,14 +82,52 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
         Long veiculoId = novoVeiculo();
         Long clienteId = novoCliente();
         vendaService.registrar(
-                new VendaRequest(veiculoId, clienteId, "Alan", new BigDecimal("95000.00"),
-                        LocalDate.now(), FormaPagamentoVenda.AVISTA));
+                new VendaRequest(veiculoId, clienteId, null, "Alan", new BigDecimal("95000.00"),
+                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null));
 
         assertThatThrownBy(() -> vendaService.registrar(
-                new VendaRequest(veiculoId, clienteId, "Bruna", new BigDecimal("90000.00"),
-                        LocalDate.now(), FormaPagamentoVenda.AVISTA)))
+                new VendaRequest(veiculoId, clienteId, null, "Bruna", new BigDecimal("90000.00"),
+                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null)))
                 .isInstanceOf(BusinessException.class);
 
         assertThat(vendaRepository.count()).isEqualTo(1);
+    }
+
+    // Duas vendas simultaneas do mesmo veiculo: a linha do veiculo e travada, entao uma grava e a
+    // outra recebe o 409 de regra ("ja foi vendido"), sem venda nem lancamento em dobro.
+    @Test
+    void registrar_duasVendasSimultaneasDoMesmoVeiculo_soUmaGrava() throws Exception {
+        vendedorAtivo("Alan Ferreira");
+        Long veiculoId = novoVeiculo();
+        Long clienteId = novoCliente();
+        CountDownLatch largada = new CountDownLatch(1);
+        Callable<Object> venda = () -> {
+            largada.await();
+            try {
+                return vendaService.registrar(new VendaRequest(veiculoId, clienteId, null, "Alan Ferreira",
+                        new BigDecimal("100000.00"), LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null));
+            } catch (BusinessException e) {
+                return e;
+            }
+        };
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Object>> resultados = new ArrayList<>();
+            resultados.add(pool.submit(venda));
+            resultados.add(pool.submit(venda));
+            largada.countDown();
+            List<Object> fim = new ArrayList<>();
+            for (Future<Object> r : resultados) {
+                fim.add(r.get());
+            }
+            assertThat(fim).filteredOn(BusinessException.class::isInstance).hasSize(1)
+                    .first().extracting(o -> ((BusinessException) o).getMessage()).isEqualTo("Este veículo já foi vendido.");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(vendaRepository.count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM lancamentos WHERE categoria = 'venda'", Long.class))
+                .isEqualTo(1);
     }
 }

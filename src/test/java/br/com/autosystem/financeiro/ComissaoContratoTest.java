@@ -37,9 +37,9 @@ class ComissaoContratoTest extends IntegracaoTest {
                 "INSERT INTO clientes (nome, cpf, telefone) VALUES ('Cliente X', '52998224725', '34999990000') RETURNING id",
                 Long.class);
 
-        Long v1 = venda("AAA0001", cliente, "Alan Ferreira", alan, "100000.00", LocalDate.of(2026, 9, 3));
-        Long v2 = venda("AAA0002", cliente, "Alan Ferreira", alan, "50000.00", LocalDate.of(2026, 9, 10));
-        Long v3 = venda("BBB0003", cliente, "Beatriz Ramos", beatriz, "200000.00", LocalDate.of(2026, 9, 12));
+        Long v1 = venda("AAA0001", cliente, alan, "100000.00", LocalDate.of(2026, 9, 3));
+        Long v2 = venda("AAA0002", cliente, alan, "50000.00", LocalDate.of(2026, 9, 10));
+        Long v3 = venda("BBB0003", cliente, beatriz, "200000.00", LocalDate.of(2026, 9, 12));
 
         comissaoPendenteAlan = comissao(v1, alan, "1800.00", LocalDate.of(2026, 9, 30), null);
         comissao(v2, alan, "900.00", LocalDate.of(2026, 9, 30), LocalDate.of(2026, 9, 15));
@@ -52,15 +52,15 @@ class ComissaoContratoTest extends IntegracaoTest {
                 v1);
     }
 
-    private Long venda(String placa, Long clienteId, String vendedor, Long vendedorId, String valor, LocalDate data) {
+    private Long venda(String placa, Long clienteId, Long vendedorId, String valor, LocalDate data) {
         Long veiculo = jdbc.queryForObject("""
                 INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, placa, status)
                 VALUES ('Honda', 'Civic', 2022, 'Prata', 1000, 100000.00, ?, 'vendido') RETURNING id""",
                 Long.class, placa);
         return jdbc.queryForObject("""
-                INSERT INTO vendas (veiculo_id, cliente_id, vendedor, valor_venda, data_venda, vendedor_id)
-                VALUES (?, ?, ?, ?, ?, ?) RETURNING id""",
-                Long.class, veiculo, clienteId, vendedor, new BigDecimal(valor), data, vendedorId);
+                INSERT INTO vendas (veiculo_id, cliente_id, vendedor_id, valor_venda, data_venda, forma_pagamento)
+                VALUES (?, ?, ?, ?, ?, 'avista') RETURNING id""",
+                Long.class, veiculo, clienteId, vendedorId, new BigDecimal(valor), data);
     }
 
     // Comissão da venda: com pagoEm vira paga (pix); sem, fica pendente.
