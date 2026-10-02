@@ -1,0 +1,196 @@
+package br.com.autosystem.consorcio;
+
+import br.com.autosystem.cliente.Cliente;
+import br.com.autosystem.cliente.ClienteRepository;
+import br.com.autosystem.commons.exception.AcessoNegadoException;
+import br.com.autosystem.commons.exception.BusinessException;
+import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.consorcio.dto.ConsorcioRequest;
+import br.com.autosystem.consorcio.dto.ConsorcioResponse;
+import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
+import br.com.autosystem.funcionario.Cargo;
+import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.funcionario.FuncionarioRepository;
+import br.com.autosystem.funcionario.StatusFuncionario;
+import br.com.autosystem.funcionario.VendedorAtivo;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.random.RandomGenerator;
+
+// Consórcios (card C4). Regras e mensagens de consorcio-sheet.tsx; taxas sempre do grupo e total/
+// parcela calculados aqui (calcularPlanoConsorcio). Vendedor logado vê, registra e altera só as
+// próprias cotas; excluir é de admin/gerente (matriz do SegurancaConfig).
+@Service
+public class ConsorcioService {
+
+    static final Set<Integer> PARCELAS_VALIDAS = Set.of(36, 48, 60, 72, 80, 100, 120);
+    private static final String SEM_VINCULO =
+            "Sua conta não está vinculada a um funcionário, então não é possível registrar consórcios.";
+
+    private final ConsorcioRepository repository;
+    private final GrupoConsorcioRepository grupoRepository;
+    private final ClienteRepository clienteRepository;
+    private final FuncionarioRepository funcionarioRepository;
+
+    public ConsorcioService(ConsorcioRepository repository, GrupoConsorcioRepository grupoRepository,
+                            ClienteRepository clienteRepository, FuncionarioRepository funcionarioRepository) {
+        this.repository = repository;
+        this.grupoRepository = grupoRepository;
+        this.clienteRepository = clienteRepository;
+        this.funcionarioRepository = funcionarioRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<GrupoConsorcioResponse> grupos() {
+        return grupoRepository.findAllByOrderByLimiteCartaAsc().stream().map(GrupoConsorcioResponse::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ConsorcioResponse> listar(EscopoVendas escopo) {
+        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
+        List<Consorcio> cotas;
+        if (alvo.irrestrito()) {
+            cotas = repository.findAllByOrderByDataAdesaoDescIdDesc();
+        } else if (alvo.semVinculoDefinido()) {
+            cotas = List.of();
+        } else {
+            cotas = repository.findByVendedorIdOrderByDataAdesaoDescIdDesc(alvo.funcionarioId());
+        }
+        return cotas.stream().map(ConsorcioResponse::from).toList();
+    }
+
+    @Transactional
+    public ConsorcioResponse criar(ConsorcioRequest req, EscopoVendas escopo) {
+        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
+        if (alvo.semVinculoDefinido()) {
+            throw new AcessoNegadoException(SEM_VINCULO);
+        }
+        StatusConsorcio status = req.status() != null ? req.status() : StatusConsorcio.EM_ANALISE;
+        if (!StatusConsorcio.INICIAIS.contains(status)) {
+            throw new ValidacaoException("status", "A situação inicial deve ser em análise, ativo ou contemplado.");
+        }
+
+        Consorcio cota = new Consorcio();
+        aplicar(cota, req, alvo, status);
+        cota.setNumeroCota(sortearNumeroCota(repository.numerosDeCotaEmUso(), ThreadLocalRandom.current()));
+        return ConsorcioResponse.from(repository.save(cota));
+    }
+
+    // Recalcula taxas/total/parcela; número da cota e veículo vinculado não mudam.
+    @Transactional
+    public ConsorcioResponse atualizar(Long id, ConsorcioRequest req, EscopoVendas escopo) {
+        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
+        Consorcio cota = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
+        if (!alvo.alcanca(cota.getVendedor() == null ? null : cota.getVendedor().getId())) {
+            throw new AcessoNegadoException("Você só pode alterar os consórcios registrados em seu nome.");
+        }
+        if (cota.getStatus() == StatusConsorcio.ENCERRADO) {
+            throw new BusinessException("Consórcios encerrados não podem ser alterados.");
+        }
+        StatusConsorcio status = req.status() != null ? req.status() : cota.getStatus();
+        if (!StatusConsorcio.EDITAVEIS.contains(status)) {
+            throw new ValidacaoException("status", "Situação inválida para a cota.");
+        }
+
+        aplicar(cota, req, alvo, status);
+        return ConsorcioResponse.from(repository.save(cota));
+    }
+
+    @Transactional
+    public void excluir(Long id) {
+        Consorcio cota = repository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
+        if (cota.getStatus() == StatusConsorcio.CONTEMPLADO || cota.getStatus() == StatusConsorcio.ENCERRADO) {
+            throw new BusinessException("Consórcios contemplados ou encerrados não podem ser excluídos.");
+        }
+        repository.delete(cota);
+    }
+
+    // Regras da tela, na ordem dela (a primeira que falhar é a devolvida), e plano com as taxas do grupo.
+    private void aplicar(Consorcio cota, ConsorcioRequest req, EscopoVendas escopo, StatusConsorcio status) {
+        Funcionario vendedor = vendedorDo(req, escopo, cota.getVendedor());
+        GrupoConsorcio grupo = grupoRepository.findById(req.grupo().trim())
+                .orElseThrow(() -> new ValidacaoException("grupo", "Selecione um grupo de consórcio."));
+        if (req.valorCarta().compareTo(grupo.getLimiteCarta()) > 0) {
+            throw new ValidacaoException("valor_carta", "O valor da carta ultrapassa o limite deste grupo.");
+        }
+        if (!PARCELAS_VALIDAS.contains(req.parcelas())) {
+            throw new ValidacaoException("parcelas", "Selecione uma quantidade de parcelas válida.");
+        }
+        TipoLance tipoLance = req.tipoLance() != null ? req.tipoLance() : TipoLance.SEM_LANCE;
+        if (tipoLance != TipoLance.SEM_LANCE && (req.valorLance() == null || req.valorLance().signum() <= 0)) {
+            throw new ValidacaoException("valor_lance", "Informe o valor do lance.");
+        }
+        Cliente cliente = clienteRepository.findById(req.clienteId())
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
+
+        BigDecimal carta = dinheiro(req.valorCarta());
+        PlanoConsorcio plano = PlanoConsorcio.calcular(carta, grupo.getTaxaAdministracao(),
+                grupo.getFundoReserva(), grupo.getSeguro(), req.parcelas());
+
+        cota.setCliente(cliente);
+        cota.setVendedor(vendedor);
+        cota.setAdministradora(req.administradora().trim());
+        cota.setGrupo(grupo);
+        cota.setValorCarta(carta);
+        cota.setTaxaAdministracao(grupo.getTaxaAdministracao());
+        cota.setFundoReserva(grupo.getFundoReserva());
+        cota.setSeguro(grupo.getSeguro());
+        cota.setValorTotalPlano(plano.valorTotalPlano());
+        cota.setParcelas(req.parcelas());
+        cota.setValorParcela(plano.valorParcela());
+        cota.setDataAdesao(req.dataAdesao());
+        cota.setStatus(status);
+        cota.setTipoLance(tipoLance);
+        cota.setValorLance(tipoLance == TipoLance.SEM_LANCE ? null : dinheiro(req.valorLance()));
+    }
+
+    // Vendedor logado: sempre ele mesmo (o corpo é ignorado, como na venda). Admin/gerente: o nome é
+    // obrigatório e precisa resolver para um vendedor ativo — salvo na edição, quando é o mesmo
+    // vendedor já vinculado à cota (que pode ter sido desligado depois da adesão).
+    private Funcionario vendedorDo(ConsorcioRequest req, EscopoVendas escopo, Funcionario atual) {
+        if (!escopo.irrestrito()) {
+            return funcionarioRepository.findById(escopo.funcionarioId())
+                    .orElseThrow(() -> new AcessoNegadoException(SEM_VINCULO));
+        }
+        if (req.vendedor() == null || req.vendedor().isBlank()) {
+            throw new ValidacaoException("vendedor", "Selecione um vendedor.");
+        }
+        String nome = req.vendedor().trim();
+        if (atual != null && nome.equalsIgnoreCase(atual.getNome())) {
+            return atual;
+        }
+        return VendedorAtivo.porNome(
+                funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO), nome);
+    }
+
+    // store.gerarNumeroCota: sorteia um número de 5 dígitos livre; se o sorteio insistir em cair em
+    // números usados, varre a faixa em ordem.
+    static int sortearNumeroCota(Set<Integer> usadas, RandomGenerator random) {
+        for (int tentativa = 0; tentativa < 1000; tentativa++) {
+            int numero = random.nextInt(10000, 100000);
+            if (!usadas.contains(numero)) {
+                return numero;
+            }
+        }
+        for (int numero = 10000; numero <= 99999; numero++) {
+            if (!usadas.contains(numero)) {
+                return numero;
+            }
+        }
+        throw new BusinessException("Não há números de cota disponíveis.");
+    }
+
+    private static BigDecimal dinheiro(BigDecimal valor) {
+        return valor.setScale(2, RoundingMode.HALF_UP);
+    }
+}

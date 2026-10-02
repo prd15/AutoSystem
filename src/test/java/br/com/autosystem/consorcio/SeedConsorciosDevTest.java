@@ -1,0 +1,71 @@
+package br.com.autosystem.consorcio;
+
+import br.com.autosystem.IntegracaoTest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+// Seed de dev (db/dev/afterMigrate.sql): as 2 cotas do front, cada uma num grupo cujo limite e
+// taxas batem com os valores, e com o plano igual ao que o servidor calcula.
+class SeedConsorciosDevTest extends IntegracaoTest {
+
+    private String seedSql;
+
+    @BeforeEach
+    void aplicarSeedDeDesenvolvimento() throws IOException {
+        seedSql = new ClassPathResource("db/dev/afterMigrate.sql").getContentAsString(StandardCharsets.UTF_8);
+        jdbc.execute(seedSql);
+    }
+
+    @Test
+    void reproduzAsCotasDoFront_consistentesComOGrupo() {
+        List<Map<String, Object>> cotas = jdbc.queryForList("""
+                SELECT c.numero_cota, f.nome AS vendedor, c.valor_carta, c.parcelas, c.valor_total_plano,
+                       c.valor_parcela, c.status, c.valor_lance, v.placa,
+                       c.taxa_administracao, c.fundo_reserva, c.seguro,
+                       g.limite_carta, g.taxa_administracao AS g_adm, g.fundo_reserva AS g_fundo, g.seguro AS g_seguro
+                FROM consorcios c
+                JOIN consorcio_grupos g ON g.codigo = c.grupo
+                LEFT JOIN funcionarios f ON f.id = c.vendedor_id
+                LEFT JOIN veiculos v ON v.id = c.veiculo_id
+                ORDER BY c.numero_cota""");
+
+        assertThat(cotas).extracting(c -> c.get("numero_cota")).containsExactly(18427, 57361);
+        assertThat(cotas).extracting(c -> c.get("vendedor")).containsExactly("Beatriz Ramos", "Patrícia Gomes");
+        assertThat(cotas).extracting(c -> c.get("valor_parcela"))
+                .usingElementComparator((a, b) -> ((BigDecimal) a).compareTo((BigDecimal) b))
+                .containsExactly(new BigDecimal("1785.00"), new BigDecimal("1800.00"));
+
+        for (Map<String, Object> c : cotas) {
+            BigDecimal carta = (BigDecimal) c.get("valor_carta");
+            assertThat(carta).isLessThanOrEqualTo((BigDecimal) c.get("limite_carta"));
+            assertThat((BigDecimal) c.get("taxa_administracao")).isEqualByComparingTo((BigDecimal) c.get("g_adm"));
+            assertThat((BigDecimal) c.get("fundo_reserva")).isEqualByComparingTo((BigDecimal) c.get("g_fundo"));
+            assertThat((BigDecimal) c.get("seguro")).isEqualByComparingTo((BigDecimal) c.get("g_seguro"));
+
+            PlanoConsorcio plano = PlanoConsorcio.calcular(carta, (BigDecimal) c.get("g_adm"),
+                    (BigDecimal) c.get("g_fundo"), (BigDecimal) c.get("g_seguro"), (Integer) c.get("parcelas"));
+            assertThat((BigDecimal) c.get("valor_total_plano")).isEqualByComparingTo(plano.valorTotalPlano());
+            assertThat((BigDecimal) c.get("valor_parcela")).isEqualByComparingTo(plano.valorParcela());
+        }
+
+        Map<String, Object> contemplada = cotas.get(1);
+        assertThat(contemplada.get("status")).isEqualTo("contemplado");
+        assertThat((BigDecimal) contemplada.get("valor_lance")).isEqualByComparingTo("30000.00");
+        assertThat(contemplada.get("placa")).isEqualTo("ASD7P83");
+    }
+
+    @Test
+    void podeExecutarOSeedNovamenteSemDuplicarCotas() {
+        jdbc.execute(seedSql);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM consorcios", Integer.class)).isEqualTo(2);
+    }
+}

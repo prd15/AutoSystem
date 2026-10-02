@@ -64,6 +64,8 @@ public class SegurancaConfig {
                         // registrar e simular seguem liberados aos tres perfis)
                         .requestMatchers(HttpMethod.PATCH, "/api/financiamentos/*/parcela",
                                 "/api/financiamentos/*/status").hasAnyRole("ADMIN", "GERENTE")
+                        // Consorcios: excluir a cota (os demais verbos seguem liberados aos tres perfis)
+                        .requestMatchers(HttpMethod.DELETE, "/api/consorcios/**").hasAnyRole("ADMIN", "GERENTE")
                         // So admin
                         .requestMatchers("/api/usuarios/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracoes/**").hasRole("ADMIN")

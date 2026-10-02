@@ -240,4 +240,34 @@ BEGIN
         LEFT JOIN funcionarios f ON f.nome = d.vendedor;
 
     END IF;
+
+    -- Consorcios (card C4): as 2 cotas do seed do front (store.ts). No front o codigo do grupo esta
+    -- deslocado (carta de 120 mil no GRP-2026-01, cujo limite e 80 mil, com a taxa do GRP-2026-02);
+    -- aqui cada cota fica no grupo cujo limite e taxas batem com os valores, que sao mantidos.
+    -- Taxas copiadas do grupo e total/parcela como calcularPlanoConsorcio.
+    IF NOT EXISTS (SELECT 1 FROM consorcios) THEN
+
+        INSERT INTO consorcios
+            (numero_cota, cliente_id, vendedor_id, administradora, grupo, valor_carta,
+             taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
+             data_adesao, status, tipo_lance, valor_lance, veiculo_id)
+        SELECT d.cota, c.id, f.id, 'AutoSystem Consórcios', g.codigo, d.carta,
+               g.taxa_administracao, g.fundo_reserva, g.seguro, t.total, d.parcelas,
+               ROUND(t.total / d.parcelas, 2),
+               d.adesao, d.status, d.tipo_lance, d.lance, v.id
+        FROM (VALUES
+            (18427, '98765432100', 'Beatriz Ramos',  'GRP-2026-02', 120000.00,  80, CURRENT_DATE - 24,
+             'ativo',       'sem_lance', NULL::numeric, NULL::varchar),
+            (57361, '11144477735', 'Patrícia Gomes', 'GRP-2026-03', 150000.00, 100, CURRENT_DATE - 47,
+             'contemplado', 'livre',     30000.00,      'ASD7P83')
+        ) AS d(cota, cpf, vendedor, grupo, carta, parcelas, adesao, status, tipo_lance, lance, placa)
+        JOIN consorcio_grupos g ON g.codigo = d.grupo
+        CROSS JOIN LATERAL (
+            SELECT ROUND(d.carta * (1 + (g.taxa_administracao + g.fundo_reserva + g.seguro) / 100), 2) AS total
+        ) t
+        JOIN clientes c ON c.cpf = d.cpf
+        LEFT JOIN funcionarios f ON f.nome = d.vendedor
+        LEFT JOIN veiculos v ON v.placa = d.placa;
+
+    END IF;
 END $$;

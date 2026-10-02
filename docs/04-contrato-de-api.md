@@ -448,6 +448,40 @@ financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
 `{financiado, parcela, total, juros, cet_anual, tabela: [{n, parcela, juros, amortizacao, saldo}]}`
 com **todas** as parcelas (a tela mostra as 5 primeiras); `cet_anual` ≈ (1+i)^12 − 1, em fração.
 
+### Consórcios
+
+Card C4 (implementado). Cotas de consórcio em **grupos** (dado de referência). Taxas, total e
+parcela **não vêm do cliente**: as taxas são as do grupo (copiadas para a cota na adesão) e
+`valor_total_plano` = carta + carta×adm% + carta×fundo% + carta×seguro%; `valor_parcela` =
+total / parcelas (2 casas) — `calcularPlanoConsorcio` do front.
+
+| Método | Rota | Quem | Notas |
+|---|---|---|---|
+| `GET` | `/api/consorcios/grupos` | todos | `{codigo, descricao, limite_carta, taxa_administracao, fundo_reserva, seguro}` (taxas em %), do menor limite ao maior |
+| `GET` | `/api/consorcios` | todos, *filtra vendedor* | `data_adesao` desc, id desc. Vendedor vê só as cotas dele |
+| `POST` | `/api/consorcios` | todos, *força vendedor* | `201`. `numero_cota` sorteado (5 dígitos, único); `valor_lance` nulo quando `sem_lance`; `veiculo_id` nulo |
+| `PUT` | `/api/consorcios/{id}` | todos, *força vendedor* | Mesmo corpo e regras; recalcula taxas/total/parcela; `numero_cota` e `veiculo_id` não mudam. Vendedor alterando cota de outro → `403`. Encerrada → `409` "Consórcios encerrados não podem ser alterados." |
+| `DELETE` | `/api/consorcios/{id}` | admin, gerente | `204` · `404` "Consórcio não encontrado." · `409` "Consórcios contemplados ou encerrados não podem ser excluídos." |
+
+Corpo: `{cliente_id, vendedor, administradora, grupo, valor_carta, parcelas, data_adesao, status,
+tipo_lance, valor_lance}`. `status` inicial ∈ (`em_analise`\|`ativo`\|`contemplado`), padrão
+`em_analise`; no `PUT` aceita também `cancelado` (`encerrado` não se escolhe). `tipo_lance` ∈
+(`sem_lance`\|`livre`\|`fixo`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
+`vendedor`: nome de um vendedor ativo (admin/gerente; obrigatório) — o vendedor logado é sempre ele
+mesmo. Regras (`422` no campo, mensagens da tela): "Selecione um cliente." · "Selecione um
+vendedor." · "Informe a administradora." · "Selecione um grupo de consórcio." · "Informe o valor da
+carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a quantidade de parcelas." ·
+"Informe a data de adesão." · "Informe o valor do lance.". `404` cliente.
+
+```json
+{ "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor": "Beatriz Ramos",
+  "administradora": "AutoSystem Consórcios", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
+  "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
+  "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04", "status": "ativo",
+  "tipo_lance": "sem_lance", "valor_lance": null, "veiculo_id": null,
+  "cliente": { "id": 5, "nome": "Letícia Barbosa Faria" } }
+```
+
 ## Paginação — decisão pendente
 
 O protótipo renderiza a lista inteira, sem paginação. Com 15 veículos funciona; com 300 a
