@@ -269,6 +269,8 @@ public class GlobalExceptionHandler {
             pd.setProperty("campos", Map.of("cpf", msg));
         } else if (detalhe.contains("venda_unica_por_veiculo")) {
             pd.setProperty("erro", "Este veículo já foi vendido.");
+        } else if (detalhe.contains("idx_financiamentos_veiculo_ativo")) {
+            pd.setProperty("erro", "Este veículo já possui um financiamento ativo.");
         } else {
             pd.setProperty("erro", "Operação viola uma restrição de integridade (registro duplicado ou em uso).");
         }

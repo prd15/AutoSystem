@@ -60,6 +60,10 @@ public class SegurancaConfig {
                         .requestMatchers(HttpMethod.POST, "/api/veiculos/**").hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.PUT, "/api/veiculos/**").hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.DELETE, "/api/veiculos/**").hasAnyRole("ADMIN", "GERENTE")
+                        // Financiamentos: registrar parcela e mudar status do contrato (listar,
+                        // registrar e simular seguem liberados aos tres perfis)
+                        .requestMatchers(HttpMethod.PATCH, "/api/financiamentos/*/parcela",
+                                "/api/financiamentos/*/status").hasAnyRole("ADMIN", "GERENTE")
                         // So admin
                         .requestMatchers("/api/usuarios/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracoes/**").hasRole("ADMIN")

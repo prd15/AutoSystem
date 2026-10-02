@@ -407,17 +407,46 @@ ligadas; `gerada` = soma de todos; `paga`/`pendente` por status; `itens` no form
 `GET /api/lancamentos` (ordem `data` desc). O pagamento trava as linhas (`FOR UPDATE`): duas
 chamadas simultâneas não pagam nem somam a mesma comissão duas vezes.
 
-### Financiamentos — cards C3/C4 (pendente)
+### Financiamentos
 
-| Método | Rota | Notas |
-|---|---|---|
-| `GET` | `/api/financiamentos` | Ordenado por início decrescente; inclui veículo e cliente |
-| `POST` | `/api/financiamentos` | Servidor calcula `valor_parcela` pela Tabela Price — nunca aceitar o valor do cliente |
-| `PATCH` | `/api/financiamentos/{id}/parcela` | Incrementa `parcelas_pagas`, respeitando o total |
-| `POST` | `/api/financiamentos/simular` | Sem gravar: devolve parcela, total, juros, CET e tabela de amortização |
+Card C3 (implementado). Contrato de financiamento pela **Tabela Price**: `valor_parcela` e
+`valor_total_financiamento` são **sempre calculados no servidor** (nunca aceitos do cliente) —
+parcela = P·i / (1 − (1+i)^−n) (taxa 0 → P/n) com 2 casas; total = parcela × n.
 
-A simulação pode continuar no front (a fórmula é curta e está em `lib/financeiro.ts`), mas
-o **registro do contrato** tem que recalcular no servidor. Valor de parcela é dinheiro.
+| Método | Rota | Quem | Notas |
+|---|---|---|---|
+| `GET` | `/api/financiamentos` | todos, *filtra vendedor* | `inicio` desc, id desc. Vendedor vê só os contratos dele (por `vendedor_id`) |
+| `POST` | `/api/financiamentos` | todos, *força vendedor* | Cadastra o contrato (`201`). Vendedor logado registra sempre em nome próprio |
+| `PATCH` | `/api/financiamentos/{id}/parcela` | admin, gerente | +1 em `parcelas_pagas`; na última, `quitado`, senão `ativo`. Cancelado/quitado/completo → `409` |
+| `PATCH` | `/api/financiamentos/{id}/status` | admin, gerente | Corpo `{status}` (`em_analise`\|`aprovado`\|`ativo`\|`cancelado`). `quitado` → `422` (só pela última parcela); contrato quitado/cancelado → `409` "Este contrato não pode mais mudar de status." |
+| `POST` | `/api/financiamentos/simular` | todos | Não grava. Mesmas contas de `lib/financeiro.ts#simular` |
+
+Corpo do `POST`: `{cliente_id, veiculo_id, vendedor, banco, valor_veiculo, entrada, valor_financiado,
+parcelas, taxa_mensal, inicio, status}`. `taxa_mensal` é **fração mensal** (`0.0189` = 1,89% a.m.).
+`vendedor` é o nome (admin/gerente; precisa ser um vendedor ativo — `422` `campos.vendedor`) ou nulo.
+`status` inicial ∈ (`em_analise`\|`aprovado`\|`ativo`), padrão `em_analise`. Regras (`422` no campo,
+mensagens do front): "Informe um valor de veículo válido." · "A entrada deve ser menor que o valor
+do veículo." · "O valor financiado deve ser maior que zero." · "O valor financiado deve corresponder
+ao valor do veículo menos a entrada." (tolerância 0,01) · "Selecione uma quantidade de parcelas
+válida." (12, 24, 36, 48, 60, 72) · "A taxa mensal não pode ser negativa.". `404` cliente/veículo ·
+`409` "Este veículo já possui um financiamento ativo." (existe contrato não cancelado do veículo).
+
+```json
+{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor": "Patrícia Gomes", "banco": "Itaú",
+  "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
+  "taxa_mensal": 0.018900, "valor_parcela": 2693.56, "valor_total_financiamento": 129290.88,
+  "inicio": "2026-09-05", "parcelas_pagas": 1, "status": "ativo",
+  "veiculo": { "id": 3, "marca": "Volkswagen", "modelo": "Nivus Highline", "ano": 2022, "cor": "Branco", "placa": "SDF4J77" },
+  "cliente": { "id": 1, "nome": "Marina Alves Ribeiro" } }
+```
+
+A resposta traz os campos do contrato como o `store.ts` usa **e** `veiculo`/`cliente` embutidos
+(formato do `FinanciamentoDTO` de `frontend/src/api/tipos.ts`) — as duas formas do front atendidas.
+
+Simulação — corpo `{valor_veiculo, entrada, parcelas, taxa_mensal}`, mesmas validações (menos a do
+financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
+`{financiado, parcela, total, juros, cet_anual, tabela: [{n, parcela, juros, amortizacao, saldo}]}`
+com **todas** as parcelas (a tela mostra as 5 primeiras); `cet_anual` ≈ (1+i)^12 − 1, em fração.
 
 ## Paginação — decisão pendente
 

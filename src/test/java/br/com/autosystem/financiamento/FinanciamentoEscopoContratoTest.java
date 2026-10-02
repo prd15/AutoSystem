@@ -1,0 +1,140 @@
+package br.com.autosystem.financiamento;
+
+import br.com.autosystem.IntegracaoTest;
+import br.com.autosystem.usuario.Perfil;
+import br.com.autosystem.usuario.Usuario;
+import br.com.autosystem.usuario.UsuarioRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// Financiamentos por perfil, com o filtro de segurança LIGADO e login de verdade: vendedor só vê e
+// registra os próprios contratos; registrar parcela é de admin/gerente.
+@AutoConfigureMockMvc
+class FinanciamentoEscopoContratoTest extends IntegracaoTest {
+
+    @Autowired
+    MockMvc mockMvc;
+    @Autowired
+    UsuarioRepository usuarioRepository;
+    @Autowired
+    PasswordEncoder passwordEncoder;
+
+    private Long cliente;
+    private Long contratoDaBeatriz;
+
+    @BeforeEach
+    void seed() {
+        Long alan = vendedorAtivo("Alan Ferreira");
+        Long beatriz = vendedorAtivo("Beatriz Ramos");
+        conta("alan@autosystem.com.br", Perfil.VENDEDOR, alan);
+        conta("gerente@autosystem.com.br", Perfil.GERENTE, null);
+
+        cliente = jdbc.queryForObject(
+                "INSERT INTO clientes (nome, cpf, telefone) VALUES ('Cliente X', '52998224725', '34999990000') RETURNING id",
+                Long.class);
+        contrato(veiculo("AAA0001"), alan);
+        contratoDaBeatriz = contrato(veiculo("BBB0002"), beatriz);
+    }
+
+    private void conta(String email, Perfil perfil, Long funcionarioId) {
+        Usuario u = new Usuario();
+        u.setNome("Conta " + email);
+        u.setEmail(email);
+        u.setSenha(passwordEncoder.encode("123456"));
+        u.setPerfil(perfil);
+        u.setAtivo(true);
+        u.setFuncionarioId(funcionarioId);
+        usuarioRepository.save(u);
+    }
+
+    private Long veiculo(String placa) {
+        return jdbc.queryForObject("""
+                INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, placa, status)
+                VALUES ('Honda', 'Civic', 2022, 'Prata', 1000, 100000.00, ?, 'disponivel') RETURNING id""",
+                Long.class, placa);
+    }
+
+    private Long contrato(Long veiculoId, Long vendedorId) {
+        return jdbc.queryForObject("""
+                INSERT INTO financiamentos (cliente_id, veiculo_id, vendedor_id, banco, valor_veiculo, entrada,
+                    valor_financiado, parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio,
+                    parcelas_pagas, status)
+                VALUES (?, ?, ?, 'Itaú', 100000.00, 20000.00, 80000.00, 48, 0.0189, 2400.00, 115200.00,
+                    DATE '2026-10-05', 0, 'ativo') RETURNING id""",
+                Long.class, cliente, veiculoId, vendedorId);
+    }
+
+    private MockHttpSession login(String email) throws Exception {
+        return (MockHttpSession) mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","senha":"123456"}""".formatted(email)))
+                .andExpect(status().isOk())
+                .andReturn().getRequest().getSession();
+    }
+
+    @Test
+    void vendedor_listaSoOsPropriosContratos() throws Exception {
+        mockMvc.perform(get("/api/financiamentos").session(login("alan@autosystem.com.br")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].vendedor").value("Alan Ferreira"));
+    }
+
+    @Test
+    void gerente_listaTodosOsContratos() throws Exception {
+        mockMvc.perform(get("/api/financiamentos").session(login("gerente@autosystem.com.br")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void vendedor_registraSempreEmNomeProprio_mesmoInformandoOutroVendedor() throws Exception {
+        String corpo = """
+                {"cliente_id":%d,"veiculo_id":%d,"vendedor":"Beatriz Ramos","banco":"Itaú","valor_veiculo":100000.00,
+                 "entrada":20000.00,"valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"2026-10-05"}
+                """.formatted(cliente, veiculo("CCC0003"));
+
+        mockMvc.perform(post("/api/financiamentos").session(login("alan@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"));
+    }
+
+    @Test
+    void vendedor_naoRegistraParcela_403() throws Exception {
+        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", contratoDaBeatriz)
+                        .session(login("alan@autosystem.com.br")).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void gerente_registraParcela_200() throws Exception {
+        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", contratoDaBeatriz)
+                        .session(login("gerente@autosystem.com.br")).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parcelas_pagas").value(1));
+    }
+
+    @Test
+    void vendedor_podeSimular() throws Exception {
+        mockMvc.perform(post("/api/financiamentos/simular").session(login("alan@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"valor_veiculo":100000.00,"entrada":20000.00,"parcelas":48,"taxa_mensal":0.0189}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.financiado").value(80000.00));
+    }
+}
