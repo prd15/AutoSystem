@@ -292,33 +292,80 @@ export type ClienteEntrada = {
    Vendas
    ---------------------------------------------------------------------------- */
 
+/** Item de GET /api/vendas. `vendedor` é o nome do funcionário vinculado. */
 export type VendaDTO = {
   id: number;
   data_venda: DataISO;
   vendedor: string;
   valor_venda: Decimal;
+  forma_pagamento: TipoPagamentoVenda;
+  financiamento_id: number | null;
+  consorcio_id: number | null;
+  /** valor_venda − preco de tabela: negativo é desconto, positivo é acima da tabela. */
+  diferenca: Decimal;
   veiculo: Pick<
     VeiculoDTO,
     "id" | "marca" | "modelo" | "ano" | "placa" | "preco"
   >;
   cliente: Pick<ClienteDTO, "id" | "nome">;
-  /** valor_venda − preco de tabela. */
-  diferenca?: Decimal;
+  criado_em: DataISO;
 };
+
+/**
+ * GET /api/vendas/{id} e a `venda` da resposta dos POST: o item da listagem
+ * com o contrato e a cota usados (null quando a forma não os usa).
+ */
+export type VendaDetalheDTO = VendaDTO & {
+  financiamento: FinanciamentoVendaDTO | null;
+  consorcio: ConsorcioDTO | null;
+};
+
+/** Cliente da venda: um cadastrado (`cliente_id`) OU um novo (`cliente`), nunca os dois. */
+export type ClienteDaVenda =
+  | { cliente_id: number; cliente?: never }
+  | { cliente: ClienteEntrada; cliente_id?: never };
 
 /**
  * Corpo aceito pelo POST /api/vendas.
  *
- * O cliente deve existir previamente na API. O cadastro rápido deve criar
- * o cliente primeiro e então usar o id retornado no registro da venda.
+ * O cliente novo do cadastro rápido vai embutido em `cliente` e é criado na
+ * mesma transação da venda. `financiamento_id` é obrigatório quando a forma é
+ * financiamento e `consorcio_id` quando é consórcio; à vista não leva nenhum.
  */
-export type VendaEntrada = {
+export type VendaEntrada = ClienteDaVenda & {
   veiculo_id: number;
-  cliente_id: number;
   vendedor: string;
   valor_venda: Decimal;
   data_venda: DataISO;
   forma_pagamento: TipoPagamentoVenda;
+  financiamento_id?: number | null;
+  consorcio_id?: number | null;
+};
+
+/** Contrato criado junto com a venda (POST /api/vendas/com-financiamento). */
+export type FinanciamentoDaVendaEntrada = {
+  banco: string;
+  /** Igual ao valor_venda (tolerância de R$ 0,01). */
+  valor_veiculo: Decimal;
+  entrada: Decimal;
+  parcelas: number;
+  taxa_mensal: Decimal; // 0.0189
+  inicio: DataISO;
+};
+
+/** Corpo do POST /api/vendas/com-financiamento: a forma é sempre financiamento. */
+export type VendaComFinanciamentoEntrada = ClienteDaVenda & {
+  veiculo_id: number;
+  vendedor: string;
+  valor_venda: Decimal;
+  data_venda: DataISO;
+  financiamento: FinanciamentoDaVendaEntrada;
+};
+
+/** Resposta 201 dos POST de venda: a venda e os KPIs já recalculados. */
+export type VendaRegistradaDTO = {
+  venda: VendaDetalheDTO;
+  indicadores: IndicadoresDTO;
 };
 
 /* ----------------------------------------------------------------------------
@@ -431,6 +478,39 @@ export type FinanciamentoDTO = {
     VeiculoDTO,
     "id" | "marca" | "modelo" | "ano" | "cor" | "placa"
   >;
+  cliente: Pick<ClienteDTO, "id" | "nome">;
+};
+
+/** Contrato completo, como GET /api/financiamentos devolve (e o detalhe da venda embute). */
+export type FinanciamentoVendaDTO = FinanciamentoDTO & {
+  cliente_id: number;
+  veiculo_id: number;
+  vendedor: string | null;
+  valor_veiculo: Decimal;
+  valor_total_financiamento: Decimal;
+  status: "em_analise" | "aprovado" | "ativo" | "quitado" | "cancelado";
+};
+
+/** Cota de consórcio, como GET /api/consorcios devolve (e o detalhe da venda embute). */
+export type ConsorcioDTO = {
+  id: number;
+  numero_cota: number;
+  cliente_id: number;
+  vendedor: string | null;
+  administradora: string;
+  grupo: string;
+  valor_carta: Decimal;
+  taxa_administracao: Decimal;
+  fundo_reserva: Decimal;
+  seguro: Decimal;
+  valor_total_plano: Decimal;
+  parcelas: number;
+  valor_parcela: Decimal;
+  data_adesao: DataISO;
+  status: "em_analise" | "ativo" | "contemplado" | "cancelado" | "encerrado";
+  tipo_lance: "sem_lance" | "livre" | "fixo";
+  valor_lance: Decimal | null;
+  veiculo_id: number | null;
   cliente: Pick<ClienteDTO, "id" | "nome">;
 };
 

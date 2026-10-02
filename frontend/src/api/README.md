@@ -32,6 +32,7 @@ padrão e serve como referência para a migração das demais telas.
 | `listarVendas({de, ate})` | `vendasApi.listar(periodo)` | `GET /api/vendas` |
 | `obterVenda(id)` | `vendasApi.obter(id)` | `GET /api/vendas/{id}` |
 | `registrarVenda(dados)` | `vendasApi.registrar(dados)` | `POST /api/vendas` |
+| `registrarVendaComNovoFinanciamento(venda, contrato)` | `vendasApi.registrarComFinanciamento(dados)` | `POST /api/vendas/com-financiamento` |
 | usuários | `usuariosApi.listar(busca)` | `GET /api/usuarios` |
 | obter usuário | `usuariosApi.obter(id)` | `GET /api/usuarios/{id}` |
 | criar usuário | `usuariosApi.criar(dados)` | `POST /api/usuarios` |
