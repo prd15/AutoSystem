@@ -392,12 +392,20 @@ derivado: pendente com `data` (= vencimento) anterior a hoje.
 | `GET /api/financeiro/fluxo-mensal?meses=6` | Últimos N meses até o atual (mês sem movimento incluído), só **pagos**. Item `{mes, rotulo, entradas, saidas, saldo, acumulado}`; `acumulado` = soma corrida desde o 1º mês |
 | `GET /api/financeiro/saidas-por-categoria?de=&ate=` | Só saídas **pagas** do período, somadas por categoria, `{categoria, valor}`, valor desc |
 
-### Comissões — card C2 (pendente)
+### Comissões
+
+Card C2 (implementado). **Admin e gerente** (matriz do B3). Lê os lançamentos de categoria
+`comissao` — gerados por venda, com `vendedor_id`/`venda_id` — sem tabela própria.
 
 | Método | Rota | Notas |
 |---|---|---|
-| `GET` | `/api/comissoes?de=&ate=` | Agrupado por vendedor: vendas, faturamento, gerada, paga, pendente, itens |
-| `POST` | `/api/comissoes/pagar` | Corpo `{ "vendedor": "...", "forma": "pix" }`; quita todas as pendentes **em uma transação**; devolve o total pago |
+| `GET` | `/api/comissoes?de=&ate=` | Comissões do período (sobre `data`) agrupadas pelo nome do vendedor (`"—"` quando não há vendedor), ordem `gerada` desc. Item `{vendedor, vendas, faturamento, gerada, paga, pendente, itens}` |
+| `POST` | `/api/comissoes/pagar` | Corpo `{ "vendedor": "Alan Ferreira", "forma": "pix" }`. Numa transação, **todas** as comissões pendentes do vendedor (qualquer período) viram pagas com a forma e `pago_em` = hoje. `200 { "total_pago": 1800.00 }` — `0.00` se não havia pendente. `422` `campos.vendedor` "Informe o vendedor." · `campos.forma` "Informe como foi pago." (ou forma fora da lista) |
+
+`vendas` = quantidade de lançamentos de comissão; `faturamento` = soma do `valor_venda` das vendas
+ligadas; `gerada` = soma de todos; `paga`/`pendente` por status; `itens` no formato do
+`GET /api/lancamentos` (ordem `data` desc). O pagamento trava as linhas (`FOR UPDATE`): duas
+chamadas simultâneas não pagam nem somam a mesma comissão duas vezes.
 
 ### Financiamentos — cards C3/C4 (pendente)
 
