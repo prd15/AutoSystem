@@ -4,7 +4,6 @@ import br.com.autosystem.IntegracaoTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -12,17 +11,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// Contrato do GET /api/relatorios com o filtro de seguranca LIGADO: formato do JSON (snake_case,
-// dinheiro como numero), validacao das datas e acesso so para admin e gerente.
-@AutoConfigureMockMvc
+// Contrato do GET /api/relatorios (card 84): formato do JSON (snake_case, dinheiro como numero) e
+// validacao das datas. Filtro de seguranca desligado (acesso por perfil no AcessoMatrizContratoTest).
+@AutoConfigureMockMvc(addFilters = false)
 class RelatorioContratoTest extends IntegracaoTest {
 
     @Autowired
     MockMvc mockMvc;
 
     @Test
-    @WithMockUser(roles = "ADMIN")
-    void admin_recebeOFormatoDaTela() throws Exception {
+    void get_devolveOFormatoDaTela() throws Exception {
         Long ana = vendedorAtivo("Ana");
         Long veiculo = jdbc.queryForObject("""
                 INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, status)
@@ -57,8 +55,7 @@ class RelatorioContratoTest extends IntegracaoTest {
     }
 
     @Test
-    @WithMockUser(roles = "GERENTE")
-    void gerente_semParametros_200() throws Exception {
+    void semParametros_200() throws Exception {
         mockMvc.perform(get("/api/relatorios"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.vendas").value(0))
@@ -66,18 +63,6 @@ class RelatorioContratoTest extends IntegracaoTest {
     }
 
     @Test
-    @WithMockUser(roles = "VENDEDOR")
-    void vendedor_403() throws Exception {
-        mockMvc.perform(get("/api/relatorios")).andExpect(status().isForbidden());
-    }
-
-    @Test
-    void semLogin_401() throws Exception {
-        mockMvc.perform(get("/api/relatorios")).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    @WithMockUser(roles = "ADMIN")
     void dataForaDoFormato_400() throws Exception {
         mockMvc.perform(get("/api/relatorios").param("de", "01/09/2026"))
                 .andExpect(status().isBadRequest())
