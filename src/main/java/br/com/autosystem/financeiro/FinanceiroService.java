@@ -1,5 +1,6 @@
 package br.com.autosystem.financeiro;
 
+import br.com.autosystem.commons.RotuloMes;
 import br.com.autosystem.financeiro.dto.FluxoMensalResponse;
 import br.com.autosystem.financeiro.dto.ResumoFinanceiroResponse;
 import br.com.autosystem.financeiro.dto.SaidaPorCategoriaResponse;
@@ -10,18 +11,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.Month;
-import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 // Agregacoes do painel financeiro (store.resumoFinanceiro/fluxoPorMes/saidasPorCategoria).
 // JdbcClient (SQL parametrizado). "data" = COALESCE(pago_em, vencimento). "Hoje" vem do Clock.
 @Service
 public class FinanceiroService {
-
-    private static final Locale PT_BR = Locale.forLanguageTag("pt-BR");
 
     private final JdbcClient jdbcClient;
     private final Clock clock;
@@ -101,7 +97,7 @@ public class FinanceiroService {
             BigDecimal saidas = (BigDecimal) linha[2];
             BigDecimal saldo = entradas.subtract(saidas);
             acumulado = acumulado.add(saldo);
-            fluxo.add(new FluxoMensalResponse(mes, rotuloMes(mes), entradas, saidas, saldo, acumulado));
+            fluxo.add(new FluxoMensalResponse(mes, RotuloMes.de(mes), entradas, saidas, saldo, acumulado));
         }
         return fluxo;
     }
@@ -125,12 +121,5 @@ public class FinanceiroService {
                         CategoriaLancamento.fromValor(rs.getString("categoria")),
                         rs.getBigDecimal("valor")))
                 .list();
-    }
-
-    // "2026-09" -> "set" (abreviacao pt-BR sem o ponto, como no front).
-    private String rotuloMes(String mes) {
-        int numeroMes = Integer.parseInt(mes.substring(5, 7));
-        String abrev = Month.of(numeroMes).getDisplayName(TextStyle.SHORT, PT_BR).replace(".", "");
-        return abrev.toLowerCase(PT_BR);
     }
 }
