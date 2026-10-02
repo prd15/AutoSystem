@@ -8,6 +8,8 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
+import static br.com.autosystem.commons.Dinheiro.dinheiro;
+
 // Contas da Tabela Price, as mesmas do front (store.parcelaPrice e lib/financeiro.ts#simular), em
 // BigDecimal: calcula com precisão alta e só arredonda (2 casas, HALF_UP) o que é dinheiro na saída.
 final class TabelaPrice {
@@ -59,9 +61,5 @@ final class TabelaPrice {
         BigDecimal cetAnual = BigDecimal.ONE.add(taxa).pow(12, MC).subtract(BigDecimal.ONE);
         return new SimulacaoResponse(dinheiro(financiado), dinheiro(parcela), dinheiro(total),
                 dinheiro(total.subtract(financiado)), cetAnual.setScale(6, RoundingMode.HALF_UP), tabela);
-    }
-
-    private static BigDecimal dinheiro(BigDecimal valor) {
-        return valor.setScale(2, RoundingMode.HALF_UP);
     }
 }
