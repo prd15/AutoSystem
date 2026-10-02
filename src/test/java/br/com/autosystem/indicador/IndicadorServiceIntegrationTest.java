@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -25,6 +26,10 @@ class IndicadorServiceIntegrationTest extends IntegracaoTest {
 
     @Autowired
     IndicadorService service;
+    // "Hoje" do mesmo Clock (America/Sao_Paulo) do servico: com LocalDate.now() do sistema, o
+    // teste vira o mes antes do servico perto da meia-noite do ultimo dia.
+    @Autowired
+    Clock clock;
     @Autowired
     VeiculoRepository veiculoRepository;
     @Autowired
@@ -66,7 +71,7 @@ class IndicadorServiceIntegrationTest extends IntegracaoTest {
 
     @Test
     void indicadores_refletemEstoqueEVendasDoMes() {
-        LocalDate hoje = LocalDate.now();
+        LocalDate hoje = LocalDate.now(clock);
         salvarVeiculo("Honda", StatusVeiculo.DISPONIVEL, "100000.00");
         salvarVeiculo("Toyota", StatusVeiculo.DISPONIVEL, "120000.00");
         salvarVeiculo("Fiat", StatusVeiculo.RESERVADO, "70000.00");
@@ -91,7 +96,7 @@ class IndicadorServiceIntegrationTest extends IntegracaoTest {
     @Test
     void faturamentoMensal_retornaSeisMeses_comMesesVaziosZerados() {
         Cliente c = salvarCliente("22222222222");
-        registrarVenda(salvarVeiculo("Honda", StatusVeiculo.DISPONIVEL, "100000.00"), c, "95000.00", LocalDate.now());
+        registrarVenda(salvarVeiculo("Honda", StatusVeiculo.DISPONIVEL, "100000.00"), c, "95000.00", LocalDate.now(clock));
 
         List<FaturamentoMensal> serie = service.faturamentoMensal(6);
 

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +27,10 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
 
     @Autowired
     IndicadorService service;
+    // "Hoje" do mesmo Clock (America/Sao_Paulo) do servico: com LocalDate.now() do sistema, o
+    // teste vira o mes antes do servico perto da meia-noite do ultimo dia.
+    @Autowired
+    Clock clock;
     @Autowired
     VeiculoRepository veiculoRepository;
     @Autowired
@@ -51,7 +56,7 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
         ana = vendedorAtivo("Ana Souza");
         Long bruno = vendedorAtivo("Bruno Lima");
 
-        LocalDate hoje = LocalDate.now();
+        LocalDate hoje = LocalDate.now(clock);
         venda(ana, "Ana Souza", "AAA0001", hoje);
         venda(ana, "Ana Souza", "AAA0002", hoje);
         venda(bruno, "Bruno Lima", "BBB0003", hoje);
