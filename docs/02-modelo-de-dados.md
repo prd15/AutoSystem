@@ -83,15 +83,19 @@ exibição evita duplicata mascarada. Recomendado: `CHAR(11)`.
 | `id` | number | `BIGSERIAL PK` | |
 | `veiculo_id` | number | `BIGINT NOT NULL REFERENCES veiculos` | obrigatório |
 | `cliente_id` | number | `BIGINT NOT NULL REFERENCES clientes` | obrigatório |
-| `vendedor` | string | `VARCHAR(100) NOT NULL` | nome mantido por compatibilidade com o front |
-| `vendedor_id` | number | `BIGINT NULL REFERENCES funcionarios` | vínculo usado para escopo e autorização |
+| `vendedor_id` | `vendedor` (nome) | `BIGINT NOT NULL REFERENCES funcionarios` | vínculo usado para escopo, autorização e comissão; a API devolve o nome |
 | `valor_venda` | number | `NUMERIC(12,2) NOT NULL` | > 0; pode diferir do preço |
 | `data_venda` | string yyyy-mm-dd | `DATE NOT NULL` | não pode ser futura |
+| `forma_pagamento` | `avista` \| `financiamento` \| `consorcio` | `VARCHAR(13) NOT NULL` + `CHECK` | |
+| `financiamento_id` | number \| null | `BIGINT UNIQUE REFERENCES financiamentos` | só quando a forma é financiamento |
+| `consorcio_id` | number \| null | `BIGINT UNIQUE REFERENCES consorcios` | só quando a forma é consórcio |
 | `criado_em` | — | `TIMESTAMPTZ NOT NULL` | data técnica da inclusão |
 
 `vendedor_id` aponta para `funcionarios`, não para `usuarios`. O funcionário é a entidade de
-negócio; a conta em `usuarios` é uma credencial opcional. A coluna textual `vendedor` permanece
-temporariamente para manter o contrato atual do front e o histórico legível.
+negócio; a conta em `usuarios` é uma credencial opcional. A antiga coluna textual `vendedor` saiu
+na V11, depois de migrar o dado para `vendedor_id` pelo nome. A constraint `venda_forma_coerente`
+garante que a forma e os vínculos batem (à vista sem nenhum, financiamento só com contrato,
+consórcio só com cota).
 
 ## `funcionarios`
 
@@ -273,10 +277,12 @@ SQL fique desatualizada novamente:
 | `V6__usuarios_funcionario.sql` | `usuarios.funcionario_id`, único e opcional |
 | `V7__auditoria_criado_por.sql` | `criado_por` e `atualizado_por` nas tabelas mutáveis |
 | `V8__lancamentos.sql` | lançamentos financeiros e seus índices |
+| `V9__financiamentos.sql` | contratos de financiamento (Tabela Price) |
+| `V10__consorcios.sql` | grupos e cotas de consórcio |
+| `V11__vendas_completas.sql` | vendas só com `vendedor_id` (texto migrado e removido), `forma_pagamento`, `financiamento_id` e `consorcio_id` |
 
 Os enums são persistidos como `VARCHAR` com `CHECK`, conforme a decisão de stack do documento
-[08](08-decisao-stack-back-end.md). `financiamentos` ainda existe somente no protótipo e não tem
-migration no back-end.
+[08](08-decisao-stack-back-end.md).
 
 `venda_unica_por_veiculo` traduz em banco a regra "veículo vendido não pode ser vendido de
 novo". Se a loja precisar registrar recompra e revenda do mesmo carro, essa restrição cai e
