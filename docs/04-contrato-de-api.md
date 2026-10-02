@@ -398,6 +398,38 @@ ser menor que o valor do veículo." · "Selecione uma quantidade de parcelas vá
 
 Meses sem movimento precisam aparecer na série com zero, não sumir.
 
+## Relatórios
+
+### `GET /api/relatorios?de=&ate=`
+
+Admin e gerente (vendedor → `403`). Origem: `relatorios-page.tsx:150-330`. `de` e `ate` são
+opcionais, inclusivos e no formato `yyyy-mm-dd` (fora do formato → `400`); sem os dois, todo o
+período. O período filtra `data_venda` das vendas; o estoque é sempre o atual.
+
+- `ticket_medio` = `faturamento / vendas` em 2 casas; `0` sem venda no período.
+- `veiculos_em_estoque` e `valor_estoque`: veículos com status ≠ `vendido`, sem período.
+- `ranking`: **todos** os funcionários de cargo `vendedor` (ativos ou não, inclusive com 0
+  venda), casados com a venda por `vendedor_id` (nunca pelo nome), ordem `total` desc e nome no
+  empate. `comissao` é o % cadastrado no funcionário. A tela mostra os 5 primeiros.
+- `por_pagamento`: sempre as 3 formas, nesta ordem, mesmo com 0. A "forma mais usada" a tela
+  deriva daqui.
+- Venda registrada para funcionário de outro cargo entra nos totais, mas em nenhuma linha do ranking.
+
+```json
+// GET /api/relatorios?de=2026-09-01&ate=2026-09-30
+{ "vendas": 2, "faturamento": 226500.00, "ticket_medio": 113250.00,
+  "veiculos_em_estoque": 11, "valor_estoque": 1091800.00,
+  "ranking": [
+    { "vendedor_id": 1, "nome": "Patrícia Gomes", "quantidade": 2, "total": 226500.00, "comissao": 1.50 },
+    { "vendedor_id": 2, "nome": "Alan Ferreira",  "quantidade": 0, "total": 0, "comissao": 1.80 }
+  ],
+  "por_pagamento": [
+    { "forma": "avista", "quantidade": 1 },
+    { "forma": "financiamento", "quantidade": 1 },
+    { "forma": "consorcio", "quantidade": 0 }
+  ] }
+```
+
 ## Configurações
 
 Registro **único** da concessionária (dados cadastrais + parâmetros comerciais/financeiros),
