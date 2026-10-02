@@ -400,7 +400,7 @@ Card: `[BACK] Relatórios`. Depende de B1 e D1. Origem: `relatorios-page.tsx:150
 
 `GET /api/relatorios?de=&ate=` (admin, gerente). Filtra vendas por `data_venda` (sem
 parâmetros = tudo). Resposta:
-`{vendas, faturamento, ticket_medio, veiculos_em_estoque, valor_estoque, ranking: [{nome, quantidade, total, comissao}], por_pagamento: [{forma, quantidade}]}`.
+`{vendas, faturamento, ticket_medio, veiculos_em_estoque, valor_estoque, ranking: [{vendedor_id, nome, quantidade, total, comissao}], por_pagamento: [{forma, quantidade}]}`.
 `ticket_medio = faturamento / vendas` (0 sem venda); estoque = status ≠ vendido, sem
 período; `ranking` com **todos** os funcionários cargo vendedor (inclusive 0 vendas), `total`
 desc, `comissao` = % cadastrado; `por_pagamento` sempre com as 3 formas (`avista`,

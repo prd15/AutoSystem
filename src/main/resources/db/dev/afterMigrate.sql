@@ -35,19 +35,6 @@ BEGIN
             ('Eduardo Tavares Melo',  '12345678909', '(11) 97455-1102', 'eduardo.melo@email.com',  CURRENT_DATE - 130),
             ('Letícia Barbosa Faria', '98765432100', '(21) 98771-0034', 'leticia.faria@email.com', CURRENT_DATE - 8);
 
-        -- As quatro vendas e os veiculos vendidos sao os mesmos do front.
-
-        INSERT INTO vendas (veiculo_id, cliente_id, vendedor, valor_venda, data_venda)
-        SELECT v.id, c.id, d.vendedor, d.valor, d.data
-        FROM (VALUES
-            ('SDF4J77', '52998224725', 'Patrícia Gomes', 109500.00, CURRENT_DATE - 6),
-            ('GTR3E18', '16899535009', 'Alan Ferreira',    51000.00, CURRENT_DATE - 38),
-            ('TYU2M67', '11144477735', 'Patrícia Gomes', 117000.00, CURRENT_DATE - 2),
-            ('HJK2Q45', '12345678909', 'Beatriz Ramos',  101900.00, CURRENT_DATE - 95)
-        ) AS d(placa, cpf, vendedor, valor, data)
-        JOIN veiculos v ON v.placa = d.placa
-        JOIN clientes c ON c.cpf = d.cpf;
-
     END IF;
 
     -- Funcionarios (card B1): 4 vendedores + 1 gerente, iguais ao seed do front (store.ts).
@@ -60,10 +47,24 @@ BEGIN
             ('Caio Monteiro',     '45678901243', '(34) 99999-1004', 'caio@autosystem.com.br',     'vendedor', 1.50, 'ativo', DATE '2026-03-20'),
             ('Gerente AutoSystem','56789012354', '(34) 99999-1005', 'gerente@autosystem.com.br',  'gerente',  0.00, 'ativo', DATE '2025-01-06');
 
-        -- Vincula as vendas ja semeadas ao funcionario vendedor, casando pelo nome.
-        UPDATE vendas SET vendedor_id = f.id
-        FROM funcionarios f
-        WHERE f.nome = vendas.vendedor AND vendas.vendedor_id IS NULL;
+    END IF;
+
+    -- As quatro vendas e os veiculos vendidos sao os mesmos do front. Vem depois dos funcionarios
+    -- porque a venda guarda o vendedor por id (V11). Entram a vista; as duas financiadas ganham o
+    -- contrato no bloco de financiamentos, que e semeado depois.
+    IF NOT EXISTS (SELECT 1 FROM vendas) THEN
+
+        INSERT INTO vendas (veiculo_id, cliente_id, vendedor_id, valor_venda, data_venda, forma_pagamento)
+        SELECT v.id, c.id, f.id, d.valor, d.data, 'avista'
+        FROM (VALUES
+            ('SDF4J77', '52998224725', 'Patrícia Gomes', 109500.00, CURRENT_DATE - 6),
+            ('GTR3E18', '16899535009', 'Alan Ferreira',    51000.00, CURRENT_DATE - 38),
+            ('TYU2M67', '11144477735', 'Patrícia Gomes', 117000.00, CURRENT_DATE - 2),
+            ('HJK2Q45', '12345678909', 'Beatriz Ramos',  101900.00, CURRENT_DATE - 95)
+        ) AS d(placa, cpf, vendedor, valor, data)
+        JOIN veiculos v ON v.placa = d.placa
+        JOIN clientes c ON c.cpf = d.cpf
+        JOIN funcionarios f ON f.nome = d.vendedor;
 
     END IF;
 
@@ -238,6 +239,13 @@ BEGIN
         JOIN clientes c ON c.cpf = d.cpf
         JOIN veiculos v ON v.placa = d.placa
         LEFT JOIN funcionarios f ON f.nome = d.vendedor;
+
+        -- As duas vendas do seed pagas por financiamento (as mesmas cuja entrada no caixa tem forma
+        -- financiamento) passam a apontar para o contrato do proprio veiculo.
+        UPDATE vendas SET forma_pagamento = 'financiamento', financiamento_id = fi.id
+        FROM financiamentos fi
+        JOIN veiculos v ON v.id = fi.veiculo_id
+        WHERE fi.veiculo_id = vendas.veiculo_id AND v.placa IN ('SDF4J77', 'HJK2Q45');
 
     END IF;
 

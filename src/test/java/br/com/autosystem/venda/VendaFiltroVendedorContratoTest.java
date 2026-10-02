@@ -108,8 +108,8 @@ class VendaFiltroVendedorContratoTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
-        venda.setVendedor(vendedor.getNome());
-        venda.setVendedorId(vendedor.getId());
+        venda.setVendedor(vendedor);
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         vendaRepository.save(venda);

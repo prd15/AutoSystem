@@ -86,14 +86,20 @@ public class ClienteService {
 
     @Transactional
     public ClienteResponse cadastrar(ClienteRequest req) {
+        // Cliente novo nao tem venda -> derivados triviais (0 / 0.00 / null).
+        return ClienteResponse.semCompras(criar(req));
+    }
+
+    // Mesmas regras do POST /api/clientes, devolvendo a entidade: e o cadastro rapido dentro da
+    // venda (card D1), que roda na transacao da venda (se ela falhar, o cliente tambem e desfeito).
+    @Transactional
+    public Cliente criar(ClienteRequest req) {
         String cpf = soDigitos(req.cpf());
         validarCpfDisponivel(cpf, null);
 
         Cliente cliente = new Cliente();
         aplicar(req, cliente, cpf);
-
-        // Cliente novo nao tem venda -> derivados triviais (0 / 0.00 / null).
-        return ClienteResponse.semCompras(repository.save(cliente));
+        return repository.save(cliente);
     }
 
     @Transactional

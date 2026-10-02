@@ -4,10 +4,12 @@ import br.com.autosystem.IntegracaoTest;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.indicador.dto.IndicadoresResponse;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import br.com.autosystem.venda.FormaPagamentoVenda;
 import br.com.autosystem.venda.Venda;
 import br.com.autosystem.venda.VendaRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +41,7 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
     VendaRepository vendaRepository;
 
     private Cliente cliente;
-    private Long ana;
+    private Funcionario ana;
 
     @BeforeEach
     void seed() {
@@ -53,13 +55,13 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
         Veiculo disp = veiculo("EST0001", StatusVeiculo.DISPONIVEL);
         veiculoRepository.save(disp);
 
-        ana = vendedorAtivo("Ana Souza");
-        Long bruno = vendedorAtivo("Bruno Lima");
+        ana = vendedorAtivoEntidade("Ana Souza");
+        Funcionario bruno = vendedorAtivoEntidade("Bruno Lima");
 
         LocalDate hoje = LocalDate.now(clock);
-        venda(ana, "Ana Souza", "AAA0001", hoje);
-        venda(ana, "Ana Souza", "AAA0002", hoje);
-        venda(bruno, "Bruno Lima", "BBB0003", hoje);
+        venda(ana, "AAA0001", hoje);
+        venda(ana, "AAA0002", hoje);
+        venda(bruno, "BBB0003", hoje);
     }
 
     private Veiculo veiculo(String placa, StatusVeiculo status) {
@@ -75,13 +77,13 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
         return v;
     }
 
-    private void venda(Long vendedorId, String vendedor, String placa, LocalDate data) {
+    private void venda(Funcionario vendedor, String placa, LocalDate data) {
         Veiculo v = veiculoRepository.save(veiculo(placa, StatusVeiculo.VENDIDO));
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
         venda.setVendedor(vendedor);
-        venda.setVendedorId(vendedorId);
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(data);
         vendaRepository.save(venda);
@@ -95,7 +97,7 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
 
     @Test
     void comFiltroDeVendedor_contaSoAsDele_masEstoqueContinuaDaLoja() {
-        IndicadoresResponse r = service.indicadores(EscopoVendas.vinculado(ana, "Ana Souza"));
+        IndicadoresResponse r = service.indicadores(EscopoVendas.vinculado(ana.getId(), ana.getNome()));
         assertThat(r.vendasNoMes()).isEqualTo(2);
         assertThat(r.faturamentoMes()).isEqualByComparingTo("190000.00");
         // Estoque não é filtrado por vendedor: o veiculo disponivel continua contando.
@@ -105,7 +107,7 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
 
     @Test
     void faturamentoMensal_comFiltro_contaSoAsDoVendedor() {
-        var serie = service.faturamentoMensal(1, EscopoVendas.vinculado(ana, "Ana Souza"));
+        var serie = service.faturamentoMensal(1, EscopoVendas.vinculado(ana.getId(), ana.getNome()));
         assertThat(serie).hasSize(1);
         assertThat(serie.get(0).vendas()).isEqualTo(2);
     }

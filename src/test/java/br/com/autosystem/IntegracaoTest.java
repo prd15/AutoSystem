@@ -1,5 +1,7 @@
 package br.com.autosystem;
 
+import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.funcionario.FuncionarioRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,6 +19,8 @@ public abstract class IntegracaoTest {
 
     @Autowired
     protected JdbcTemplate jdbc;
+    @Autowired
+    private FuncionarioRepository funcionarios;
 
     // Vendedor ativo com este nome. Registrar venda exige que o nome resolva para exatamente um
     // vendedor ativo (senao a venda nasceria orfa), entao os testes que registram precisam semear um.
@@ -26,6 +30,11 @@ public abstract class IntegracaoTest {
                 INSERT INTO funcionarios (nome, cpf, telefone, cargo, comissao, status, data_admissao)
                 VALUES (?, ?, '34999990000', 'vendedor', 1.50, 'ativo', DATE '2025-01-01')
                 RETURNING id""", Long.class, nome, cpfSintetico());
+    }
+
+    // O mesmo vendedor ativo, como entidade: e o que a venda guarda (vendas.vendedor_id).
+    protected Funcionario vendedorAtivoEntidade(String nome) {
+        return funcionarios.findById(vendedorAtivo(nome)).orElseThrow();
     }
 
     // CPF e UNIQUE e nao ha validacao de digito no banco: basta ser unico dentro do teste.

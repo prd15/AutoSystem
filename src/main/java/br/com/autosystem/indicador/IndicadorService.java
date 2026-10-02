@@ -52,8 +52,8 @@ public class IndicadorService {
     }
 
     // Filtra-vendedor do card B3, por vendedor_id (card 116), no mesmo escopo de /api/vendas:
-    // admin/gerente veem a loja inteira; vendedor, so as vendas dele; venda sem vendedor_id nao
-    // entra no escopo de nenhum vendedor. O estoque continua sempre da loja toda.
+    // admin/gerente veem a loja inteira; vendedor, so as vendas dele. O estoque continua sempre
+    // da loja toda.
     @Transactional(readOnly = true)
     public IndicadoresResponse indicadores(EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();

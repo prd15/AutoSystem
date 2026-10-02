@@ -9,6 +9,7 @@ import br.com.autosystem.indicador.dto.IndicadoresResponse;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import br.com.autosystem.venda.FormaPagamentoVenda;
 import br.com.autosystem.venda.Venda;
 import br.com.autosystem.venda.VendaRepository;
 import org.junit.jupiter.api.Test;
@@ -61,7 +62,8 @@ class IndicadorServiceIntegrationTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(veiculo);
         venda.setCliente(cliente);
-        venda.setVendedor("Alan");
+        venda.setVendedor(vendedorAtivoEntidade("Alan"));
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal(valor));
         venda.setDataVenda(data);
         vendaRepository.save(venda);

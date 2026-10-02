@@ -13,6 +13,7 @@ import br.com.autosystem.usuario.UsuarioRepository;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import br.com.autosystem.venda.FormaPagamentoVenda;
 import br.com.autosystem.venda.Venda;
 import br.com.autosystem.venda.VendaRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,7 +61,7 @@ class IndicadorEscopoVendedorContratoTest extends IntegracaoTest {
     private Funcionario alan;
 
     // Dois homonimos com uma venda cada (valores diferentes, para a soma indevida aparecer),
-    // uma venda orfa (vendedor_id nulo) e um veiculo em estoque.
+    // e um veiculo em estoque. Venda sem vendedor nao existe desde a V11 (vendedor_id NOT NULL).
     @BeforeEach
     void seed() {
         alan = vendedor("Alan Ferreira", "11111111111");
@@ -80,9 +81,8 @@ class IndicadorEscopoVendedorContratoTest extends IntegracaoTest {
 
         veiculoRepository.save(veiculo("EST0001", StatusVeiculo.DISPONIVEL));
 
-        venda(alan, "Alan Ferreira", "AAA0001", "100000.00");
-        venda(sosia, "Alan Ferreira", "SOS0002", "50000.00");
-        venda(null, "Alan Ferreira", "ORF0003", "70000.00");
+        venda(alan, "AAA0001", "100000.00");
+        venda(sosia, "SOS0002", "50000.00");
     }
 
     @Test
@@ -126,7 +126,7 @@ class IndicadorEscopoVendedorContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$[0].vendas").value(1));
     }
 
-    // Vendedor sem funcionario vinculado nao enxerga venda nenhuma, nem a orfa; o estoque e da loja.
+    // Vendedor sem funcionario vinculado nao enxerga venda nenhuma; o estoque e da loja.
     @Test
     void vendedorSemVinculo_naoVeVendas_masVeOEstoque() throws Exception {
         mockMvc.perform(get("/api/indicadores").session(login("semvinculo@autosystem.com.br")))
@@ -139,17 +139,17 @@ class IndicadorEscopoVendedorContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$[0].vendas").value(0));
     }
 
-    // Admin e gerente veem a loja inteira, inclusive a venda orfa.
+    // Admin e gerente veem a loja inteira: as vendas dos dois homonimos.
     @Test
     void adminEGerente_veemALojaInteira() throws Exception {
         for (String email : new String[]{"admin@autosystem.com.br", "gerente@autosystem.com.br"}) {
             mockMvc.perform(get("/api/indicadores").session(login(email)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.vendas_no_mes").value(3))
-                    .andExpect(jsonPath("$.faturamento_mes").value(220000.00));
+                    .andExpect(jsonPath("$.vendas_no_mes").value(2))
+                    .andExpect(jsonPath("$.faturamento_mes").value(150000.00));
             mockMvc.perform(get("/api/indicadores/faturamento-mensal?meses=1").session(login(email)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$[0].vendas").value(3));
+                    .andExpect(jsonPath("$[0].vendas").value(2));
         }
     }
 
@@ -208,14 +208,13 @@ class IndicadorEscopoVendedorContratoTest extends IntegracaoTest {
         return v;
     }
 
-    // vendedorDaVenda nulo = venda orfa (vendedor_id nulo), com o texto do vendedor preenchido.
-    private void venda(Funcionario vendedorDaVenda, String nomeVendedor, String placa, String valor) {
+    private void venda(Funcionario vendedorDaVenda, String placa, String valor) {
         Veiculo v = veiculoRepository.save(veiculo(placa, StatusVeiculo.VENDIDO));
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
-        venda.setVendedor(nomeVendedor);
-        venda.setVendedorId(vendedorDaVenda != null ? vendedorDaVenda.getId() : null);
+        venda.setVendedor(vendedorDaVenda);
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal(valor));
         // "Hoje" do mesmo Clock do servico, para o teste nao virar o mes perto da meia-noite.
         venda.setDataVenda(LocalDate.now(clock));

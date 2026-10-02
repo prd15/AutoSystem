@@ -102,7 +102,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(corpoVenda(veiculoId, "Beatriz Ramos")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"));
+                .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"));
     }
 
     @Test
@@ -113,7 +113,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(corpoVenda(veiculoId, "Beatriz Ramos")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.vendedor").value("Beatriz Ramos"));
+                .andExpect(jsonPath("$.venda.vendedor").value("Beatriz Ramos"));
     }
 
     // Venda orfa (vendedor_id nulo) sumiria da lista do vendedor legitimo e faltaria para comissao,
@@ -126,7 +126,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(corpoVenda(veiculoId, "Fulano Que Nao Existe")))
                 .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.campos.vendedor").value("Nenhum vendedor ativo com este nome."));
+                .andExpect(jsonPath("$.campos.vendedor").value("Selecione um vendedor ativo cadastrado."));
     }
 
     @Test
@@ -218,6 +218,49 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                 .andExpect(status().isOk());
     }
 
+    // Card D1: o vendedor da venda tem de ser vendedor ativo; o logado que foi desligado nao registra.
+    @Test
+    void vendedorLogadoDesligado_naoRegistraVenda_422() throws Exception {
+        MockHttpSession sessao = login("alan@autosystem.com.br");
+        jdbc.update("UPDATE funcionarios SET status = 'inativo' WHERE nome = 'Alan Ferreira'");
+        Long veiculoId = veiculoDisponivel("GGG0008").getId();
+
+        mockMvc.perform(post("/api/vendas").session(sessao).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVenda(veiculoId, "Alan Ferreira")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor").value("Selecione um vendedor ativo cadastrado."));
+    }
+
+    // A venda com financiamento novo tambem sai no nome do vendedor logado, e o contrato junto.
+    @Test
+    void vendedor_registrandoComFinanciamentoEmNomeDeOutro_vendaEContratoSaemNoNomeDele() throws Exception {
+        Long veiculoId = veiculoDisponivel("HHH0009").getId();
+
+        mockMvc.perform(post("/api/vendas/com-financiamento").session(login("alan@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Beatriz Ramos","valor_venda":100000.00,
+                                 "data_venda":"%s","financiamento":{"banco":"Itaú","valor_veiculo":100000.00,
+                                 "entrada":20000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"2026-10-05"}}"""
+                                .formatted(veiculoId, cliente.getId(), LocalDate.now())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"))
+                .andExpect(jsonPath("$.venda.financiamento.vendedor").value("Alan Ferreira"));
+    }
+
+    // Os indicadores do envelope tem o escopo do GET /api/indicadores: o vendedor ve so os numeros dele.
+    @Test
+    void vendedor_indicadoresDoEnvelope_contamSoAsVendasDele() throws Exception {
+        Long veiculoId = veiculoDisponivel("JJJ0010").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("alan@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVenda(veiculoId, "Alan Ferreira")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.indicadores.vendas_no_mes").value(1));
+    }
+
     private String corpoVenda(Long veiculoId, String vendedor) {
         return """
                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"%s","valor_venda":100000.00,
@@ -278,8 +321,8 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
-        venda.setVendedor(vendedor.getNome());
-        venda.setVendedorId(vendedor.getId());
+        venda.setVendedor(vendedor);
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         return vendaRepository.save(venda);
