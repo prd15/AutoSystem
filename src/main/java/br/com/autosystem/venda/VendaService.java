@@ -2,22 +2,41 @@ package br.com.autosystem.venda;
 
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
+import br.com.autosystem.cliente.ClienteService;
+import br.com.autosystem.cliente.dto.ClienteRequest;
 import br.com.autosystem.commons.exception.AcessoNegadoException;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.configuracao.ConfiguracaoService;
+import br.com.autosystem.consorcio.Consorcio;
+import br.com.autosystem.consorcio.ConsorcioRepository;
+import br.com.autosystem.consorcio.StatusConsorcio;
+import br.com.autosystem.financeiro.FormaPagamento;
+import br.com.autosystem.financeiro.LancamentoService;
+import br.com.autosystem.financeiro.VendaNoCaixa;
+import br.com.autosystem.financiamento.Financiamento;
+import br.com.autosystem.financiamento.FinanciamentoRepository;
+import br.com.autosystem.financiamento.FinanciamentoService;
+import br.com.autosystem.financiamento.StatusFinanciamento;
+import br.com.autosystem.financiamento.dto.FinanciamentoDaVendaRequest;
 import br.com.autosystem.funcionario.Cargo;
 import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
+import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.indicador.IndicadorService;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import br.com.autosystem.venda.dto.ClienteDaVenda;
+import br.com.autosystem.venda.dto.VendaComFinanciamentoRequest;
+import br.com.autosystem.venda.dto.VendaDetalheResponse;
+import br.com.autosystem.venda.dto.VendaRegistradaResponse;
 import br.com.autosystem.venda.dto.VendaRequest;
 import br.com.autosystem.venda.dto.VendaResponse;
 import org.springframework.stereotype.Service;
-import br.com.autosystem.configuracao.ConfiguracaoService;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -25,11 +44,16 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 
+import static br.com.autosystem.commons.Dinheiro.dinheiro;
+
 @Service
 public class VendaService {
 
     private static final String ACESSO_NEGADO_VENDA =
             "Você não tem permissão para acessar uma venda de outro vendedor.";
+    private static final String SEM_VINCULO =
+            "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas.";
+    private static final String VENDEDOR_INVALIDO = "Selecione um vendedor ativo cadastrado.";
 
     private static final LocalDate DATA_MINIMA = LocalDate.of(2000, 1, 1);
     private static final LocalDate DATA_MAXIMA = LocalDate.of(2100, 12, 31);
@@ -43,18 +67,36 @@ public class VendaService {
     private final VendaRepository vendaRepository;
     private final VeiculoRepository veiculoRepository;
     private final ClienteRepository clienteRepository;
+    private final ClienteService clienteService;
     private final FuncionarioRepository funcionarioRepository;
+    private final FinanciamentoRepository financiamentoRepository;
+    private final FinanciamentoService financiamentoService;
+    private final ConsorcioRepository consorcioRepository;
+    private final LancamentoService lancamentoService;
+    private final IndicadorService indicadorService;
     private final ConfiguracaoService configuracaoService;
 
     public VendaService(VendaRepository vendaRepository,
                         VeiculoRepository veiculoRepository,
                         ClienteRepository clienteRepository,
+                        ClienteService clienteService,
                         FuncionarioRepository funcionarioRepository,
+                        FinanciamentoRepository financiamentoRepository,
+                        FinanciamentoService financiamentoService,
+                        ConsorcioRepository consorcioRepository,
+                        LancamentoService lancamentoService,
+                        IndicadorService indicadorService,
                         ConfiguracaoService configuracaoService) {
         this.vendaRepository = vendaRepository;
         this.veiculoRepository = veiculoRepository;
         this.clienteRepository = clienteRepository;
+        this.clienteService = clienteService;
         this.funcionarioRepository = funcionarioRepository;
+        this.financiamentoRepository = financiamentoRepository;
+        this.financiamentoService = financiamentoService;
+        this.consorcioRepository = consorcioRepository;
+        this.lancamentoService = lancamentoService;
+        this.indicadorService = indicadorService;
         this.configuracaoService = configuracaoService;
     }
 
@@ -63,7 +105,7 @@ public class VendaService {
         return listar(de, ate, EscopoVendas.todas());
     }
 
-    // Filtra-vendedor do card B3, agora por vendedor_id. Vendedor sem vinculo nao ve nada.
+    // Filtra-vendedor do card B3, por vendedor_id. Vendedor sem vinculo nao ve nada.
     @Transactional(readOnly = true)
     public List<VendaResponse> listar(LocalDate de, LocalDate ate, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
@@ -90,14 +132,14 @@ public class VendaService {
     }
 
     @Transactional(readOnly = true)
-    public VendaResponse buscarPorId(Long id) {
+    public VendaDetalheResponse buscarPorId(Long id) {
         return buscarPorId(id, EscopoVendas.todas());
     }
 
     // Mesmo escopo da listagem: vendedor so alcanca as proprias vendas; pedir a de outro da 403
     // (e nao 404, que mentiria sobre a venda nao existir). Autorizacao por vendedor_id.
     @Transactional(readOnly = true)
-    public VendaResponse buscarPorId(Long id, EscopoVendas escopo) {
+    public VendaDetalheResponse buscarPorId(Long id, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         // Sem vinculo, nenhuma venda e dele: nega antes de consultar, senao id existente daria 403 e
         // id inexistente daria 404, revelando quais vendas existem.
@@ -106,93 +148,227 @@ public class VendaService {
         }
         Venda venda = vendaRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Venda não encontrada."));
-        if (!alvo.alcanca(venda.getVendedorId())) {
+        if (!alvo.alcanca(venda.getVendedor().getId())) {
             throw new AcessoNegadoException(ACESSO_NEGADO_VENDA);
         }
-        return VendaResponse.from(venda);
+        return VendaDetalheResponse.from(venda);
     }
 
     @Transactional
-    public VendaResponse registrar(VendaRequest req) {
+    public VendaRegistradaResponse registrar(VendaRequest req) {
         return registrar(req, EscopoVendas.todas());
     }
 
-    // Endpoint transacional: registra a venda e muda o veiculo para VENDIDO, tudo ou nada.
-    // escopo irrestrito = admin/gerente, que registram em nome de quem quiserem; escopo vinculado =
-    // vendedor logado, e ai a venda sai obrigatoriamente no nome dele (o campo do corpo e ignorado,
-    // senao daria para transferir a comissao para outra pessoa).
+    // POST /api/vendas (store.registrarVenda, regras e mensagens na mesma ordem). Tudo numa
+    // transacao: cliente novo, venda, veiculo vendido, contrato/cota atualizados, os 2 lancamentos e a
+    // leitura dos indicadores da resposta; qualquer erro desfaz tudo. Escopo irrestrito = admin/gerente, que registram em nome de quem
+    // quiserem; escopo vinculado = vendedor logado, e ai a venda sai obrigatoriamente no nome dele
+    // (o campo do corpo e ignorado, senao daria para transferir a comissao para outra pessoa).
     @Transactional
-    public VendaResponse registrar(VendaRequest req, EscopoVendas escopo) {
-        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
-        // Antes de qualquer consulta: quem nao pode registrar nao descobre por 404/409/422 se o
-        // veiculo existe ou se ja foi vendido.
-        if (alvo.semVinculoDefinido()) {
-            throw new AcessoNegadoException(
-                    "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas.");
+    public VendaRegistradaResponse registrar(VendaRequest req, EscopoVendas escopo) {
+        EscopoVendas alvo = exigirVinculo(escopo);
+        FormaPagamentoVenda forma = req.formaPagamento();
+
+        Veiculo veiculo = veiculoVendavel(req.veiculoId());
+        BigDecimal valorVenda = dinheiro(req.valorVenda());
+        validarDesconto(veiculo.getPreco(), valorVenda, forma);
+        Funcionario vendedor = vendedorDaVenda(req.vendedor(), alvo);
+        Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
+
+        if (forma == FormaPagamentoVenda.AVISTA
+                && (req.financiamentoId() != null || req.consorcioId() != null)) {
+            throw new ValidacaoException("forma_pagamento",
+                    "Venda à vista não deve possuir financiamento ou consórcio vinculado.");
+        }
+        Financiamento financiamento = forma == FormaPagamentoVenda.FINANCIAMENTO
+                ? financiamentoUsavel(req, clienteExistente, vendedor) : null;
+        Consorcio consorcio = forma == FormaPagamentoVenda.CONSORCIO
+                ? consorcioUsavel(req, clienteExistente, valorVenda) : null;
+
+        Cliente cliente = clienteExistente != null ? clienteExistente : clienteService.criar(req.cliente());
+
+        // store.ts:1060-1084: o contrato ganha o vendedor da venda quando nao tinha e passa a ativo;
+        // a cota fica com o veiculo e e encerrada (a carta foi usada).
+        if (financiamento != null) {
+            if (financiamento.getVendedor() == null) {
+                financiamento.setVendedor(vendedor);
+            }
+            financiamento.setStatus(StatusFinanciamento.ATIVO);
+        }
+        if (consorcio != null) {
+            consorcio.setVeiculo(veiculo);
+            consorcio.setStatus(StatusConsorcio.ENCERRADO);
         }
 
-        Veiculo veiculo = veiculoRepository.findById(req.veiculoId())
-                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
-        Cliente cliente = clienteRepository.findById(req.clienteId())
-                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
+        return gravar(veiculo, cliente, vendedor, valorVenda, req.dataVenda(), forma, financiamento, consorcio, alvo);
+    }
 
-        // Regra: veiculo vendido nao pode ser vendido de novo.
+    // POST /api/vendas/com-financiamento (store.registrarVendaComNovoFinanciamento): cria o contrato
+    // (ativo) e a venda financiada por ele, e depois grava igual ao POST /api/vendas. Uma transacao.
+    @Transactional
+    public VendaRegistradaResponse registrarComFinanciamento(VendaComFinanciamentoRequest req, EscopoVendas escopo) {
+        EscopoVendas alvo = exigirVinculo(escopo);
+
+        Veiculo veiculo = veiculoVendavel(req.veiculoId());
+        BigDecimal valorVenda = dinheiro(req.valorVenda());
+        validarDesconto(veiculo.getPreco(), valorVenda, FormaPagamentoVenda.FINANCIAMENTO);
+        Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
+        Funcionario vendedor = vendedorDaVenda(req.vendedor(), alvo);
+
+        // O cliente novo so e criado depois das regras do contrato, como no POST /api/vendas.
+        Financiamento financiamento = financiamentoService.criarParaVenda(req.financiamento(), valorVenda, veiculo,
+                vendedor, () -> clienteExistente != null ? clienteExistente : clienteService.criar(req.cliente()));
+
+        return gravar(veiculo, financiamento.getCliente(), vendedor, valorVenda, req.dataVenda(),
+                FormaPagamentoVenda.FINANCIAMENTO, financiamento, null, alvo);
+    }
+
+    // Antes de qualquer consulta: quem nao pode registrar nao descobre por 404/409/422 se o
+    // veiculo existe ou se ja foi vendido.
+    private static EscopoVendas exigirVinculo(EscopoVendas escopo) {
+        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
+        if (alvo.semVinculoDefinido()) {
+            throw new AcessoNegadoException(SEM_VINCULO);
+        }
+        return alvo;
+    }
+
+    // Trava a linha do veiculo ate o fim da transacao: duas vendas simultaneas do mesmo carro passam
+    // uma de cada vez, e a segunda recebe o 409 abaixo.
+    private Veiculo veiculoVendavel(Long veiculoId) {
+        Veiculo veiculo = veiculoRepository.travarPorId(veiculoId)
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         if (veiculo.getStatus() == StatusVeiculo.VENDIDO) {
             throw new BusinessException("Este veículo já foi vendido.");
         }
+        return veiculo;
+    }
 
-        // Arredonda o dinheiro na entrada (2 casas) para o que grava e o que valida/devolve baterem.
-        BigDecimal valorVenda = req.valorVenda().setScale(2, RoundingMode.HALF_UP);
-        validarDesconto(veiculo.getPreco(), valorVenda, req.formaPagamento());
+    // cliente_id OU cliente (decisao do P.O. de 18/09/2026), nunca os dois nem nenhum: o
+    // @ClienteDaVenda ja barra no controller; aqui vale para quem chama o service direto. Devolve o
+    // cliente existente, ou null quando a venda traz um cliente novo (criado so depois de todas as
+    // regras passarem, para um cadastro rapido nao virar insert desfeito a cada erro de digitacao).
+    private Cliente clienteExistente(Long clienteId, ClienteRequest novo) {
+        String erro = ClienteDaVenda.Validador.erro(clienteId, novo);
+        if (erro != null) {
+            throw new ValidacaoException("cliente_id", erro);
+        }
+        if (clienteId == null) {
+            return null;
+        }
+        return clienteRepository.findById(clienteId)
+                .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
+    }
 
-        // TODO(card D1): forma_pagamento hoje so e usada para validar o desconto; ainda nao e
-        // persistida na venda (a entidade nao tem a coluna). Persistir quando o D1 entrar.
+    // Vendedor da venda: funcionario de cargo vendedor e status ativo. Vendedor logado e sempre ele
+    // proprio (se foi desligado, nao registra); admin/gerente informam o nome, que precisa resolver
+    // para exatamente um vendedor ativo (homonimos sao recusados: a venda nasceria no vendedor errado).
+    private Funcionario vendedorDaVenda(String nomeDoCorpo, EscopoVendas escopo) {
+        if (!escopo.irrestrito()) {
+            return funcionarioRepository.findById(escopo.funcionarioId())
+                    .filter(f -> f.getCargo() == Cargo.VENDEDOR && f.getStatus() == StatusFuncionario.ATIVO)
+                    .orElseThrow(() -> new ValidacaoException("vendedor", VENDEDOR_INVALIDO));
+        }
+        return VendedorAtivo.porNome(
+                funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO),
+                nomeDoCorpo.trim(), VENDEDOR_INVALIDO);
+    }
+
+    // Regras do financiamento existente (store.ts:1025-1067), na ordem do front. Trava o contrato:
+    // duas vendas simultaneas com ele passam uma de cada vez.
+    private Financiamento financiamentoUsavel(VendaRequest req, Cliente clienteExistente, Funcionario vendedor) {
+        if (req.financiamentoId() == null) {
+            throw new ValidacaoException("financiamento_id", "Selecione o financiamento utilizado na venda.");
+        }
+        Financiamento f = financiamentoRepository.travarPorId(req.financiamentoId())
+                .orElseThrow(() -> new EntityNotFoundException("Financiamento não encontrado."));
+        if (!doCliente(f.getCliente(), clienteExistente)) {
+            throw new ValidacaoException("financiamento_id", "O financiamento selecionado pertence a outro cliente.");
+        }
+        if (!f.getVeiculo().getId().equals(req.veiculoId())) {
+            throw new ValidacaoException("financiamento_id", "O financiamento selecionado pertence a outro veículo.");
+        }
+        if (f.getVendedor() != null && !f.getVendedor().getId().equals(vendedor.getId())) {
+            throw new ValidacaoException("financiamento_id", "Este financiamento está vinculado a outro vendedor.");
+        }
+        if (f.getStatus() != StatusFinanciamento.APROVADO && f.getStatus() != StatusFinanciamento.ATIVO) {
+            throw new ValidacaoException("financiamento_id",
+                    "O financiamento precisa estar aprovado ou ativo para concluir a venda.");
+        }
+        if (req.consorcioId() != null) {
+            throw new ValidacaoException("consorcio_id", "Uma venda financiada não pode usar consórcio ao mesmo tempo.");
+        }
+        return f;
+    }
+
+    // Regras da cota de consorcio (store.ts:1069-1110), na ordem do front, com a cota travada.
+    private Consorcio consorcioUsavel(VendaRequest req, Cliente clienteExistente, BigDecimal valorVenda) {
+        if (req.consorcioId() == null) {
+            throw new ValidacaoException("consorcio_id", "Selecione a cota de consórcio utilizada na venda.");
+        }
+        Consorcio c = consorcioRepository.travarPorId(req.consorcioId())
+                .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
+        if (!doCliente(c.getCliente(), clienteExistente)) {
+            throw new ValidacaoException("consorcio_id", "A cota selecionada pertence a outro cliente.");
+        }
+        if (c.getStatus() != StatusConsorcio.CONTEMPLADO) {
+            throw new ValidacaoException("consorcio_id", "Somente uma cota contemplada pode ser utilizada na venda.");
+        }
+        if (c.getVeiculo() != null && !c.getVeiculo().getId().equals(req.veiculoId())) {
+            throw new ValidacaoException("consorcio_id", "Esta cota já está vinculada a outro veículo.");
+        }
+        if (c.getValorCarta().compareTo(valorVenda) < 0) {
+            throw new ValidacaoException("consorcio_id", "O valor da carta de crédito é menor que o valor desta venda.");
+        }
+        if (req.financiamentoId() != null) {
+            throw new ValidacaoException("financiamento_id",
+                    "Uma venda por consórcio não pode usar financiamento ao mesmo tempo.");
+        }
+        return c;
+    }
+
+    // Cliente novo (clienteExistente nulo) ainda nao tem contrato nem cota: tudo e "de outro cliente".
+    private static boolean doCliente(Cliente dono, Cliente clienteExistente) {
+        return clienteExistente != null && dono.getId().equals(clienteExistente.getId());
+    }
+
+    // O que as duas rotas gravam depois das regras (store.ts:1026-1105): a venda, o veiculo vendido
+    // e os lancamentos de caixa (entrada paga + comissao pendente). Devolve o envelope com os
+    // indicadores lidos na mesma transacao, ja com a venda: se a leitura falhar, nada fica gravado
+    // (uma venda salva com resposta 500 levaria o usuario a repetir e receber "ja foi vendido").
+    private VendaRegistradaResponse gravar(Veiculo veiculo, Cliente cliente, Funcionario vendedor,
+                                           BigDecimal valorVenda, LocalDate dataVenda, FormaPagamentoVenda forma,
+                                           Financiamento financiamento, Consorcio consorcio, EscopoVendas escopo) {
         Venda venda = new Venda();
         venda.setVeiculo(veiculo);
         venda.setCliente(cliente);
-        aplicarVendedor(venda, req, alvo);
+        venda.setVendedor(vendedor);
         venda.setValorVenda(valorVenda);
-        venda.setDataVenda(req.dataVenda());
+        venda.setDataVenda(dataVenda);
+        venda.setFormaPagamento(forma);
+        venda.setFinanciamento(financiamento);
+        venda.setConsorcio(consorcio);
         Venda salva = vendaRepository.save(venda);
 
         // Regra: registrar a venda muda o status do veiculo automaticamente.
         veiculo.setStatus(StatusVeiculo.VENDIDO);
 
-        return VendaResponse.from(salva);
+        lancamentoService.registrarVenda(new VendaNoCaixa(
+                salva.getId(), veiculo.getId(), veiculo.getMarca(), veiculo.getModelo(), valorVenda, dataVenda,
+                formaNoCaixa(forma), vendedor.getId(), vendedor.getNome(), vendedor.getComissao()));
+
+        // As consultas dos indicadores sao SQL direto: o flush leva para o banco o que o JPA ainda segura.
+        vendaRepository.flush();
+        return new VendaRegistradaResponse(VendaDetalheResponse.from(salva), indicadorService.indicadores(escopo));
     }
 
-    // Vendedor logado: sempre ele proprio, gravando o vinculo (vendedor_id) e o nome na coluna de
-    // texto, que continua sendo o que o front le ate o card D1.
-    // Admin/gerente escolhem o vendedor pelo corpo, e o vinculo e resolvido pelo nome. Nenhuma venda
-    // nasce orfa: sem vinculo ela sumiria da lista do vendedor legitimo e faltaria para comissao e
-    // lancamento, entao nome que nao resolve para exatamente um vendedor ativo e recusado.
-    private void aplicarVendedor(Venda venda, VendaRequest req, EscopoVendas escopo) {
-        if (!escopo.irrestrito()) {
-            venda.setVendedorId(escopo.funcionarioId());
-            venda.setVendedor(escopo.nomeFuncionario());
-            return;
-        }
-        String nome = req.vendedor().trim();
-        venda.setVendedor(nome);
-        venda.setVendedorId(idDoVendedorAtivo(nome));
-    }
-
-    // TODO(card D1): receber vendedor_id no corpo acaba com a resolucao por nome. Hoje o front
-    // (venda-dialog.tsx) manda o nome, entao mudar o contrato aqui quebraria a tela.
-    private Long idDoVendedorAtivo(String nome) {
-        List<Funcionario> candidatos = funcionarioRepository
-                .findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO)
-                .stream()
-                .filter(f -> nome.equalsIgnoreCase(f.getNome()))
-                .toList();
-        if (candidatos.isEmpty()) {
-            throw new ValidacaoException("vendedor", "Nenhum vendedor ativo com este nome.");
-        }
-        if (candidatos.size() > 1) {
-            throw new ValidacaoException("vendedor",
-                    "Há mais de um vendedor ativo com este nome. Selecione pelo identificador.");
-        }
-        return candidatos.get(0).getId();
+    // Forma da entrada no caixa: financiamento e consorcio se repetem; a vista entra como pix.
+    private static FormaPagamento formaNoCaixa(FormaPagamentoVenda forma) {
+        return switch (forma) {
+            case FINANCIAMENTO -> FormaPagamento.FINANCIAMENTO;
+            case CONSORCIO -> FormaPagamento.CONSORCIO;
+            case AVISTA -> FormaPagamento.PIX;
+        };
     }
 
     // Desconto = preco de tabela menos o valor negociado (so quando ha desconto de fato;
@@ -225,4 +401,5 @@ public class VendaService {
     private String formatarPercentual(BigDecimal valor) {
         return valor.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
     }
+
 }

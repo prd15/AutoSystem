@@ -54,8 +54,8 @@ permissão → `403 { "erro": "Você não tem permissão para acessar este recur
 >
 **Filtra-vendedor:** quando o logado é `vendedor`, `GET /api/vendas` traz só as vendas dele e os
 indicadores (`vendas_no_mes`, `faturamento_mes`, mês anterior e a série mensal) contam só as
-dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. O escopo é pelo nome
-do vendedor (coluna `vendas.vendedor`); o `vendedor_id` será consolidado no card D1.
+dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. A venda guarda o
+vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o nome do funcionário.
 
 **Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações)
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
@@ -223,8 +223,8 @@ Ordem: mais recente primeiro, desempate por id decrescente (`store.ts:444`).
 
 **Escopo por perfil:** vendedor logado recebe só as próprias vendas; admin e gerente recebem todas.
 O vínculo usado é `vendas.vendedor_id` (FK para `funcionarios`), nunca o nome: homônimos são pessoas
-diferentes e renomear um funcionário não muda o que ele enxerga. Venda sem `vendedor_id` não pertence
-a ninguém — invisível para vendedor, visível para admin e gerente. Conta de vendedor sem funcionário
+diferentes e renomear um funcionário não muda o que ele enxerga. Toda venda
+tem `vendedor_id` (NOT NULL desde a V11). Conta de vendedor sem funcionário
 vinculado recebe `403` no detalhe **antes de qualquer consulta**, para que id existente e id
 inexistente respondam igual e não dê para descobrir quais vendas existem.
 
@@ -233,17 +233,24 @@ placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
 ```json
 { "id": 3, "data_venda": "2026-09-07", "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
+  "forma_pagamento": "financiamento", "financiamento_id": 4, "consorcio_id": null,
   "veiculo": { "id": 1, "marca": "Honda", "modelo": "Civic EXL", "ano": 2021, "placa": "RKA2B31", "preco": 129900.00 },
   "cliente": { "id": 2, "nome": "Rodrigo Pacheco Lima" },
-  "diferenca": 0.00 }
+  "diferenca": 0.00, "criado_em": "2026-09-07" }
 ```
+
+`vendedor` é o nome do funcionário vinculado (o banco guarda só `vendedor_id`; renomear o
+funcionário reflete nas vendas dele).
 
 `diferenca` = `valor_venda` − `preco` de tabela: **negativo é desconto**, positivo é ágio e zero é
 venda no preço de tabela. A tela de Vendas usa o sinal para rotular "Desconto" ou "Acima da tabela".
 
 ### `GET /api/vendas/{id}`
 
-Devolve a venda ou `404`. **O mesmo escopo da listagem vale aqui:** vendedor pedindo a venda de
+Devolve a venda ou `404`, com os campos do item da listagem e mais `financiamento` (objeto no
+formato do `GET /api/financiamentos`) e `consorcio` (formato do `GET /api/consorcios`), `null`
+quando a forma de pagamento não os usa — é o que o `venda-detalhes-sheet` exibe.
+**O mesmo escopo da listagem vale aqui:** vendedor pedindo a venda de
 outro recebe `403` (e não `404`, que mentiria sobre a venda não existir):
 
 ```json
@@ -254,40 +261,75 @@ Admin e gerente leem qualquer venda.
 
 ### `POST /api/vendas` — endpoint transacional
 
-Corpo: `veiculo_id`, `cliente_id`, `vendedor`, `valor_venda`, `data_venda`, `forma_pagamento`
-(`avista` | `financiamento` | `consorcio`).
+Origem: `store.registrarVenda` (`store.ts:988`). Todos os perfis; o vendedor logado registra sempre
+em nome próprio. Corpo:
 
-Executa **em uma transação** (`store.ts:398`):
+```json
+{ "veiculo_id": 1, "cliente_id": 2, "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
+  "data_venda": "2026-09-07", "forma_pagamento": "financiamento", "financiamento_id": 4, "consorcio_id": null }
+```
 
-1. Valida que o veículo existe e não está vendido → `409` se estiver
-2. Insere a venda
-3. Atualiza o veículo para `vendido`
-4. Insere lançamento de entrada (categoria `venda`, status `pago`)
-5. Insere lançamento de comissão (categoria `comissao`, 1,5 %, pendente, vence no fim do mês)
+- **Cliente:** `cliente_id` (cadastrado) **ou** `cliente: { nome, cpf, telefone, email }` (cadastro
+  rápido), exatamente um → senão `422` `campos.cliente_id`. O cliente novo passa pelas mesmas
+  validações do `POST /api/clientes` (`422` `campos["cliente.cpf"]` etc.; `409` `campos.cpf` para CPF
+  já cadastrado) e é criado **na mesma transação**: se a venda falhar, ele não fica órfão.
+- **`forma_pagamento`:** `avista` | `financiamento` | `consorcio`. `financiamento_id` só com
+  financiamento, `consorcio_id` só com consórcio.
 
-Resposta `201` com a venda e, idealmente, os indicadores recalculados — a tela atualiza os
-quatro KPIs logo depois.
+Executa **em uma transação** (`store.ts:1026-1105`) — qualquer erro desfaz tudo:
 
-Erros: `409` "Este veículo já foi vendido." · `422` validações · `404` veículo ou cliente
-inexistente.
+1. Cliente novo (quando veio embutido)
+2. A venda (com `vendedor_id`, `forma_pagamento`, `financiamento_id`, `consorcio_id`)
+3. Veículo → `vendido`
+4. Financiamento: vendedor do contrato = vendedor da venda quando vazio; status `ativo`
+5. Consórcio: `veiculo_id` da cota = veículo da venda; status `encerrado`
+6. Lançamento **entrada**: categoria `venda`, "Venda {marca} {modelo}", valor = `valor_venda`,
+   data = `data_venda`, `pago`, forma `financiamento` | `consorcio` | `pix` (à vista = pix)
+7. Lançamento **saída**: categoria `comissao`, "Comissão {vendedor} · {marca} {modelo}", valor =
+   `valor_venda` × comissão % do vendedor (2 casas), vence no último dia do mês da venda,
+   `pendente`, com o vendedor. Vendedor com 0 % não gera comissão (não há o que pagar).
+
+Resposta `201` em envelope, com os KPIs já recalculados (mesmo escopo do `GET /api/indicadores`):
+
+```json
+{ "venda": { "...": "formato do GET /api/vendas/{id}" },
+  "indicadores": { "...": "formato do GET /api/indicadores" } }
+```
+
+Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
+
+| Regra | Resposta |
+|---|---|
+| Veículo inexistente | `404` "Veículo não encontrado." |
+| Veículo já vendido | `409` "Este veículo já foi vendido." |
+| Desconto fora da regra (abaixo) | `422` `campos.valor_venda` |
+| Vendedor não é funcionário de cargo vendedor e ativo | `422` `campos.vendedor` "Selecione um vendedor ativo cadastrado." |
+| Nome de vendedor com homônimo ativo | `422` `campos.vendedor` "Há mais de um vendedor ativo com este nome. Selecione pelo identificador." |
+| Cliente inexistente | `404` "Cliente não encontrado." |
+| À vista com financiamento ou consórcio | `422` `campos.forma_pagamento` "Venda à vista não deve possuir financiamento ou consórcio vinculado." |
+| Financiamento sem id | `422` `campos.financiamento_id` "Selecione o financiamento utilizado na venda." |
+| Financiamento inexistente | `404` "Financiamento não encontrado." |
+| De outro cliente / outro veículo | `422` `campos.financiamento_id` "O financiamento selecionado pertence a outro cliente." / "...a outro veículo." |
+| Vinculado a outro vendedor | `422` `campos.financiamento_id` "Este financiamento está vinculado a outro vendedor." |
+| Não aprovado nem ativo | `422` `campos.financiamento_id` "O financiamento precisa estar aprovado ou ativo para concluir a venda." |
+| Financiamento + consórcio | `422` `campos.consorcio_id` "Uma venda financiada não pode usar consórcio ao mesmo tempo." |
+| Consórcio sem id | `422` `campos.consorcio_id` "Selecione a cota de consórcio utilizada na venda." |
+| Consórcio inexistente | `404` "Consórcio não encontrado." |
+| Cota de outro cliente | `422` `campos.consorcio_id` "A cota selecionada pertence a outro cliente." |
+| Cota não contemplada | `422` `campos.consorcio_id` "Somente uma cota contemplada pode ser utilizada na venda." |
+| Cota ligada a outro veículo | `422` `campos.consorcio_id` "Esta cota já está vinculada a outro veículo." |
+| Carta menor que a venda | `422` `campos.consorcio_id` "O valor da carta de crédito é menor que o valor desta venda." |
+| Consórcio + financiamento | `422` `campos.financiamento_id` "Uma venda por consórcio não pode usar financiamento ao mesmo tempo." |
+
+Com cliente novo, qualquer financiamento ou cota existente é "de outro cliente". `valor_venda` > 0
+com no máximo 2 casas (o servidor arredonda para 2 casas antes de validar e gravar) e `data_venda`
+não futura são validados com os demais campos (`422`).
 
 **Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
 nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
-transferir a comissão; grava-se o `vendedor_id` dele e o nome na coluna de texto. Admin e gerente
-continuam escolhendo o vendedor pelo corpo, e aí o `vendedor_id` é resolvido pelo nome. **Nenhuma
-venda nasce órfã:** nome que não casa com exatamente um vendedor ativo é recusado com `422` em
-`campos.vendedor`, porque sem vínculo a venda sumiria da lista do vendedor legítimo e faltaria para
-comissão e lançamento:
-
-```json
-{ "campos": { "vendedor": "Nenhum vendedor ativo com este nome." } }
-{ "campos": { "vendedor": "Há mais de um vendedor ativo com este nome. Selecione pelo identificador." } }
-```
-
-> Receber `vendedor_id` no corpo, em vez do nome, resolve isso de vez e está no card D1 — hoje o
-> front (`venda-dialog.tsx`) manda o nome. Vendas antigas com `vendedor_id` nulo continuam existindo
-> e seguem invisíveis para vendedor. Conta de vendedor
-sem funcionário vinculado não tem nome para atribuir e recebe `403`:
+transferir a comissão; se ele foi desligado, recebe o `422` de vendedor. Admin e gerente escolhem o
+vendedor pelo corpo, e o `vendedor_id` é resolvido pelo nome entre os vendedores ativos. Conta de
+vendedor sem funcionário vinculado recebe `403` antes de qualquer consulta:
 
 ```json
 { "erro": "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas." }
@@ -303,22 +345,40 @@ tabela — ágio — é sempre livre):
   com 2 casas e vírgula). O teto é lido a cada venda; só o admin altera, e o `PUT /api/configuracoes`
   recusa valor acima de **10 %**, que é o máximo da regra de negócio.
 
-`valor_venda` aceita no máximo 2 casas decimais (o servidor arredonda para 2 casas antes de validar o desconto e gravar; formato inválido → `422`).
-
 > Mensagens idênticas às do front (`store.validarDescontoVenda`), que é a fonte da verdade.
+
+**Concorrência:** a venda trava a linha do veículo (e do contrato ou da cota usados) até o fim da
+transação; duas vendas simultâneas do mesmo carro passam uma de cada vez e a segunda recebe o
+`409`. As constraints `venda_unica_por_veiculo`, `venda_unica_por_financiamento`,
+`venda_unica_por_consorcio` e `venda_forma_coerente` seguram o banco mesmo fora da API.
 
 **Este é o endpoint que define a exigência de banco transacional.**
 
-### `POST /api/clientes` embutido
+### `POST /api/vendas/com-financiamento`
 
-O diálogo de venda pode criar o cliente junto (`venda-dialog.tsx:105`). Duas opções:
+Origem: `store.registrarVendaComNovoFinanciamento` (`store.ts:1193`). Venda criando o financiamento
+na hora. Todos os perfis; vendedor logado registra em nome próprio. Corpo:
 
-- front chama `POST /api/clientes` e depois `POST /api/vendas` — mais simples, mas cria
-  cliente órfão se a venda falhar;
-- `POST /api/vendas` aceita `cliente: { nome, cpf, ... }` no lugar de `cliente_id` e cria os
-  dois na mesma transação — mais correto.
+```json
+{ "veiculo_id": 1, "cliente_id": 2, "vendedor": "Alan Ferreira", "valor_venda": 112000.00,
+  "data_venda": "2026-09-07",
+  "financiamento": { "banco": "Itaú", "valor_veiculo": 112000.00, "entrada": 25000.00,
+                     "parcelas": 48, "taxa_mensal": 0.0189, "inicio": "2026-10-05" } }
+```
 
-Recomendado o segundo.
+`cliente_id` ou `cliente`, como no `POST /api/vendas`. Cria o contrato com status `ativo`
+(`valor_financiado = valor_veiculo − entrada`; parcela pela Tabela Price, 2 casas; total = parcela ×
+n) e a venda com `forma_pagamento = financiamento`; depois grava igual ao `POST /api/vendas`
+(veículo vendido, entrada com forma `financiamento` e comissão). Tudo numa transação; resposta
+`201 { venda, indicadores }`.
+
+Regras extras (na ordem do front; erros de campo em `campos["financiamento.<campo>"]`):
+venda financiada não aceita desconto (`422` `campos.valor_venda`) · "Cliente não encontrado." (`404`)
+· "Selecione o banco do financiamento." · "Informe um valor de veículo válido." · "O valor do veículo
+no financiamento deve ser igual ao valor negociado na venda." (tolerância R$ 0,01) · "A entrada deve
+ser menor que o valor do veículo." · "Selecione uma quantidade de parcelas válida." (12, 24, 36, 48,
+60 ou 72) · "A taxa mensal não pode ser negativa." · "Informe a data da primeira parcela." · `409`
+"Este veículo já possui um financiamento ativo.".
 
 ## Indicadores e séries
 
@@ -337,6 +397,38 @@ Recomendado o segundo.
 ```
 
 Meses sem movimento precisam aparecer na série com zero, não sumir.
+
+## Relatórios
+
+### `GET /api/relatorios?de=&ate=`
+
+Admin e gerente (vendedor → `403`). Origem: `relatorios-page.tsx:150-330`. `de` e `ate` são
+opcionais, inclusivos e no formato `yyyy-mm-dd` (fora do formato → `400`); sem os dois, todo o
+período. O período filtra `data_venda` das vendas; o estoque é sempre o atual.
+
+- `ticket_medio` = `faturamento / vendas` em 2 casas; `0` sem venda no período.
+- `veiculos_em_estoque` e `valor_estoque`: veículos com status ≠ `vendido`, sem período.
+- `ranking`: **todos** os funcionários de cargo `vendedor` (ativos ou não, inclusive com 0
+  venda), casados com a venda por `vendedor_id` (nunca pelo nome), ordem `total` desc e nome no
+  empate. `comissao` é o % cadastrado no funcionário. A tela mostra os 5 primeiros.
+- `por_pagamento`: sempre as 3 formas, nesta ordem, mesmo com 0. A "forma mais usada" a tela
+  deriva daqui.
+- Venda registrada para funcionário de outro cargo entra nos totais, mas em nenhuma linha do ranking.
+
+```json
+// GET /api/relatorios?de=2026-09-01&ate=2026-09-30
+{ "vendas": 2, "faturamento": 226500.00, "ticket_medio": 113250.00,
+  "veiculos_em_estoque": 11, "valor_estoque": 1091800.00,
+  "ranking": [
+    { "vendedor_id": 1, "nome": "Patrícia Gomes", "quantidade": 2, "total": 226500.00, "comissao": 1.50 },
+    { "vendedor_id": 2, "nome": "Alan Ferreira",  "quantidade": 0, "total": 0, "comissao": 1.80 }
+  ],
+  "por_pagamento": [
+    { "forma": "avista", "quantidade": 1 },
+    { "forma": "financiamento", "quantidade": 1 },
+    { "forma": "consorcio", "quantidade": 0 }
+  ] }
+```
 
 ## Configurações
 

@@ -39,8 +39,8 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
         Long veiculoId = novoVeiculo();
         Long clienteId = novoCliente();
         vendaService.registrar(new VendaRequest(
-                veiculoId, clienteId, "Alan Ferreira", new BigDecimal("95000.00"),
-                LocalDate.of(2026, 9, 3), FormaPagamentoVenda.AVISTA));
+                veiculoId, clienteId, null, "Alan Ferreira", new BigDecimal("95000.00"),
+                LocalDate.of(2026, 9, 3), FormaPagamentoVenda.AVISTA, null, null));
 
         mockMvc.perform(delete("/api/veiculos/{id}", veiculoId))
                 .andExpect(status().isConflict())

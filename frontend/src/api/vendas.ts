@@ -1,7 +1,14 @@
 import { api } from "./client";
-import type { DataISO, VendaDTO, VendaEntrada } from "./tipos";
+import type {
+  DataISO,
+  VendaComFinanciamentoEntrada,
+  VendaDTO,
+  VendaDetalheDTO,
+  VendaEntrada,
+  VendaRegistradaDTO,
+} from "./tipos";
 
-/** Equivalentes no protótipo: store.listarVendas, registrarVenda. */
+/** Equivalentes no protótipo: store.listarVendas, registrarVenda, registrarVendaComNovoFinanciamento. */
 export const vendasApi = {
   /** GET /api/vendas?de=&ate= — mais recente primeiro, com veículo e cliente embutidos. */
   listar: (
@@ -9,15 +16,23 @@ export const vendasApi = {
     signal?: AbortSignal,
   ) => api.get<VendaDTO[]>("/vendas", periodo, signal),
 
-  /** GET /api/vendas/{id} — detalhe de uma venda sem precisar varrer a listagem. */
+  /** GET /api/vendas/{id} — detalhe com o financiamento e o consórcio usados. */
   obter: (id: number, signal?: AbortSignal) =>
-    api.get<VendaDTO>(`/vendas/${id}`, undefined, signal),
+    api.get<VendaDetalheDTO>(`/vendas/${id}`, undefined, signal),
 
   /**
-   * POST /api/vendas — registra a venda e marca o veículo como vendido.
-   * O cliente deve existir previamente e `forma_pagamento` é obrigatória.
-   *
-   * O backend responde diretamente com a venda criada.
+   * POST /api/vendas — registra a venda (à vista, financiamento existente ou
+   * consórcio), com cliente cadastrado ou novo, numa única transação: veículo
+   * vendido, contrato/cota atualizados, entrada no caixa e comissão.
+   * Responde `{ venda, indicadores }` para a tela atualizar os KPIs.
    */
-  registrar: (dados: VendaEntrada) => api.post<VendaDTO>("/vendas", dados),
+  registrar: (dados: VendaEntrada) =>
+    api.post<VendaRegistradaDTO>("/vendas", dados),
+
+  /**
+   * POST /api/vendas/com-financiamento — cria o financiamento (ativo) e a
+   * venda financiada por ele na mesma transação.
+   */
+  registrarComFinanciamento: (dados: VendaComFinanciamentoEntrada) =>
+    api.post<VendaRegistradaDTO>("/vendas/com-financiamento", dados),
 };

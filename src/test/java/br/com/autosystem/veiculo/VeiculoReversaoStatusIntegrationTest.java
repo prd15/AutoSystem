@@ -59,8 +59,8 @@ class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
         vendedorAtivo("Alan Ferreira");
         Long veiculoId = novoVeiculoDisponivel();
         Long clienteId = novoCliente();
-        vendaService.registrar(new VendaRequest(veiculoId, clienteId, "Alan Ferreira",
-                new BigDecimal("95000.00"), LocalDate.now(), FormaPagamentoVenda.AVISTA));
+        vendaService.registrar(new VendaRequest(veiculoId, clienteId, null, "Alan Ferreira",
+                new BigDecimal("95000.00"), LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null));
 
         String corpo = "{\"marca\":\"Honda\",\"modelo\":\"Civic\",\"ano\":2022,\"cor\":\"Prata\","
                 + "\"quilometragem\":1000,\"preco\":100000.00,\"placa\":\"\",\"status\":\"disponivel\"}";

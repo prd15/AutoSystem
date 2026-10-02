@@ -6,6 +6,7 @@ import br.com.autosystem.cliente.ClienteRepository;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
+import br.com.autosystem.venda.FormaPagamentoVenda;
 import br.com.autosystem.venda.Venda;
 import br.com.autosystem.venda.VendaRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -205,7 +206,8 @@ class LancamentoContratoTest extends IntegracaoTest {
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(c);
-        venda.setVendedor("Alan Ferreira");
+        venda.setVendedor(vendedorAtivoEntidade("Alan Ferreira"));
+        venda.setFormaPagamento(FormaPagamentoVenda.AVISTA);
         venda.setValorVenda(new BigDecimal("100000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         return vendaRepository.save(venda).getId();

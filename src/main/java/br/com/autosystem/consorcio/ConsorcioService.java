@@ -19,11 +19,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
+
+import static br.com.autosystem.commons.Dinheiro.dinheiro;
 
 // Consórcios (card C4). Regras e mensagens de consorcio-sheet.tsx; taxas sempre do grupo e total/
 // parcela calculados aqui (calcularPlanoConsorcio). Vendedor logado vê, registra e altera só as
@@ -188,9 +189,5 @@ public class ConsorcioService {
             }
         }
         throw new BusinessException("Não há números de cota disponíveis.");
-    }
-
-    private static BigDecimal dinheiro(BigDecimal valor) {
-        return valor.setScale(2, RoundingMode.HALF_UP);
     }
 }
