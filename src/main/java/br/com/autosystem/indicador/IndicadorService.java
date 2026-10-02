@@ -1,5 +1,6 @@
 package br.com.autosystem.indicador;
 
+import br.com.autosystem.commons.security.EscopoVendas;
 import br.com.autosystem.indicador.dto.EstoquePorMarca;
 import br.com.autosystem.indicador.dto.FaturamentoMensal;
 import br.com.autosystem.indicador.dto.IndicadoresResponse;
@@ -7,6 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Types;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
@@ -32,27 +34,29 @@ public class IndicadorService {
               (SELECT COALESCE(SUM(preco), 0) FROM veiculos WHERE status <> 'vendido')         AS valor_estoque,
               (SELECT count(*) FROM vendas
                  WHERE data_venda >= :inicioMes AND data_venda < :proximoMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS vendas_no_mes,
+                   AND (:irrestrito OR vendedor_id = :vendedorId))                            AS vendas_no_mes,
               (SELECT count(*) FROM vendas
                  WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS vendas_mes_anterior,
+                   AND (:irrestrito OR vendedor_id = :vendedorId))                            AS vendas_mes_anterior,
               (SELECT COALESCE(SUM(valor_venda), 0) FROM vendas
                  WHERE data_venda >= :inicioMes AND data_venda < :proximoMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS faturamento_mes,
+                   AND (:irrestrito OR vendedor_id = :vendedorId))                            AS faturamento_mes,
               (SELECT COALESCE(SUM(valor_venda), 0) FROM vendas
                  WHERE data_venda >= :inicioMesAnterior AND data_venda < :inicioMes
-                   AND (CAST(:vendedor AS text) IS NULL OR vendedor = :vendedor))              AS faturamento_mes_anterior
+                   AND (:irrestrito OR vendedor_id = :vendedorId))                            AS faturamento_mes_anterior
             """;
 
     @Transactional(readOnly = true)
     public IndicadoresResponse indicadores() {
-        return indicadores(null);
+        return indicadores(EscopoVendas.todas());
     }
 
-    // vendedor: null = loja inteira; caso contrario, so as vendas do vendedor (o estoque
-    // continua da loja toda). Filtra-vendedor do card B3.
+    // Filtra-vendedor do card B3, por vendedor_id (card 116), no mesmo escopo de /api/vendas:
+    // admin/gerente veem a loja inteira; vendedor, so as vendas dele; venda sem vendedor_id nao
+    // entra no escopo de nenhum vendedor. O estoque continua sempre da loja toda.
     @Transactional(readOnly = true)
-    public IndicadoresResponse indicadores(String vendedor) {
+    public IndicadoresResponse indicadores(EscopoVendas escopo) {
+        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         LocalDate inicioMes = LocalDate.now(clock).withDayOfMonth(1);
         LocalDate proximoMes = inicioMes.plusMonths(1);
         LocalDate inicioMesAnterior = inicioMes.minusMonths(1);
@@ -61,7 +65,8 @@ public class IndicadorService {
                 .param("inicioMes", inicioMes)
                 .param("proximoMes", proximoMes)
                 .param("inicioMesAnterior", inicioMesAnterior)
-                .param("vendedor", vendedor)
+                .param("irrestrito", alvo.irrestrito())
+                .param("vendedorId", alvo.funcionarioId(), Types.BIGINT)
                 .query((rs, n) -> new IndicadoresResponse(
                         rs.getLong("veiculos_em_estoque"),
                         rs.getLong("disponiveis"),
@@ -80,18 +85,19 @@ public class IndicadorService {
                    COUNT(v.id)                          AS vendas
             FROM generate_series(CAST(:inicio AS timestamp), CAST(:fim AS timestamp), interval '1 month') AS m(mes)
             LEFT JOIN vendas v ON date_trunc('month', v.data_venda) = m.mes
-                 AND (CAST(:vendedor AS text) IS NULL OR v.vendedor = :vendedor)
+                 AND (:irrestrito OR v.vendedor_id = :vendedorId)
             GROUP BY m.mes
             ORDER BY m.mes
             """;
 
     @Transactional(readOnly = true)
     public List<FaturamentoMensal> faturamentoMensal(int meses) {
-        return faturamentoMensal(meses, null);
+        return faturamentoMensal(meses, EscopoVendas.todas());
     }
 
     @Transactional(readOnly = true)
-    public List<FaturamentoMensal> faturamentoMensal(int meses, String vendedor) {
+    public List<FaturamentoMensal> faturamentoMensal(int meses, EscopoVendas escopo) {
+        EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         int n = meses <= 0 ? 6 : meses;
         LocalDate inicioMes = LocalDate.now(clock).withDayOfMonth(1);
         LocalDate inicio = inicioMes.minusMonths(n - 1L);
@@ -99,7 +105,8 @@ public class IndicadorService {
         return jdbcClient.sql(SQL_FATURAMENTO_MENSAL)
                 .param("inicio", inicio)
                 .param("fim", inicioMes)
-                .param("vendedor", vendedor)
+                .param("irrestrito", alvo.irrestrito())
+                .param("vendedorId", alvo.funcionarioId(), Types.BIGINT)
                 .query((rs, r) -> new FaturamentoMensal(
                         rs.getString("mes"),
                         rs.getBigDecimal("faturamento"),

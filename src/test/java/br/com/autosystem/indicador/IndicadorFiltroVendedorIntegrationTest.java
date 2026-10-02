@@ -3,6 +3,7 @@ package br.com.autosystem.indicador;
 import br.com.autosystem.IntegracaoTest;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
+import br.com.autosystem.commons.security.EscopoVendas;
 import br.com.autosystem.indicador.dto.IndicadoresResponse;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
@@ -18,8 +19,9 @@ import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// Filtra-vendedor nos indicadores: as métricas de vendas contam só as do vendedor; o estoque
-// continua da loja inteira.
+// Filtra-vendedor nos indicadores: as métricas de vendas contam só as do vendedor (por
+// vendedor_id, card 116); o estoque continua da loja inteira. O caminho HTTP, com homonimos e
+// renomeacao, esta no IndicadorEscopoVendedorContratoTest.
 class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
 
     @Autowired
@@ -32,6 +34,7 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
     VendaRepository vendaRepository;
 
     private Cliente cliente;
+    private Long ana;
 
     @BeforeEach
     void seed() {
@@ -45,10 +48,13 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
         Veiculo disp = veiculo("EST0001", StatusVeiculo.DISPONIVEL);
         veiculoRepository.save(disp);
 
+        ana = vendedorAtivo("Ana Souza");
+        Long bruno = vendedorAtivo("Bruno Lima");
+
         LocalDate hoje = LocalDate.now();
-        venda("Ana Souza", "AAA0001", hoje);
-        venda("Ana Souza", "AAA0002", hoje);
-        venda("Bruno Lima", "BBB0003", hoje);
+        venda(ana, "Ana Souza", "AAA0001", hoje);
+        venda(ana, "Ana Souza", "AAA0002", hoje);
+        venda(bruno, "Bruno Lima", "BBB0003", hoje);
     }
 
     private Veiculo veiculo(String placa, StatusVeiculo status) {
@@ -64,12 +70,13 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
         return v;
     }
 
-    private void venda(String vendedor, String placa, LocalDate data) {
+    private void venda(Long vendedorId, String vendedor, String placa, LocalDate data) {
         Veiculo v = veiculoRepository.save(veiculo(placa, StatusVeiculo.VENDIDO));
         Venda venda = new Venda();
         venda.setVeiculo(v);
         venda.setCliente(cliente);
         venda.setVendedor(vendedor);
+        venda.setVendedorId(vendedorId);
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(data);
         vendaRepository.save(venda);
@@ -77,13 +84,13 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
 
     @Test
     void semFiltro_contaTodasAsVendasDoMes() {
-        IndicadoresResponse r = service.indicadores(null);
+        IndicadoresResponse r = service.indicadores(EscopoVendas.todas());
         assertThat(r.vendasNoMes()).isEqualTo(3);
     }
 
     @Test
     void comFiltroDeVendedor_contaSoAsDele_masEstoqueContinuaDaLoja() {
-        IndicadoresResponse r = service.indicadores("Ana Souza");
+        IndicadoresResponse r = service.indicadores(EscopoVendas.vinculado(ana, "Ana Souza"));
         assertThat(r.vendasNoMes()).isEqualTo(2);
         assertThat(r.faturamentoMes()).isEqualByComparingTo("190000.00");
         // Estoque não é filtrado por vendedor: o veiculo disponivel continua contando.
@@ -93,8 +100,16 @@ class IndicadorFiltroVendedorIntegrationTest extends IntegracaoTest {
 
     @Test
     void faturamentoMensal_comFiltro_contaSoAsDoVendedor() {
-        var serie = service.faturamentoMensal(1, "Ana Souza");
+        var serie = service.faturamentoMensal(1, EscopoVendas.vinculado(ana, "Ana Souza"));
         assertThat(serie).hasSize(1);
         assertThat(serie.get(0).vendas()).isEqualTo(2);
+    }
+
+    @Test
+    void semVinculo_naoContaVendaNenhuma() {
+        IndicadoresResponse r = service.indicadores(EscopoVendas.semVinculo());
+        assertThat(r.vendasNoMes()).isZero();
+        assertThat(r.faturamentoMes()).isEqualByComparingTo("0");
+        assertThat(service.faturamentoMensal(1, EscopoVendas.semVinculo()).get(0).vendas()).isZero();
     }
 }

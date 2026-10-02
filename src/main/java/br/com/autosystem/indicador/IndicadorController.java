@@ -29,10 +29,11 @@ public class IndicadorController {
         this.escopoVendedor = escopoVendedor;
     }
 
-    // Números de vendas contam só as do vendedor logado; o estoque continua da loja (card B3).
+    // Números de vendas contam só as do vendedor logado, por vendedor_id; o estoque continua da
+    // loja (cards B3 e 116).
     @GetMapping
     public IndicadoresResponse indicadores(@AuthenticationPrincipal UsuarioPrincipal principal) {
-        return service.indicadores(escopoVendedor.filtro(principal));
+        return service.indicadores(escopoVendedor.escopo(principal));
     }
 
     @GetMapping("/faturamento-mensal")
@@ -40,7 +41,7 @@ public class IndicadorController {
                                                      @RequestParam(defaultValue = "6")
                                                      @Min(value = 1, message = "O parâmetro 'meses' deve estar entre 1 e 36")
                                                      @Max(value = 36, message = "O parâmetro 'meses' deve estar entre 1 e 36") int meses) {
-        return service.faturamentoMensal(meses, escopoVendedor.filtro(principal));
+        return service.faturamentoMensal(meses, escopoVendedor.escopo(principal));
     }
 
     @GetMapping("/estoque-por-marca")
