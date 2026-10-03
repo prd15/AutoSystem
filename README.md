@@ -2,28 +2,73 @@
 
 Sistema web de gestão para concessionárias de veículos, desenvolvido para centralizar operações comerciais, estoque, clientes, equipe, consórcios, financiamentos, gestão financeira e relatórios em uma única aplicação.
 
-O projeto está atualmente com o **front-end funcional**, utilizando dados em memória para simular as operações do sistema. A arquitetura foi preparada para futura integração com uma API em **Java + Spring Boot + PostgreSQL**.
+É um **monólito**: o front-end (React) é servido pelo próprio back-end (Java + Spring Boot), que expõe a API em `/api` e grava em PostgreSQL. Um único JAR sobe a tela e a API.
 
-## Funcionalidades implementadas
+## Como rodar
+
+Pré-requisitos: **JDK 21** e **Docker** ligado. Para rodar não é preciso ter Node.js instalado (o Maven baixa o que usa); Node.js 24 só é necessário para desenvolver o front.
+
+### Tudo de uma vez
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+Abre em `http://localhost:8080`. O comando gera o front, sobe o PostgreSQL do `compose.yaml`, cria as tabelas e carrega os dados de exemplo (15 veículos, 5 clientes, 5 funcionários, 4 vendas, lançamentos, financiamentos e consórcios). A primeira execução demora mais, porque baixa o Node e as dependências.
+
+No Windows, use `mvnw.cmd` no lugar de `./mvnw`. Se a porta 8080 estiver ocupada, acrescente `-Dspring-boot.run.arguments=--server.port=8081`.
+
+### Desenvolvendo o front
+
+Em dois terminais: a API num, o servidor de desenvolvimento do Vite no outro.
+
+```bash
+./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+A tela abre em `http://localhost:5174` e recarrega a cada alteração. O Vite encaminha `/api` para a API em `http://localhost:8080` (para outro endereço, defina `VITE_API_URL`). O perfil `skip-frontend` evita que o Maven gere o front a cada subida do back.
+
+### Usuários de exemplo
+
+Existem só no perfil `dev`. A senha de todos é `123456`.
+
+| Perfil | E-mail |
+|---|---|
+| Administrador | `admin@autosystem.com.br` |
+| Gerente | `gerente@autosystem.com.br` |
+| Vendedor | `patricia@autosystem.com.br`, `alan@autosystem.com.br`, `beatriz@autosystem.com.br`, `caio@autosystem.com.br` |
+
+### Testes
+
+```bash
+./mvnw verify
+```
+
+Roda os testes do back (com PostgreSQL de verdade, via Testcontainers, por isso exige Docker ligado) e o build do front. É o mesmo comando do CI. Para rodar só o back, `./mvnw -Pskip-frontend verify`.
+
+### Produção
+
+Tudo o que muda fora do desenvolvimento (perfil `prod`, variáveis de ambiente, administrador inicial e política de backup) está em [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md). Em produção não há dados de exemplo nem senha padrão.
+
+## Funcionalidades
 
 ### Visão Geral
 
-Dashboard gerencial com indicadores da concessionária, incluindo:
+Dashboard gerencial com indicadores da concessionária:
 
 - veículos disponíveis e reservados;
-
 - valor do estoque;
-
 - vendas e faturamento;
-
 - ticket médio;
-
 - evolução do faturamento;
-
 - distribuição do estoque;
-
 - últimas vendas;
-
 - indicadores adaptados ao perfil do usuário.
 
 Vendedores visualizam seus próprios resultados comerciais, enquanto gerentes e administradores possuem visão global da operação.
@@ -32,84 +77,44 @@ Vendedores visualizam seus próprios resultados comerciais, enquanto gerentes e 
 
 Gerenciamento dos veículos da concessionária:
 
-- cadastro de veículos;
-
-- edição;
-
-- exclusão;
-
+- cadastro, edição e exclusão de veículos;
 - visualização de detalhes;
-
-- pesquisa e filtros;
-
-- ordenação;
-
+- pesquisa, filtros e ordenação;
 - visualização em tabela e quadro;
-
 - controle de status;
-
 - integração com vendas.
 
-Vendedores possuem acesso somente para consulta e registro de vendas, enquanto alterações no estoque são restritas aos perfis autorizados.
+Vendedores possuem acesso somente para consulta e registro de vendas; alterações no estoque são restritas aos perfis autorizados.
 
 ### Vendas
 
 Registro e acompanhamento das vendas realizadas:
 
-- venda à vista;
-
-- venda por financiamento;
-
-- venda por consórcio;
-
+- venda à vista, por financiamento e por consórcio;
 - seleção de cliente, veículo e vendedor;
-
 - cálculo de comissão;
-
 - controle de descontos;
-
-- histórico de vendas;
-
-- filtros por período;
-
+- histórico de vendas, com filtros por período;
 - visualização detalhada da venda;
-
 - integração automática com estoque e gestão financeira.
 
 O sistema impede que vendedores registrem operações em nome de outro vendedor.
 
 ### Clientes
 
-Cadastro e consulta de clientes utilizados nas operações comerciais.
+Cadastro e consulta de clientes utilizados nas operações comerciais:
 
-Inclui:
-
-- cadastro de cliente;
-
-- pesquisa;
-
-- CPF formatado;
-
-- telefone formatado;
-
+- cadastro e pesquisa de clientes;
+- CPF e telefone formatados;
 - cadastro rápido durante vendas, consórcios e financiamentos.
 
 ### Funcionários
 
 Gerenciamento da equipe da concessionária:
 
-- cadastro de funcionários;
-
-- cargo;
-
-- status;
-
-- data de admissão;
-
+- cadastro de funcionários, com cargo, status e data de admissão;
 - percentual individual de comissão;
-
 - criação opcional de acesso ao AutoSystem;
-
 - definição do perfil de acesso.
 
 O sistema diferencia o cargo do funcionário do perfil de autorização utilizado na aplicação.
@@ -118,492 +123,146 @@ O sistema diferencia o cargo do funcionário do perfil de autorização utilizad
 
 Gerenciamento de propostas e cotas de consórcio:
 
-- cliente;
-
-- vendedor responsável;
-
-- administradora;
-
-- grupo;
-
-- carta de crédito;
-
-- taxas administrativas;
-
-- fundo de reserva;
-
-- quantidade de parcelas;
-
-- valor das parcelas;
-
-- lance;
-
-- status da cota;
-
-- contemplação;
-
+- cliente e vendedor responsável;
+- administradora e grupo;
+- carta de crédito, taxas administrativas e fundo de reserva;
+- quantidade e valor das parcelas;
+- lance, contemplação e status da cota;
 - vínculo com veículo;
-
 - visualização detalhada.
 
-Os custos do plano são calculados a partir da carta de crédito, taxas e prazo configurados.
+Os custos do plano são calculados a partir da carta de crédito, das taxas e do prazo configurados.
 
 ### Financiamentos
 
 Gerenciamento e simulação de financiamentos:
 
-- cliente;
-
-- veículo;
-
-- vendedor responsável;
-
-- banco;
-
-- valor do veículo;
-
-- entrada;
-
-- valor financiado;
-
-- taxa mensal;
-
-- quantidade de parcelas;
-
-- cálculo de prestação;
-
-- custo total;
-
-- parcelas pagas;
-
-- saldo restante;
-
+- cliente, veículo e vendedor responsável;
+- banco, valor do veículo, entrada e valor financiado;
+- taxa mensal e quantidade de parcelas;
+- cálculo de prestação e custo total;
+- parcelas pagas e saldo restante;
 - status do contrato.
 
 As simulações utilizam o sistema de amortização da **Tabela Price**.
 
 ### Gestão Financeira
 
-Área financeira integrada às operações do sistema.
-
-Possui quatro áreas:
-
-- Fluxo de caixa;
-
-- Comissões;
-
-- Financiamentos;
-
-- Consórcios.
+Área financeira integrada às operações do sistema, com quatro áreas: fluxo de caixa, comissões, financiamentos e consórcios.
 
 O fluxo de caixa permite:
 
 - entradas e saídas;
-
 - lançamentos manuais;
-
 - categorias financeiras;
-
 - contas pagas e pendentes;
-
 - filtros por período;
-
 - acompanhamento do saldo;
-
 - visualização de despesas por categoria.
 
 As vendas geram reflexos financeiros automaticamente conforme a forma de pagamento utilizada.
 
 ### Comissões
 
-As comissões são vinculadas ao percentual configurado individualmente no cadastro de cada vendedor.
-
-A área financeira permite acompanhar:
+As comissões são vinculadas ao percentual configurado individualmente no cadastro de cada vendedor. A área financeira permite acompanhar:
 
 - comissão gerada;
-
 - comissão paga;
-
 - valores pendentes;
-
 - desempenho por vendedor.
 
 ### Relatórios
 
 Área consolidada para análise da operação:
 
-- faturamento;
-
-- ticket médio;
-
+- faturamento e ticket médio;
 - estoque disponível;
-
 - forma de pagamento mais utilizada;
-
 - ranking de vendedores;
-
 - distribuição das formas de pagamento;
-
 - filtros por período.
 
 ### Configurações
 
-Configurações do AutoSystem divididas conforme o nível de acesso.
+Configurações do AutoSystem divididas conforme o nível de acesso. O administrador altera os dados da concessionária, as preferências comerciais e os parâmetros financeiros. Todos os perfis têm a própria conta, a troca de senha e o tema da interface.
 
-Administrador:
+## Perfis de acesso
 
-- dados da concessionária;
+O AutoSystem possui três perfis: **Administrador**, **Gerente** e **Vendedor**. Cada um tem permissões específicas de telas, dados e ações.
 
-- preferências comerciais;
+| Recurso | Administrador | Gerente | Vendedor |
+|---|:---:|:---:|:---:|
+| Visão Geral | ✓ | ✓ | ✓ |
+| Estoque | Completo | Completo | Consulta |
+| Vendas | Todas | Todas | Próprias |
+| Clientes | ✓ | ✓ | ✓ |
+| Funcionários | Completo | Limitado | — |
+| Consórcios | Todos | Todos | Próprios |
+| Financiamentos | Todos | Todos | Próprios |
+| Gestão Financeira | ✓ | ✓ | — |
+| Relatórios | ✓ | ✓ | — |
+| Configurações administrativas | ✓ | — | — |
+| Minha conta | ✓ | ✓ | ✓ |
 
-- parâmetros financeiros;
-
-- conta pessoal;
-
-- alteração de senha;
-
-- tema da interface.
-
-Gerentes e vendedores possuem acesso apenas às configurações permitidas para seus perfis.
-
-### Autenticação e autorização
-
-O AutoSystem possui sistema de login com três perfis:
-
-- **Administrador**
-
-- **Gerente**
-
-- **Vendedor**
-
-Cada perfil possui permissões específicas de telas, dados e ações.
-
-O sistema também possui:
-
-- sessão do usuário;
-
-- logout;
-
-- alteração de dados da própria conta;
-
-- alteração de senha;
-
-- proteção de rotas;
-
-- menus adaptados ao perfil;
-
-- restrições de ações;
-
-- visualização de dados conforme o vendedor autenticado.
-
-> Atualmente a autenticação é executada no front-end e utiliza armazenamento local do navegador. Essa implementação é adequada para o protótipo acadêmico, mas deverá ser substituída por autenticação segura no back-end, com senhas armazenadas por hash.
+As permissões valem no back-end: a API recusa a operação mesmo que a tela seja contornada. O login é por sessão (cookie `HttpOnly`), com proteção CSRF, e as senhas são gravadas com BCrypt. A matriz completa por rota está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md).
 
 ## Tecnologias
 
-### Front-end
-
-- React 19
-
-- TypeScript
-
-- Vite
-
-- Tailwind CSS v4
-
-- shadcn/ui
-
-- Radix UI
-
-- Lucide React
-
-- Recharts
-
-- Sonner
-
-### Back-end planejado
-
-- Java
-
-- Spring Boot
-
-- PostgreSQL
-
-O back-end ainda será implementado. Atualmente os dados utilizados pela aplicação são mantidos em memória no front-end.
+| Camada | Tecnologias |
+|---|---|
+| Front-end | React 19, TypeScript, Vite, Tailwind CSS v4, shadcn/ui, Radix UI, Lucide React, Recharts, Sonner |
+| Back-end | Java 21, Spring Boot 3.5 (Web, Security, Data JPA, Validation, Actuator), Flyway, springdoc |
+| Banco de dados | PostgreSQL 16 |
+| Testes | JUnit 5, Mockito, MockMvc e Testcontainers (PostgreSQL de verdade) |
+| Build e CI | Maven (wrapper), `frontend-maven-plugin` e GitHub Actions |
 
 ## Estrutura
 
 ```text
-
 AutoSystem/
-
-├── frontend/    SPA em React + TypeScript + Vite
-
-├── backend/     API Java + Spring Boot + PostgreSQL (planejada)
-
-├── docs/        documentação técnica e decisões do projeto
-
+├── pom.xml, mvnw     build do monólito (Maven)
+├── src/              back-end: API, regras de negócio e migrations do banco
+├── frontend/         front-end: React + TypeScript + Vite
+├── docs/             documentação técnica e decisões do projeto
+├── compose.yaml      PostgreSQL de desenvolvimento
 ├── README.md
-
-└── CONTRIBUTING.md
-
+└── CONTRIBUTING.md   como trabalhar no repositório
 ```
 
-## Rodar em desenvolvimento
+## Convenções da API
 
-### Pré-requisitos
+- JSON em `snake_case`;
+- valores monetários como número com duas casas (`129900.00`), calculados no back com precisão decimal;
+- datas no formato `yyyy-mm-dd`;
+- erros no formato `{ "erro": "...", "campos": { ... } }`, com mensagens em linguagem natural;
+- validações críticas sempre no back-end; o front valida de novo só para dar resposta rápida na tela.
 
-Para executar o front-end:
+O contrato completo está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md).
 
-- Node.js 24
+## Estado atual do projeto
 
-- npm
-
-Para o back-end futuro:
-
-- JDK 21
-
-- PostgreSQL
-
-### Front-end
-
-```bash
-
-cd frontend
-
-npm install
-
-npm run dev
-
-```
-
-O servidor de desenvolvimento utiliza a porta:
-
-```text
-
-http://localhost:5174
-
-```
-
-A navegação utiliza hash routing, por exemplo:
-
-```text
-
-#/visao-geral
-
-#/estoque
-
-#/vendas
-
-#/clientes
-
-#/funcionarios
-
-#/consorcios
-
-#/financiamentos
-
-#/financeiro
-
-#/relatorios
-
-#/configuracoes
-
-```
-
-## Usuários de teste
-
-O ambiente de desenvolvimento possui usuários iniciais para validação dos diferentes perfis de acesso.
-
-Perfil
-
-E-mail
-
-Senha
-
-Administrador
-
-admin@autosystem.com.br
-
-123456
-
-Gerente
-
-gerente@autosystem.com.br
-
-123456
-
-Os funcionários ativos cadastrados no seed também podem gerar usuários de acesso conforme o cargo e as regras de autenticação do front-end.
-
-### Atualização dos usuários locais
-
-Caso o navegador já possua dados de uma versão anterior do AutoSystem, pode ser necessário limpar os usuários armazenados no localStorage para que o seed atualizado seja carregado.
-
-No Console do navegador:
-
-localStorage.removeItem("autosystem.usuarios")
-
-localStorage.removeItem("autosystem.sessao")
-
-location.reload()
-
-Essa limpeza é necessária apenas no ambiente de desenvolvimento quando houver dados antigos armazenados no navegador. Depois que o novo seed for carregado, não é necessário repetir o procedimento em cada acesso.
-
-## Dados durante o desenvolvimento
-
-Nesta etapa do projeto, os dados são controlados pelo front-end.
-
-Isso permite testar os fluxos do sistema antes da implementação definitiva da API.
-
-Algumas informações podem ser reinicializadas ao recarregar ou reiniciar o ambiente de desenvolvimento.
-
-A persistência definitiva será implementada posteriormente utilizando Spring Boot e PostgreSQL.
-
-## Build de produção
-
-```bash
-
-cd frontend
-
-npm run build
-
-```
-
-O build gera:
-
-```text
-
-frontend/dist/
-
-```
-
-Na arquitetura planejada, o Spring Boot poderá servir os arquivos estáticos do front-end e disponibilizar a API através de `/api`.
-
-## Integração futura com o back-end
-
-O Vite está preparado para encaminhar requisições `/api` para:
-
-```text
-
-http://localhost:8080
-
-```
-
-A arquitetura prevista utiliza:
-
-```text
-
-React
-
-   ↓
-
-/api
-
-   ↓
-
-Spring Boot
-
-   ↓
-
-PostgreSQL
-
-```
-
-O contrato inicial da API está documentado em:
-
-`docs/04-contrato-de-api.md`
-
-Esse contrato poderá evoluir conforme os novos módulos implementados no front-end forem incorporados ao back-end.
-
-## Formatação de dados
-
-O projeto possui funções centralizadas para padronização e máscaras de dados, incluindo:
-
-- CPF;
-
-- telefone;
-
-- valores monetários;
-
-- datas;
-
-- percentuais.
-
-Para integração futura com a API:
-
-- valores monetários deverão utilizar representação decimal adequada;
-
-- datas deverão utilizar formato padronizado;
-
-- validações críticas também deverão existir no back-end.
-
-## Perfis de acesso
-
-| Recurso | Administrador | Gerente | Vendedor |
-
-|---|:---:|:---:|:---:|
-
-| Visão Geral | ✓ | ✓ | ✓ |
-
-| Estoque | Completo | Completo | Consulta |
-
-| Vendas | Todas | Todas | Próprias |
-
-| Clientes | ✓ | ✓ | ✓ |
-
-| Funcionários | Completo | Limitado | — |
-
-| Consórcios | Todos | Todos | Próprios |
-
-| Financiamentos | Todos | Todos | Próprios |
-
-| Gestão Financeira | ✓ | ✓ | — |
-
-| Relatórios | ✓ | ✓ | — |
-
-| Configurações administrativas | ✓ | — | — |
-
-| Minha conta | ✓ | ✓ | ✓ |
+- **Back-end:** a API do plano [`docs/12`](docs/12-plano-implementacao-backend.md) está implementada e coberta por mais de 400 testes automatizados, que rodam no CI a cada Pull Request.
+- **Front-end:** as telas vêm sendo ligadas à API uma a uma, conforme o plano [`docs/13`](docs/13-plano-implementacao-frontend.md). As que ainda não foram ligadas mostram dados de exemplo em memória.
 
 ## Documentação
 
 | Documento | Conteúdo |
-
 |---|---|
-
-| `docs/01-inventario-funcional.md` | Inventário funcional do sistema |
-
-| `docs/02-modelo-de-dados.md` | Modelo de dados planejado |
-
-| `docs/03-regras-e-calculos.md` | Regras de negócio e cálculos |
-
-| `docs/04-contrato-de-api.md` | Contrato planejado entre front-end e back-end |
-
-| `docs/05-requisitos-nao-funcionais.md` | Requisitos não funcionais do projeto |
-
-| `docs/06-stack-e-arquitetura.md` | Stack tecnológica e arquitetura |
-
-| `docs/07-decisoes-arquiteturais.md` | Decisões arquiteturais |
-
-| `docs/08-decisao-stack-back-end.md` | Decisão da stack utilizada no back-end |
-
-| `docs/09-modelo-conceitual-mer.md` | Modelo conceitual e MER |
-
-| `docs/10-evolucao-funcional-frontend.md` | Evolução funcional implementada no front-end |
-
-| docs/11-auditoria-2026-09-17.md | Auditoria de 17/09/2026: achados, evidências e como reproduzir |
-| docs/12-plano-implementacao-backend.md | Plano de implementação do back-end para a sprint de 18/09/2026 |
-| docs/13-plano-implementacao-frontend.md | Plano de implementação do front-end para a sprint de 18/09/2026 |*
-
-| `docs/autosystem-escopo-primeira-entrega.md` | Escopo original da primeira entrega |
-
-| `frontend/README.md` | Informações específicas do front-end |
-
-| `CONTRIBUTING.md` | Fluxo de contribuição e padrões do repositório |
-
-## Estado atual do projeto
-
-O AutoSystem possui atualmente um protótipo funcional de front-end cobrindo os principais fluxos de uma concessionária.
-
-A próxima etapa técnica prevista é a implementação do back-end e da persistência dos dados.
-
-Antes disso, o front-end passará por uma etapa de evolução da identidade visual e experiência de uso, mantendo as regras e funcionalidades já implementadas.
+| [`docs/01-inventario-funcional.md`](docs/01-inventario-funcional.md) | Inventário funcional do sistema |
+| [`docs/02-modelo-de-dados.md`](docs/02-modelo-de-dados.md) | Modelo de dados |
+| [`docs/03-regras-e-calculos.md`](docs/03-regras-e-calculos.md) | Regras de negócio e cálculos |
+| [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md) | Contrato entre front-end e back-end |
+| [`docs/05-requisitos-nao-funcionais.md`](docs/05-requisitos-nao-funcionais.md) | Requisitos não funcionais do projeto |
+| [`docs/06-stack-e-arquitetura.md`](docs/06-stack-e-arquitetura.md) | Stack tecnológica e arquitetura |
+| [`docs/07-decisoes-arquiteturais.md`](docs/07-decisoes-arquiteturais.md) | Decisões arquiteturais |
+| [`docs/08-decisao-stack-back-end.md`](docs/08-decisao-stack-back-end.md) | Decisão da stack utilizada no back-end |
+| [`docs/09-modelo-conceitual-mer.md`](docs/09-modelo-conceitual-mer.md) | Modelo conceitual e MER |
+| [`docs/10-evolucao-funcional-frontend.md`](docs/10-evolucao-funcional-frontend.md) | Evolução funcional implementada no front-end |
+| [`docs/11-auditoria-2026-09-17.md`](docs/11-auditoria-2026-09-17.md) | Auditoria de 17/09/2026: achados, evidências e como reproduzir |
+| [`docs/12-plano-implementacao-backend.md`](docs/12-plano-implementacao-backend.md) | Plano de implementação do back-end |
+| [`docs/13-plano-implementacao-frontend.md`](docs/13-plano-implementacao-frontend.md) | Plano de implementação do front-end |
+| [`docs/14-adr-usuarios-funcionarios-perfis.md`](docs/14-adr-usuarios-funcionarios-perfis.md) | Usuários, funcionários e perfis de acesso |
+| [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md) | Operação em produção: perfil `prod`, variáveis, backup |
+| [`docs/autosystem-escopo-primeira-entrega.md`](docs/autosystem-escopo-primeira-entrega.md) | Escopo original da primeira entrega |
+| [`frontend/README.md`](frontend/README.md) | Informações específicas do front-end |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Fluxo de contribuição e padrões do repositório |
