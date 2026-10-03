@@ -13,6 +13,7 @@ import {
   type UsuarioSessaoDTO,
 } from "@/api"
 import { store } from "@/data/store"
+import { iniciarTransicaoDeSessao, pertenceASessaoAtual } from "@/api/sessao"
 
 export type PerfilUsuario =
   | "admin"
@@ -270,13 +271,14 @@ export function AuthProvider({
 
   useEffect(() => {
     let ativo = true
+    const origem = iniciarTransicaoDeSessao()
 
     setRestaurandoSessao(true)
     setFalhaConexao(false)
 
     authApi.eu()
       .then((dados) => {
-        if (!ativo) return
+        if (!ativo || !pertenceASessaoAtual(origem)) return
 
         const usuarioServidor =
           usuarioDaSessao(dados)
@@ -294,7 +296,7 @@ export function AuthProvider({
         )
       })
       .catch((erro: unknown) => {
-        if (!ativo) return
+        if (!ativo || !pertenceASessaoAtual(origem)) return
 
         if (
           erro instanceof ApiError &&
@@ -307,7 +309,7 @@ export function AuthProvider({
         setFalhaConexao(true)
       })
       .finally(() => {
-        if (ativo) {
+        if (ativo && pertenceASessaoAtual(origem)) {
           setRestaurandoSessao(false)
         }
       })
@@ -349,6 +351,7 @@ export function AuthProvider({
     email: string,
     senha: string
   ): Promise<ResultadoLogin> => {
+    const origem = iniciarTransicaoDeSessao()
     try {
       const dados =
         await authApi.login(
@@ -356,6 +359,9 @@ export function AuthProvider({
           senha
         )
 
+      if (!pertenceASessaoAtual(origem)) {
+        return { sucesso: false, mensagem: "Esta tentativa de login foi encerrada." }
+      }
       const usuarioServidor =
         usuarioDaSessao(dados)
 
@@ -386,13 +392,14 @@ export function AuthProvider({
   }
 
   const sair = async () => {
+    const origem = iniciarTransicaoDeSessao()
     try {
       await authApi.logout()
     } catch {
       // A sessão local também deve ser encerrada
       // se o servidor estiver indisponível.
     } finally {
-      setUsuarioId(null)
+      if (pertenceASessaoAtual(origem)) setUsuarioId(null)
     }
   }
 

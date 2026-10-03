@@ -35,6 +35,7 @@ import { ConfiguracoesPage } from "@/features/configuracoes/configuracoes-page"
 import { RelatoriosPage } from "@/features/relatorios/relatorios-page"
 import { VendaDialog } from "@/features/vendas/venda-dialog"
 import { VendasPage } from "@/features/vendas/vendas-page"
+import { VendasProvider } from "@/features/vendas/vendas-context"
 import { VisaoGeralPage } from "@/features/visao-geral/visao-geral-page"
 
 function Conteudo() {
@@ -249,13 +250,15 @@ function AplicacaoAutenticada() {
 
   return (
     <AppProvider>
-      <TooltipProvider
-        delayDuration={300}
-      >
-        <ConsorciosProvider key={`${usuario?.id}:${usuario?.perfil}:${usuario?.funcionarioId}`}>
-          <Conteudo />
-        </ConsorciosProvider>
-      </TooltipProvider>
+      <VendasProvider key={`${usuario?.id}:${usuario?.funcionarioId}:${usuario?.perfil}`}>
+        <TooltipProvider
+          delayDuration={300}
+        >
+          <ConsorciosProvider key={`${usuario?.id}:${usuario?.perfil}:${usuario?.funcionarioId}`}>
+            <Conteudo />
+          </ConsorciosProvider>
+        </TooltipProvider>
+      </VendasProvider>
     </AppProvider>
   )
 }

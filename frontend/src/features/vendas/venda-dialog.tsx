@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   BadgePercent,
   Banknote,
@@ -37,15 +37,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import {
-  BANCOS,
-  PARCELAS_FINANCIAMENTO,
-  limiteDescontoConfigurado,
-  parcelaPrice,
-  store,
-  useEstado,
-  type TipoPagamentoVenda,
-} from "@/data/store"
+import { api, ApiError, clientesApi, consorciosApi, financeiroApi, funcionariosApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { useLeituraVendas } from "./use-leitura-vendas"
+import { useVendas } from "./vendas-context"
+import { decimalNormalizado, errosDaVenda } from "./venda-contrato"
 import {
   hojeISO,
   iniciais,
@@ -56,520 +51,168 @@ import {
 import { mascaraMoeda } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-import {
-  ClienteForm,
-  validarCliente,
-  type ClienteFormDados,
-  clienteVazio,
-} from "../clientes/cliente-form"
+import { mascaraCPF, mascaraTelefone } from "@/lib/format"
 
-type Erros = Partial<
-  Record<
-    | "veiculo"
-    | "cliente"
-    | "vendedor"
-    | "valor"
-    | "data"
-    | "pagamento"
-    | "banco"
-    | "entrada"
-    | "parcelas"
-    | "taxa"
-    | "inicio",
-    string
-  >
->
 
-function percentual(valor: number) {
-  return `${valor.toFixed(2).replace(".", ",")}%`
-}
-
+const PARCELAS_FINANCIAMENTO = [12, 24, 36, 48, 60, 72]
+const clienteVazio = { nome: "", cpf: "", telefone: "", email: "" }
+type ClienteFormDados = typeof clienteVazio
+type Erros = Partial<Record<string, string>>
+function percentual(valor: number) { return valor.toFixed(2).replace(".", ",") + "%" }
 function taxaParaNumero(valor: string) {
-  const normalizado = valor
-    .replace(/[^0-9,]/g, "")
-    .replace(",", ".")
-
-  const numero = Number(normalizado)
-
-  return Number.isFinite(numero)
-    ? numero
-    : 0
+  // Um único separador decimal; entradas ambíguas ficam visíveis e não são enviadas.
+  return /^\d+(?:[.,]\d+)?$/.test(valor.trim()) ? Number(valor.trim().replace(",", ".")) : NaN
 }
-
-function mascaraTaxa(valor: string) {
-  const limpo = valor
-    .replace(/[^0-9,]/g, "")
-    .replace(/(,.*),/g, "$1")
-
-  return limpo.slice(0, 6)
+function parcelaPrice(principal: number, taxa: number, n: number) { return taxa === 0 ? principal / n : principal * taxa / (1 - Math.pow(1 + taxa, -n)) }
+function EstadoLeitura({ carregando, erro, repetir }: { carregando: boolean; erro?: string; repetir: () => void }) {
+  return carregando ? <p role="status" className="text-muted-foreground text-sm">Carregando opções…</p> : erro ? <div role="alert"><p>{erro}</p><Button type="button" variant="outline" size="sm" onClick={repetir}>Tentar novamente</Button></div> : null
 }
-
-export function VendaDialog({
-  aberto,
-  onOpenChange,
-  veiculoInicialId,
-}: {
-  aberto: boolean
-  onOpenChange: (v: boolean) => void
-  veiculoInicialId: number | null
-}) {
-  useEstado()
+// Formulário exclusivo de Vendas: mantém máscaras sem mudar ClienteForm compartilhado.
+function ClienteDaVendaForm({ dados, onChange, erros }: { dados: ClienteFormDados; onChange: (dados: ClienteFormDados, campo: keyof ClienteFormDados) => void; erros: Erros; compacto?: boolean }) {
+  return <div className="grid gap-3 sm:grid-cols-2">{(["nome", "cpf", "telefone", "email"] as const).map((chave) => <Field key={chave} label={{ nome: "Nome completo", cpf: "CPF", telefone: "Telefone com DDD", email: "E-mail (opcional)" }[chave]} erro={erros[chave]}>{p => <Input {...p} value={dados[chave]} maxLength={chave === "telefone" ? 20 : chave === "cpf" ? 14 : 100} onChange={e => onChange({ ...dados, [chave]: chave === "cpf" ? mascaraCPF(e.target.value) : chave === "telefone" ? mascaraTelefone(e.target.value) : e.target.value }, chave)} />}</Field>)}</div>
+}
+export function VendaDialog(props: { aberto: boolean; onOpenChange: (valor: boolean) => void; veiculoInicialId: number | null }) {
+  // Fechar desmonta leituras e estado do formulário; uma reabertura sempre começa sem dados antigos.
+  return props.aberto ? <FormularioVenda {...props} /> : null
+}
+function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: boolean; onOpenChange: (valor: boolean) => void; veiculoInicialId: number | null }) {
   const { usuario } = useAuth()
+  const { aplicarVenda, invalidarLeituras, sessaoAtiva } = useVendas()
   const usuarioVendedor = usuario?.perfil === "vendedor"
-
-  const [veiculoId, setVeiculoId] = useState<number | null>(
-    null
-  )
-
-  const [clienteId, setClienteId] = useState<number | null>(
-    null
-  )
-
+  const [veiculoId, setVeiculoId] = useState<number | null>(veiculoInicialId)
+  const [clienteId, setClienteId] = useState<number | null>(null)
   const [novoCliente, setNovoCliente] = useState(false)
-
-  const [cliente, setCliente] =
-    useState<ClienteFormDados>(clienteVazio)
-
-  const [errosCliente, setErrosCliente] = useState<
-    Partial<Record<keyof ClienteFormDados, string>>
-  >({})
-
-  const [vendedor, setVendedor] = useState("")
+  const [cliente, setCliente] = useState<ClienteFormDados>(clienteVazio)
+  const [errosCliente, setErrosCliente] = useState<Erros>({})
+  const [vendedorId, setVendedorId] = useState<number | null>(null)
   const [valor, setValor] = useState("")
   const [data, setData] = useState(hojeISO())
-
-  const [formaPagamento, setFormaPagamento] =
-    useState<TipoPagamentoVenda>("avista")
-
-  const [financiamentoId, setFinanciamentoId] =
-    useState<number | null>(null)
-
-  const [modoFinanciamento, setModoFinanciamento] =
-    useState<"existente" | "novo">("novo")
-
-  const [bancoFinanciamento, setBancoFinanciamento] =
-    useState("")
-
-  const [entradaFinanciamento, setEntradaFinanciamento] =
-    useState("")
-
-  const [parcelasFinanciamento, setParcelasFinanciamento] =
-    useState("48")
-
-  const [taxaFinanciamento, setTaxaFinanciamento] =
-    useState("1,89")
-
-  const [inicioFinanciamento, setInicioFinanciamento] =
-    useState("")
-
-  const [consorcioId, setConsorcioId] =
-    useState<number | null>(null)
-
+  const [formaPagamento, setFormaPagamento] = useState<TipoPagamentoVenda>("avista")
+  const [financiamentoId, setFinanciamentoId] = useState<number | null>(null)
+  const [modoFinanciamento, setModoFinanciamento] = useState<"existente" | "novo">("novo")
+  const [bancoFinanciamento, setBancoFinanciamento] = useState("")
+  const [entradaFinanciamento, setEntradaFinanciamento] = useState("")
+  const [parcelasFinanciamento, setParcelasFinanciamento] = useState("48")
+  const [taxaFinanciamento, setTaxaFinanciamento] = useState("1,89")
+  const [inicioFinanciamento, setInicioFinanciamento] = useState("")
+  const [consorcioId, setConsorcioId] = useState<number | null>(null)
   const [erros, setErros] = useState<Erros>({})
-
+  const [erroGeral, setErroGeral] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
   const [buscaVeiculo, setBuscaVeiculo] = useState(false)
   const [buscaCliente, setBuscaCliente] = useState(false)
   const [buscaVendedor, setBuscaVendedor] = useState(false)
-
-  const vendaveis = store.veiculosVendaveis()
-  const clientes = store.clientes()
-  const vendedoresAtivos = store.vendedoresAtivos()
-
-  const vendedorAutenticado =
-    usuarioVendedor && usuario?.funcionarioId !== null
-      ? vendedoresAtivos.find(
-          (funcionario) =>
-            funcionario.id === usuario?.funcionarioId
-        ) ?? null
-      : null
-
-  const veiculo =
-    veiculoId !== null
-      ? store.obterVeiculo(veiculoId)
-      : null
-
-  const clienteSel =
-    clienteId !== null
-      ? store.obterCliente(clienteId)
-      : null
-
-  const vendedorSel =
-    vendedoresAtivos.find(
-      (funcionario) =>
-        funcionario.nome === vendedor
-    ) ?? null
-
+  const trava = useRef(false)
+  const montado = useRef(true)
+  const inicialAplicado = useRef(false)
+  useEffect(() => { montado.current = true; return () => { montado.current = false } }, [])
+  const carregarBase = useCallback(async (signal: AbortSignal) => {
+    const [veiculos, vendedores] = await Promise.all([veiculosApi.vendaveis(signal), funcionariosApi.listarVendedoresAtivos(signal)])
+    return { veiculos, vendedores }
+  }, [])
+  const base = useLeituraVendas("referencias-venda", carregarBase)
+  const carregarClientes = useCallback((signal: AbortSignal) => clientesApi.listar(undefined, signal), [])
+  const leituraClientes = useLeituraVendas("clientes-venda", carregarClientes, !novoCliente)
+  const carregarConfiguracao = useCallback((signal: AbortSignal) => api.get<{ comercial: { limite_desconto: number } }>("/configuracoes", undefined, signal), [])
+  const configuracao = useLeituraVendas("configuracao-venda", carregarConfiguracao)
+  const existente = formaPagamento === "financiamento" && modoFinanciamento === "existente"
+  const contratos = useLeituraVendas("contratos-venda", financeiroApi.financiamentos.listar, existente && !novoCliente)
+  const cotas = useLeituraVendas("cotas-venda", consorciosApi.listar, formaPagamento === "consorcio" && !novoCliente)
+  const vendaveis = base.dados?.veiculos ?? []
+  const clientes = leituraClientes.dados ?? []
+  const vendedoresAtivos = base.dados?.vendedores ?? []
+  const vendedorAutenticado = vendedoresAtivos.find(f => f.id === usuario?.funcionarioId)
+  const vendedorSel = usuarioVendedor ? vendedorAutenticado : vendedoresAtivos.find(f => f.id === vendedorId)
+  const veiculo = vendaveis.find(v => v.id === veiculoId)
+  const clienteSel = clientes.find(c => c.id === clienteId)
   useEffect(() => {
-    if (aberto) {
-      const inicial =
-        veiculoInicialId !== null
-          ? store.obterVeiculo(veiculoInicialId)
-          : null
-
-      setVeiculoId(
-        inicial && inicial.status !== "vendido"
-          ? inicial.id
-          : null
-      )
-
-      setValor(
-        inicial && inicial.status !== "vendido"
-          ? moedaCampo(inicial.preco)
-          : ""
-      )
-
-      setClienteId(null)
-      setNovoCliente(false)
-      setCliente(clienteVazio)
-      setErrosCliente({})
-      setVendedor(
-        usuarioVendedor
-          ? vendedorAutenticado?.nome ?? ""
-          : ""
-      )
-      setData(hojeISO())
-      setFormaPagamento("avista")
-      setFinanciamentoId(null)
-      setModoFinanciamento("novo")
-      setBancoFinanciamento("")
-      setEntradaFinanciamento("")
-      setParcelasFinanciamento("48")
-      setTaxaFinanciamento("1,89")
-      setInicioFinanciamento("")
-      setConsorcioId(null)
-      setErros({})
-      setBuscaVeiculo(false)
-      setBuscaCliente(false)
-      setBuscaVendedor(false)
-    }
-  }, [
-    aberto,
-    veiculoInicialId,
-    usuarioVendedor,
-    vendedorAutenticado?.nome,
-  ])
-
+    if (!inicialAplicado.current && veiculo) { inicialAplicado.current = true; setValor(moedaCampo(veiculo.preco)) }
+  }, [veiculo])
   const valorNum = paraNumero(valor)
-  const entradaFinanciamentoNum =
-    paraNumero(entradaFinanciamento) ?? 0
-  const parcelasFinanciamentoNum =
-    Number(parcelasFinanciamento)
-  const taxaFinanciamentoPercentual =
-    taxaParaNumero(taxaFinanciamento)
-  const taxaFinanciamentoDecimal =
-    taxaFinanciamentoPercentual / 100
-
-  const valorFinanciadoNovo =
-    valorNum !== null
-      ? Math.max(
-          0,
-          valorNum - entradaFinanciamentoNum
-        )
-      : 0
-
-  const valorParcelaNovo =
-    valorFinanciadoNovo > 0 &&
-    parcelasFinanciamentoNum > 0
-      ? parcelaPrice(
-          valorFinanciadoNovo,
-          taxaFinanciamentoDecimal,
-          parcelasFinanciamentoNum
-        )
-      : 0
-
-  const totalFinanciamentoNovo =
-    valorParcelaNovo *
-    parcelasFinanciamentoNum
-
-  const jurosEstimadosNovo =
-    Math.max(
-      0,
-      totalFinanciamentoNovo -
-        valorFinanciadoNovo
-    )
-
-  const financiamentosCompativeis = useMemo(() => {
-    if (clienteId === null || veiculoId === null) {
-      return []
-    }
-
-    return store
-      .financiamentos()
-      .filter(
-        (f) =>
-          f.cliente_id === clienteId &&
-          f.veiculo_id === veiculoId &&
-          (f.status === "aprovado" ||
-            f.status === "ativo")
-      )
-  }, [clienteId, veiculoId])
-
-  const consorciosCompativeis = useMemo(() => {
-    if (clienteId === null || veiculoId === null) {
-      return []
-    }
-
-    return store
-      .consorcios()
-      .filter(
-        (c) =>
-          c.cliente_id === clienteId &&
-          c.status === "contemplado" &&
-          (c.veiculo_id === null ||
-            c.veiculo_id === veiculoId) &&
-          (valorNum === null ||
-            valorNum <= 0 ||
-            c.valor_carta >= valorNum)
-      )
-  }, [clienteId, veiculoId, valorNum])
-
-  const financiamentoSelecionado =
-    financiamentoId !== null
-      ? store.obterFinanciamento(financiamentoId)
-      : null
-
-  const consorcioSelecionado =
-    consorcioId !== null
-      ? store.obterConsorcio(consorcioId)
-      : null
-
-  const diferenca = useMemo(
-    () =>
-      veiculo && valorNum !== null
-        ? valorNum - veiculo.preco
-        : null,
-    [veiculo, valorNum]
-  )
-
-  const limiteDesconto = limiteDescontoConfigurado()
-
-  const descontoPercentual = useMemo(() => {
-    if (
-      !veiculo ||
-      valorNum === null ||
-      valorNum >= veiculo.preco ||
-      veiculo.preco <= 0
-    ) {
-      return 0
-    }
-
-    return ((veiculo.preco - valorNum) / veiculo.preco) * 100
-  }, [veiculo, valorNum])
-
-  const salvar = (e: React.FormEvent) => {
-    e.preventDefault()
-
-    const novos: Erros = {}
-
-    if (veiculoId === null) {
-      novos.veiculo =
-        "Selecione o veículo vendido."
-    }
-
-    if (!novoCliente && clienteId === null) {
-      novos.cliente =
-        "Selecione o cliente ou cadastre um novo."
-    }
-
-    if (!vendedorSel) {
-      novos.vendedor = usuarioVendedor
-        ? "Seu usuário não está vinculado a um vendedor ativo."
-        : "Selecione um vendedor ativo."
-    } else if (
-      usuarioVendedor &&
-      vendedorAutenticado &&
-      vendedorSel.id !== vendedorAutenticado.id
-    ) {
-      novos.vendedor =
-        "Vendedores só podem registrar vendas em seu próprio nome."
-    }
-
-    if (valor.trim() === "") {
-      novos.valor =
-        "Informe o valor da venda."
-    } else if (
-      valorNum === null ||
-      valorNum <= 0
-    ) {
-      novos.valor =
-        "O valor deve ser maior que zero."
-    } else if (veiculo && valorNum < veiculo.preco) {
-      if (formaPagamento !== "avista") {
-        novos.valor =
-          "Desconto é permitido somente em vendas à vista."
-      } else if (descontoPercentual > limiteDesconto + 0.000001) {
-        novos.valor = `O desconto de ${percentual(
-          descontoPercentual
-        )} ultrapassa o limite permitido de ${percentual(
-          limiteDesconto
-        )}.`
-      }
-    }
-
-    if (!data) {
-      novos.data =
-        "Informe a data da venda."
-    } else if (data > hojeISO()) {
-      novos.data =
-        "A data não pode estar no futuro."
-    }
-
-    if (
-      formaPagamento === "financiamento" &&
-      modoFinanciamento === "existente" &&
-      financiamentoId === null
-    ) {
-      novos.pagamento =
-        "Selecione um financiamento aprovado ou ativo."
-    }
-
-    if (
-      formaPagamento === "financiamento" &&
-      modoFinanciamento === "novo"
-    ) {
-      if (!bancoFinanciamento) {
-        novos.banco =
-          "Selecione o banco."
-      }
-
-      if (
-        valorNum !== null &&
-        (entradaFinanciamentoNum < 0 ||
-          entradaFinanciamentoNum >= valorNum)
-      ) {
-        novos.entrada =
-          "A entrada deve ser menor que o valor da venda."
-      }
-
-      if (
-        !PARCELAS_FINANCIAMENTO.includes(
-          parcelasFinanciamentoNum as
-            (typeof PARCELAS_FINANCIAMENTO)[number]
-        )
-      ) {
-        novos.parcelas =
-          "Selecione uma quantidade válida."
-      }
-
-      if (taxaFinanciamentoPercentual < 0) {
-        novos.taxa =
-          "A taxa não pode ser negativa."
-      }
-
-      if (!inicioFinanciamento) {
-        novos.inicio =
-          "Informe a data da primeira parcela."
-      }
-    }
-
-    if (
-      formaPagamento === "consorcio" &&
-      consorcioId === null
-    ) {
-      novos.pagamento =
-        "Selecione uma cota contemplada compatível."
-    }
-
-    const errosC = novoCliente
-      ? validarCliente(cliente)
-      : {}
-
-    setErros(novos)
-    setErrosCliente(errosC)
-
-    if (
-      Object.keys(novos).length > 0 ||
-      Object.keys(errosC).length > 0
-    ) {
-      return
-    }
-
-    let idCliente = clienteId!
-
-    if (novoCliente) {
-      const criado = store.criarCliente({
-        nome: `${cliente.nome.trim()} ${cliente.sobrenome?.trim() ?? ""}`.trim(),
-        cpf: cliente.cpf.trim(),
-        telefone: cliente.telefone.trim(),
-        email: cliente.email.trim(),
-      })
-
-      if ("erro" in criado) {
-        toast.error("Não foi possível cadastrar o cliente", {
-          description: criado.erro,
-        })
-        return
-      }
-
-      idCliente = criado.id
-    }
-
-    const r =
-      formaPagamento === "financiamento" &&
-      modoFinanciamento === "novo"
-        ? store.registrarVendaComNovoFinanciamento(
-            {
-              veiculo_id: veiculoId!,
-              cliente_id: idCliente,
-              vendedor: vendedorSel!.nome,
-              valor_venda: valorNum!,
-              data_venda: data,
-            },
-            {
-              banco: bancoFinanciamento,
-              valor_veiculo: valorNum!,
-              entrada: entradaFinanciamentoNum,
-              parcelas: parcelasFinanciamentoNum,
-              taxa_mensal:
-                taxaFinanciamentoDecimal,
-              inicio: inicioFinanciamento,
-            }
-          )
-        : store.registrarVenda({
-            veiculo_id: veiculoId!,
-            cliente_id: idCliente,
-            vendedor: vendedorSel!.nome,
-            valor_venda: valorNum!,
-            data_venda: data,
-            forma_pagamento: formaPagamento,
-            financiamento_id:
-              formaPagamento === "financiamento"
-                ? financiamentoId
-                : null,
-            consorcio_id:
-              formaPagamento === "consorcio"
-                ? consorcioId
-                : null,
-          })
-
-    if ("erro" in r) {
-      toast.error(
-        "Não foi possível registrar a venda",
-        {
-          description: r.erro,
+  const entradaFinanciamentoNum = paraNumero(entradaFinanciamento) ?? 0
+  const parcelasFinanciamentoNum = Number(parcelasFinanciamento)
+  const taxaFinanciamentoDecimal = taxaParaNumero(taxaFinanciamento) / 100
+  const valorFinanciadoNovo = Math.max(0, (valorNum ?? 0) - entradaFinanciamentoNum)
+  const valorParcelaNovo = valorFinanciadoNovo > 0 ? parcelaPrice(valorFinanciadoNovo, taxaFinanciamentoDecimal, parcelasFinanciamentoNum) : 0
+  const totalFinanciamentoNovo = valorParcelaNovo * parcelasFinanciamentoNum
+  const jurosEstimadosNovo = Math.max(0, totalFinanciamentoNovo - valorFinanciadoNovo)
+  // Filtros orientam a UI. Regras comerciais e autorização continuam no servidor.
+  const financiamentosCompativeis = (contratos.dados ?? []).filter(f => f.cliente_id === clienteId && f.veiculo_id === veiculoId && (f.status === "aprovado" || f.status === "ativo"))
+  const consorciosCompativeis = (cotas.dados ?? []).filter(c => c.cliente_id === clienteId && c.status === "contemplado" && (c.veiculo_id === null || c.veiculo_id === veiculoId))
+  const financiamentoSelecionado = financiamentosCompativeis.find(f => f.id === financiamentoId)
+  const consorcioSelecionado = consorciosCompativeis.find(c => c.id === consorcioId)
+  const diferenca = veiculo && valorNum !== null ? valorNum - veiculo.preco : null
+  const bloqueado = base.carregando || !!base.erro || (!novoCliente && (leituraClientes.carregando || !!leituraClientes.erro)) || (existente && (contratos.carregando || !!contratos.erro)) || (formaPagamento === "consorcio" && (cotas.carregando || !!cotas.erro))
+  const salvar = async (evento: React.FormEvent) => {
+    evento.preventDefault()
+    if (trava.current || bloqueado) return
+    const faltas: Erros = {}
+    if (!veiculo) faltas.veiculo = "Selecione um veículo da API."
+    if (!novoCliente && !clienteSel) faltas.cliente = "Selecione o cliente ou cadastre um novo."
+    if (!usuarioVendedor && !vendedorSel) faltas.vendedor = "Selecione um vendedor ativo."
+    if (valorNum === null || !Number.isFinite(valorNum)) faltas.valor = "Informe o valor da venda."
+    if (formaPagamento === "financiamento" && modoFinanciamento === "novo" && !Number.isFinite(taxaFinanciamentoDecimal)) faltas.taxa = "Informe uma taxa válida."
+    if (!data) faltas.data = "Informe a data da venda."
+    if (existente && (novoCliente || !financiamentoSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e um financiamento da API."
+    if (formaPagamento === "consorcio" && (novoCliente || !consorcioSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e uma cota da API."
+    setErros(faltas); setErrosCliente({}); setErroGeral(null)
+    if (Object.keys(faltas).length) return
+    trava.current = true
+    setSalvando(true)
+    setBuscaVeiculo(false)
+    setBuscaCliente(false)
+    setBuscaVendedor(false)
+    const clienteDaVenda: ClienteDaVenda = novoCliente ? { cliente: { ...cliente, nome: cliente.nome.trim(), email: cliente.email.trim() || null } } : { cliente_id: clienteId! }
+    const comuns = { veiculo_id: veiculo!.id, ...clienteDaVenda,
+      // O nome satisfaz o DTO. O backend resolve a autorização pelo vínculo da sessão.
+      vendedor: vendedorSel?.nome ?? usuario?.nome ?? "Vendedor autenticado",
+      valor_venda: decimalNormalizado(valorNum!), data_venda: data }
+    try {
+      const resposta = formaPagamento === "financiamento" && modoFinanciamento === "novo"
+        ? await vendasApi.registrarComFinanciamento({ ...comuns, financiamento: { banco: bancoFinanciamento, valor_veiculo: comuns.valor_venda, entrada: decimalNormalizado(entradaFinanciamentoNum), parcelas: parcelasFinanciamentoNum, taxa_mensal: decimalNormalizado(taxaFinanciamentoDecimal, 6), inicio: inicioFinanciamento } })
+        : await vendasApi.registrar({ ...comuns, forma_pagamento: formaPagamento, financiamento_id: formaPagamento === "financiamento" ? financiamentoId : null, consorcio_id: formaPagamento === "consorcio" ? consorcioId : null })
+      if (!sessaoAtiva()) return
+      aplicarVenda(resposta)
+      toast.success("Venda registrada", { description: resposta.venda.veiculo.marca + " " + resposta.venda.veiculo.modelo + " por " + moeda(resposta.venda.valor_venda) })
+      if (montado.current) { setVeiculoId(null); setFinanciamentoId(null); setConsorcioId(null); onOpenChange(false) }
+    } catch (erro) {
+      if (!montado.current || !sessaoAtiva()) return
+      const mensagem = erro instanceof Error ? erro.message : "Não foi possível registrar a venda."
+      const cpfDuplicado = novoCliente && erro instanceof ApiError && erro.status === 409 &&
+        (Object.hasOwn(erro.campos, "cpf") || Object.hasOwn(erro.campos, "cliente.cpf") || mensagem === "Já existe um cliente com este CPF.")
+      setErroGeral(cpfDuplicado ? null : mensagem)
+      if (erro instanceof ApiError) {
+        const campos = errosDaVenda(erro.campos, novoCliente, cpfDuplicado)
+        const errosC: Erros = {}
+        for (const [chave, mensagem] of Object.entries(campos)) if (chave.startsWith("cliente.")) errosC[chave.slice(8)] = mensagem
+        setErrosCliente(errosC)
+        if (erro.status === 404 || (erro.status === 409 && erro.message === "Este veículo já foi vendido.")) {
+          if (erro.status === 409) invalidarLeituras()
+          base.recarregar(); contratos.recarregar(); cotas.recarregar(); leituraClientes.recarregar()
+          if (erro.message === "Este veículo já foi vendido." || erro.message === "Veículo não encontrado.") { setVeiculoId(null); setFinanciamentoId(null); setConsorcioId(null); campos.veiculo = mensagem }
         }
-      )
-
-      return
-    }
-
-    toast.success("Venda registrada", {
-      description: `${veiculo!.marca} ${veiculo!.modelo} por ${moeda(
-        valorNum!
-      )}. O veículo passou para vendido.`,
-    })
-
-    onOpenChange(false)
+        setErros(campos)
+      }
+      toast.error(cpfDuplicado ? "Não foi possível cadastrar o cliente" : "Não foi possível registrar a venda", { description: mensagem })
+    } finally { trava.current = false; if (montado.current) setSalvando(false) }
   }
-
   return (
     <Dialog
       open={aberto}
-      onOpenChange={onOpenChange}
+      onOpenChange={(valor) => { if (!trava.current) onOpenChange(valor) }}
     >
       <DialogContent className="glass shadow-pop gap-0 overflow-hidden rounded-2xl border-0 p-0 sm:max-w-[560px]">
         <form
           onSubmit={salvar}
+          onKeyDown={(evento) => {
+            const alvo = evento.target as HTMLElement
+            // Bubble: cmdk já trata seleção. Enter no botão continua ativando o submit.
+            if (evento.key === "Enter" && !evento.defaultPrevented && !evento.nativeEvent.isComposing &&
+                alvo.tagName === "INPUT" && !alvo.closest("[cmdk-root]") &&
+                !["submit", "button"].includes(alvo.getAttribute("type") ?? "text")) {
+              evento.preventDefault()
+            }
+          }}
           noValidate
         >
           <DialogHeader className="border-b px-6 py-5">
@@ -584,6 +227,11 @@ export function VendaDialog({
           </DialogHeader>
 
           <div className="scroll-mac max-h-[65svh] space-y-5 overflow-y-auto px-6 py-5">
+            <EstadoLeitura carregando={base.carregando} erro={base.erro} repetir={base.recarregar} />
+            {configuracao.erro && <p className="text-muted-foreground text-xs">Não foi possível consultar o limite. A validação será feita pelo servidor. <button type="button" className="underline" onClick={configuracao.recarregar}>Tentar novamente</button></p>}
+            {erroGeral && <p role="alert" className="text-destructive text-sm">{erroGeral}</p>}
+            {veiculoInicialId !== null && !base.carregando && !base.erro && !vendaveis.some(v => v.id === veiculoInicialId) && <p className="text-sm">O veículo escolhido no estoque não está mais disponível para venda.</p>}
+            <fieldset disabled={salvando || base.carregando || !!base.erro} className="space-y-5 disabled:opacity-70">
             <Field
               label="Veículo"
               erro={erros.veiculo}
@@ -667,7 +315,7 @@ export function VendaDialog({
                               key={v.id}
                               value={`${v.marca} ${v.modelo} ${v.placa} ${v.ano}`}
                               onSelect={() => {
-                                setVeiculoId(v.id)
+                                setVeiculoId(v.id); setFinanciamentoId(null); setConsorcioId(null)
 
                                 if (
                                   !valor ||
@@ -740,7 +388,7 @@ export function VendaDialog({
                 <button
                   type="button"
                   onClick={() => {
-                    setNovoCliente((v) => !v)
+                    setNovoCliente((v) => !v); setClienteId(null); setFinanciamentoId(null); setConsorcioId(null); setFormaPagamento("avista")
 
                     setErros((e) => ({
                       ...e,
@@ -749,7 +397,8 @@ export function VendaDialog({
                   }}
                   className="text-primary inline-flex items-center gap-1 text-[12.5px] font-medium hover:underline"
                 >
-                  {novoCliente ? (
+                  {novoCliente && erros.cliente && <p role="alert" className="text-destructive text-sm">{erros.cliente}</p>}
+              {novoCliente ? (
                     "Escolher existente"
                   ) : (
                     <>
@@ -762,15 +411,18 @@ export function VendaDialog({
 
               {novoCliente ? (
                 <div className="bg-card/60 hairline rounded-xl p-4">
-                  <ClienteForm
+                  <ClienteDaVendaForm
                     dados={cliente}
-                    onChange={setCliente}
+                    onChange={(dados, campo) => {
+                      setCliente(dados)
+                      setErrosCliente((atuais) => ({ ...atuais, [campo]: undefined }))
+                    }}
                     erros={errosCliente}
                     compacto
                   />
                 </div>
               ) : (
-                <Field
+                <div className="space-y-2"><EstadoLeitura carregando={leituraClientes.carregando} erro={leituraClientes.erro} repetir={leituraClientes.recarregar} /><Field
                   label="Cliente existente"
                   erro={erros.cliente}
                   className="[&>div:first-child]:sr-only"
@@ -850,9 +502,7 @@ export function VendaDialog({
                                 size="sm"
                                 className="mt-1"
                                 onClick={() => {
-                                  setNovoCliente(
-                                    true
-                                  )
+                                  setNovoCliente(true); setClienteId(null); setFinanciamentoId(null); setConsorcioId(null); setFormaPagamento("avista")
 
                                   setBuscaCliente(
                                     false
@@ -871,9 +521,7 @@ export function VendaDialog({
                                     key={c.id}
                                     value={`${c.nome} ${c.cpf}`}
                                     onSelect={() => {
-                                      setClienteId(
-                                        c.id
-                                      )
+                                      setClienteId(c.id); setFinanciamentoId(null); setConsorcioId(null)
 
                                       setErros(
                                         (e) => ({
@@ -920,7 +568,7 @@ export function VendaDialog({
                       </PopoverContent>
                     </Popover>
                   )}
-                </Field>
+                </Field></div>
               )}
             </div>
 
@@ -952,10 +600,7 @@ export function VendaDialog({
                         aria-describedby={
                           p["aria-describedby"]
                         }
-                        disabled={
-                          vendedoresAtivos.length === 0 ||
-                          usuarioVendedor
-                        }
+                        disabled={vendedoresAtivos.length === 0 || usuarioVendedor}
                         className="bg-card h-10 w-full justify-between px-3 font-normal"
                       >
                         {vendedorSel ? (
@@ -974,7 +619,7 @@ export function VendaDialog({
                           </span>
                         ) : (
                           <span className="text-muted-foreground truncate">
-                            Selecionar
+                            {usuarioVendedor ? usuario?.nome ?? "Vendedor autenticado" : "Selecionar"}
                           </span>
                         )}
 
@@ -1006,9 +651,7 @@ export function VendaDialog({
                                   }
                                   value={`${funcionario.nome} ${funcionario.comissao}`}
                                   onSelect={() => {
-                                    setVendedor(
-                                      funcionario.nome
-                                    )
+                                    setVendedorId(funcionario.id)
 
                                     setErros(
                                       (e) => ({
@@ -1049,8 +692,7 @@ export function VendaDialog({
                                   <Check
                                     className={cn(
                                       "size-4 shrink-0",
-                                      vendedor ===
-                                        funcionario.nome
+                                      vendedorId === funcionario.id
                                         ? "opacity-100"
                                         : "opacity-0"
                                     )}
@@ -1069,25 +711,7 @@ export function VendaDialog({
               <Field
                 label="Valor da venda"
                 erro={erros.valor}
-                dica={
-                  diferenca !== null && diferenca < 0
-                    ? `Desconto de ${moeda(
-                        Math.abs(diferenca)
-                      )} (${percentual(
-                        descontoPercentual
-                      )}). Limite: ${percentual(
-                        limiteDesconto
-                      )}, somente à vista.`
-                    : diferenca !== null && diferenca > 0
-                      ? `Acima da tabela em ${moeda(
-                          diferenca
-                        )}`
-                      : veiculo
-                        ? `Igual ao preço de tabela. Desconto máximo: ${percentual(
-                            limiteDesconto
-                          )}, somente à vista.`
-                        : undefined
-                }
+                dica={veiculo ? (diferenca !== null && diferenca > 0 ? 'Acima da tabela em ' + moeda(diferenca) : configuracao.dados ? 'Limite vigente para desconto à vista: ' + percentual(configuracao.dados.comercial.limite_desconto) + '. O servidor confirma no envio.' : 'Desconto somente à vista. O servidor confirma o limite vigente no envio.') : undefined}
               >
                 {(p) => (
                   <div className="relative">
@@ -1134,7 +758,7 @@ export function VendaDialog({
               </Field>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-3" role="group" aria-label="Forma de pagamento" aria-invalid={!!erros.pagamento} aria-describedby={erros.pagamento ? "venda-pagamento-erro" : undefined}>
               <div>
                 <p className="text-[13px] font-medium">
                   Forma de pagamento
@@ -1205,6 +829,7 @@ export function VendaDialog({
 
                 <button
                   type="button"
+                  disabled={novoCliente}
                   onClick={() => {
                     setFormaPagamento("consorcio")
                     setFinanciamentoId(null)
@@ -1214,7 +839,7 @@ export function VendaDialog({
                     }))
                   }}
                   className={cn(
-                    "bg-card hover:bg-accent flex min-h-20 flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors",
+                    "bg-card hover:bg-accent flex min-h-20 flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors disabled:opacity-50",
                     formaPagamento === "consorcio" &&
                       "border-primary bg-primary/5"
                   )}
@@ -1231,6 +856,7 @@ export function VendaDialog({
                 </button>
               </div>
 
+              {erros.pagamento && <p id="venda-pagamento-erro" role="alert" className="text-destructive text-[11.5px]">{erros.pagamento}</p>}
               {formaPagamento === "financiamento" && (
                 <div className="space-y-3">
                   <div className="bg-muted/40 grid grid-cols-2 gap-1 rounded-xl p-1">
@@ -1256,6 +882,7 @@ export function VendaDialog({
 
                     <button
                       type="button"
+                      disabled={novoCliente}
                       onClick={() => {
                         setModoFinanciamento("existente")
                         setErros((e) => ({
@@ -1276,9 +903,9 @@ export function VendaDialog({
 
                   {modoFinanciamento === "existente" ? (
                     <>
+                      <EstadoLeitura carregando={contratos.carregando} erro={contratos.erro} repetir={contratos.recarregar} />
                       <Field
                         label="Financiamento vinculado"
-                        erro={erros.pagamento}
                         dica={
                           novoCliente
                             ? "Um cliente recém-cadastrado não possui contrato anterior. Use Criar novo."
@@ -1297,7 +924,7 @@ export function VendaDialog({
                             aria-describedby={
                               p["aria-describedby"]
                             }
-                            value={financiamentoId ?? ""}
+                            value={financiamentoSelecionado?.id ?? ""}
                             onChange={(e) => {
                               const id = Number(
                                 e.target.value
@@ -1392,36 +1019,7 @@ export function VendaDialog({
                           erro={erros.banco}
                         >
                           {(p) => (
-                            <select
-                              id={p.id}
-                              aria-invalid={p["aria-invalid"]}
-                              aria-describedby={
-                                p["aria-describedby"]
-                              }
-                              value={bancoFinanciamento}
-                              onChange={(e) => {
-                                setBancoFinanciamento(
-                                  e.target.value
-                                )
-                                setErros((atual) => ({
-                                  ...atual,
-                                  banco: undefined,
-                                }))
-                              }}
-                              className="border-input bg-card h-10 w-full rounded-md border px-3 text-[13px] outline-none"
-                            >
-                              <option value="">
-                                Selecione
-                              </option>
-                              {BANCOS.map((banco) => (
-                                <option
-                                  key={banco}
-                                  value={banco}
-                                >
-                                  {banco}
-                                </option>
-                              ))}
-                            </select>
+<Input {...p} value={bancoFinanciamento} maxLength={60} placeholder="Nome do banco" onChange={(e) => { setBancoFinanciamento(e.target.value); setErros(atual => ({ ...atual, banco: undefined })) }} />
                           )}
                         </Field>
 
@@ -1532,9 +1130,7 @@ export function VendaDialog({
                                 value={taxaFinanciamento}
                                 onChange={(e) => {
                                   setTaxaFinanciamento(
-                                    mascaraTaxa(
-                                      e.target.value
-                                    )
+                                    e.target.value
                                   )
                                   setErros((atual) => ({
                                     ...atual,
@@ -1559,7 +1155,7 @@ export function VendaDialog({
                               Simulação do financiamento
                             </p>
                             <p className="text-muted-foreground mt-0.5 text-[10.5px]">
-                              O contrato será criado junto com a venda.
+                              Estimativa visual. O servidor calcula os valores finais.
                             </p>
                           </div>
 
@@ -1605,9 +1201,7 @@ export function VendaDialog({
                               Juros estimados
                             </span>
                             <strong className="tabular">
-                              {moeda(
-                                jurosEstimadosNovo
-                              )}
+                              {Number.isFinite(jurosEstimadosNovo) ? moeda(jurosEstimadosNovo) : "—"}
                             </strong>
                           </div>
 
@@ -1616,9 +1210,7 @@ export function VendaDialog({
                               Total das parcelas
                             </span>
                             <strong className="tabular">
-                              {moeda(
-                                totalFinanciamentoNovo
-                              )}
+                              {Number.isFinite(totalFinanciamentoNovo) ? moeda(totalFinanciamentoNovo) : "—"}
                             </strong>
                           </div>
 
@@ -1637,20 +1229,14 @@ export function VendaDialog({
                         </div>
                       </div>
 
-                      {erros.pagamento && (
-                        <p className="text-destructive text-[11.5px]">
-                          {erros.pagamento}
-                        </p>
-                      )}
                     </div>
                   )}
                 </div>
               )}
 
               {formaPagamento === "consorcio" && (
-                <Field
+                <div className="space-y-2"><EstadoLeitura carregando={cotas.carregando} erro={cotas.erro} repetir={cotas.recarregar} /><Field
                   label="Cota contemplada"
-                  erro={erros.pagamento}
                   dica={
                     novoCliente
                       ? "Um cliente recém-cadastrado ainda não possui cota vinculada."
@@ -1658,7 +1244,7 @@ export function VendaDialog({
                           veiculoId === null
                         ? "Selecione primeiro o cliente e o veículo."
                         : consorciosCompativeis.length === 0
-                          ? "Não há cota contemplada com crédito suficiente para esta venda."
+                          ? "Não há cota contemplada compatível para este cliente e veículo."
                           : undefined
                   }
                 >
@@ -1669,7 +1255,7 @@ export function VendaDialog({
                       aria-describedby={
                         p["aria-describedby"]
                       }
-                      value={consorcioId ?? ""}
+                      value={consorcioSelecionado?.id ?? ""}
                       onChange={(e) => {
                         const id = Number(
                           e.target.value
@@ -1711,7 +1297,7 @@ export function VendaDialog({
                       )}
                     </select>
                   )}
-                </Field>
+                </Field></div>
               )}
 
               {formaPagamento ===
@@ -1763,7 +1349,7 @@ export function VendaDialog({
               <div className="bg-primary/5 border-primary/10 flex items-center justify-between rounded-xl border px-3.5 py-3">
                 <div>
                   <p className="text-[12px] font-medium">
-                    Comissão desta venda
+                    Estimativa de comissão
                   </p>
 
                   <p className="text-muted-foreground mt-0.5 text-[11.5px]">
@@ -1793,12 +1379,14 @@ export function VendaDialog({
                 </div>
               </div>
             )}
+            </fieldset>
           </div>
 
           <DialogFooter className="border-t px-6 py-4">
             <Button
               type="button"
               variant="outline"
+              disabled={salvando}
               onClick={() =>
                 onOpenChange(false)
               }
@@ -1809,12 +1397,9 @@ export function VendaDialog({
             <Button
               type="submit"
               className="min-w-32"
-              disabled={
-                vendaveis.length === 0 ||
-                vendedoresAtivos.length === 0
-              }
+              disabled={salvando || bloqueado || vendaveis.length === 0 || (!usuarioVendedor && vendedoresAtivos.length === 0)}
             >
-              Registrar venda
+              {salvando ? "Registrando…" : "Registrar venda"}
             </Button>
           </DialogFooter>
         </form>

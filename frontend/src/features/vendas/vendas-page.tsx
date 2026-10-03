@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import {
   CalendarRange,
   Eye,
@@ -32,11 +32,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import {
-  store,
-  useEstado,
-  type Venda,
-} from "@/data/store"
+import { vendasApi, type VendaDTO } from "@/api"
+import { useLeituraVendas } from "./use-leitura-vendas"
+import { dataCalendario } from "./venda-contrato"
+import { useVendas } from "./vendas-context"
 import {
   dataBR,
   hojeISO,
@@ -49,9 +48,10 @@ import { cn } from "@/lib/utils"
 import { VendaDetalhesSheet } from "./venda-detalhes-sheet"
 
 type Periodo = "mes" | "30" | "90" | "tudo" | "personalizado"
+const vendasVazias: VendaDTO[] = []
 
 function iso(d: Date) {
-  return d.toISOString().slice(0, 10)
+  return dataCalendario(d)
 }
 
 function intervalo(
@@ -103,7 +103,6 @@ function intervalo(
 }
 
 export function VendasPage() {
-  const estado = useEstado()
   const { usuario } = useAuth()
   const vendedor = usuario?.perfil === "vendedor"
 
@@ -115,38 +114,21 @@ export function VendasPage() {
   const [periodo, setPeriodo] = useState<Periodo>("mes")
   const [de, setDe] = useState("")
   const [ate, setAte] = useState(hojeISO())
-  const [visualizando, setVisualizando] = useState<Venda | null>(null)
+  const [visualizando, setVisualizando] = useState<number | null>(null)
 
   const faixa = useMemo(
     () => intervalo(periodo, de, ate),
     [periodo, de, ate]
   )
 
-  const vendas = useMemo(() => {
-    const vendasDoPeriodo = store.listarVendas(faixa)
-
-    if (!vendedor) return vendasDoPeriodo
-
-    const nomeUsuario = usuario?.nome.trim().toLocaleLowerCase("pt-BR") ?? ""
-
-    return vendasDoPeriodo.filter(
-      (venda) =>
-        venda.vendedor.trim().toLocaleLowerCase("pt-BR") === nomeUsuario
-    )
-  }, [faixa, estado, vendedor, usuario?.nome])
-
-  const todas = useMemo(() => {
-    const lista = store.listarVendas()
-
-    if (!vendedor) return lista
-
-    const nomeUsuario = usuario?.nome.trim().toLocaleLowerCase("pt-BR") ?? ""
-
-    return lista.filter(
-      (venda) =>
-        venda.vendedor.trim().toLocaleLowerCase("pt-BR") === nomeUsuario
-    )
-  }, [estado, vendedor, usuario?.nome])
+  const carregar = useCallback((signal: AbortSignal) => vendasApi.listar(faixa, signal), [faixa])
+  const leitura = useLeituraVendas(JSON.stringify(faixa), carregar)
+  const carregarTodas = useCallback((signal: AbortSignal) => vendasApi.listar({}, signal), [])
+  const historico = useLeituraVendas("historico-vendas", carregarTodas, periodo !== "tudo")
+  const vendas = leitura.dados ?? vendasVazias
+  const todas = periodo === "tudo" ? vendas : historico.dados ?? vendasVazias
+  const leituraHistorica = periodo === "tudo" ? leitura : historico
+  const { erroIndicadores, recarregarIndicadores } = useVendas()
 
   const faturamento = vendas.reduce(
     (s, v) => s + v.valor_venda,
@@ -157,11 +139,7 @@ export function VendasPage() {
     ? faturamento / vendas.length
     : 0
 
-  const descontoTotal = vendas.reduce((s, v) => {
-    const veic = store.obterVeiculo(v.veiculo_id)
-
-    return s + (veic ? veic.preco - v.valor_venda : 0)
-  }, 0)
+  const descontoTotal = vendas.reduce((soma, venda) => soma - venda.diferenca, 0)
 
   const porVendedor = useMemo(() => {
     const m = new Map<
@@ -274,9 +252,9 @@ export function VendasPage() {
 
         <p className="text-muted-foreground ml-auto text-[12.5px]">
           <span className="tabular text-foreground font-medium">
-            {vendas.length}
+            {leitura.carregando ? "Carregando" : leitura.erro ? "Indisponível" : vendas.length}
           </span>{" "}
-          {vendas.length === 1 ? "venda" : "vendas"}{" "}
+          {!leitura.carregando && !leitura.erro && (vendas.length === 1 ? "venda " : "vendas ")}
           {rotuloPeriodo}
 
           {periodo !== "tudo" && (
@@ -284,7 +262,7 @@ export function VendasPage() {
               {" "}
               ·{" "}
               <span className="tabular">
-                {todas.length}
+                {historico.carregando ? "Carregando" : historico.erro ? "Indisponível" : todas.length}
               </span>{" "}
               no total
             </>
@@ -292,8 +270,10 @@ export function VendasPage() {
         </p>
       </div>
 
+      {historico.erro && periodo !== "tudo" && <div role="alert" className="text-sm">Não foi possível carregar o total histórico: {historico.erro} <Button variant="outline" size="sm" onClick={historico.recarregar}>Tentar novamente</Button></div>}
+      {erroIndicadores && <div role="alert" className="text-sm">{erroIndicadores} <Button variant="outline" size="sm" onClick={recarregarIndicadores}>Recarregar indicadores</Button></div>}
       {/* Indicadores do período */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {!leitura.carregando && !leitura.erro && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           rotulo={vendedor ? `Minhas vendas ${rotuloPeriodo}` : `Vendas ${rotuloPeriodo}`}
           valor={vendas.length}
@@ -338,7 +318,7 @@ export function VendasPage() {
           rotulo={vendedor ? "Meu total histórico" : "Destaque"}
           valor={
             vendedor
-              ? todas.length
+              ? leituraHistorica.carregando ? "…" : leituraHistorica.erro ? "—" : todas.length
               : melhor
                 ? melhor[0].split(" ")[0]
                 : "—"
@@ -347,7 +327,11 @@ export function VendasPage() {
           tom="warning"
           detalhe={
             vendedor
-              ? todas.length > 0
+              ? leituraHistorica.carregando
+                ? "Carregando histórico…"
+                : leituraHistorica.erro
+                  ? "Histórico indisponível"
+                  : todas.length > 0
                 ? `${todas.length} ${
                     todas.length === 1 ? "venda" : "vendas"
                   } · ${moedaCurta(
@@ -361,10 +345,10 @@ export function VendasPage() {
                 : "Sem vendas no período"
           }
         />
-      </div>
+      </div>}
 
       {/* Histórico */}
-      {vendas.length === 0 ? (
+      {leitura.carregando ? <div role="status" className="bg-card rounded-xl p-8 text-sm">Carregando vendas…</div> : leitura.erro ? <div role="alert" className="bg-card space-y-3 rounded-xl p-6"><p>{leitura.erro}</p><Button variant="outline" onClick={leitura.recarregar}>Tentar novamente</Button></div> : vendas.length === 0 ? (
         <div className="bg-card shadow-card rounded-xl">
           <EmptyState
             icone={Receipt}
@@ -434,18 +418,16 @@ export function VendasPage() {
 
               <TableBody>
                 {vendas.map((v) => {
-                  const veic = store.obterVeiculo(v.veiculo_id)
-                  const cli = store.obterCliente(v.cliente_id)
+                  const veic = v.veiculo
+                  const cli = v.cliente
 
-                  const dif = veic
-                    ? v.valor_venda - veic.preco
-                    : 0
+                  const dif = v.diferenca
 
                   return (
                     <TableRow
                       key={v.id}
                       className="group"
-                      onDoubleClick={() => setVisualizando(v)}
+                      onDoubleClick={() => setVisualizando(v.id)}
                     >
                       <TableCell className="tabular py-2.5 pl-4">
                         {dataBR(v.data_venda)}
@@ -456,7 +438,7 @@ export function VendasPage() {
                           <div className="flex items-center gap-2.5">
                             <VeiculoTile
                               marca={veic.marca}
-                              cor={veic.cor}
+                              cor=""
                               size="sm"
                             />
 
@@ -544,7 +526,7 @@ export function VendasPage() {
                             className="glass shadow-pop min-w-44"
                           >
                             <DropdownMenuItem
-                              onClick={() => setVisualizando(v)}
+                              onClick={() => setVisualizando(v.id)}
                             >
                               <Eye />
                               Visualizar detalhes
@@ -584,7 +566,7 @@ export function VendasPage() {
             setVisualizando(null)
           }
         }}
-        venda={visualizando}
+        vendaId={visualizando}
       />
     </div>
   )

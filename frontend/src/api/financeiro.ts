@@ -6,6 +6,7 @@ import type {
   Decimal,
   FiltroLancamentos,
   FinanciamentoDTO,
+  FinanciamentoVendaDTO,
   FinanciamentoEntrada,
   FluxoMensalDTO,
   FormaPagamento,
@@ -119,7 +120,7 @@ export const financeiroApi = {
   financiamentos: {
     /** GET /api/financiamentos — início decrescente, com veículo e cliente. */
     listar: (signal?: AbortSignal) =>
-      api.get<FinanciamentoDTO[]>(
+      api.get<FinanciamentoVendaDTO[]>(
         "/financiamentos",
         undefined,
         signal

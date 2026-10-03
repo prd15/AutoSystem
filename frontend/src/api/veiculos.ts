@@ -14,7 +14,7 @@ export const veiculosApi = {
   marcas: () => api.get<string[]>("/veiculos/marcas"),
 
   /** GET /api/veiculos/vendaveis — status ≠ vendido, para o registro de venda. */
-  vendaveis: () => api.get<VeiculoDTO[]>("/veiculos/vendaveis"),
+  vendaveis: (signal?: AbortSignal) => api.get<VeiculoDTO[]>("/veiculos/vendaveis", undefined, signal),
 
   /** POST /api/veiculos — 201 · 422 campos · 409 placa duplicada. */
   criar: (dados: VeiculoEntrada) => api.post<VeiculoDTO>("/veiculos", dados),
