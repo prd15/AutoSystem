@@ -169,8 +169,20 @@ git push --force-with-lease
 | Mudou | Rode | Tem que |
 |---|---|---|
 | Back-end (`src/`, `pom.xml`) | `./mvnw verify` | passar (exige Docker ligado, por causa do Testcontainers) |
-| Front-end (`frontend/`) | `cd frontend && npm run build` | passar — o CI ainda **não** roda o build do front |
+| Front-end (`frontend/`) | `cd frontend && npm run build` | passar — o CI roda esse mesmo build dentro do `./mvnw verify` |
 | Qualquer coisa | `git log --format=%B origin/main..HEAD` | não ter co-autor nem mensagem fora do padrão |
+
+**O `./mvnw verify` também gera o front.** O projeto é um monólito: o `frontend-maven-plugin` baixa o
+Node para `target/`, roda `npm ci` e `npm run build` em `frontend/` e empacota o `dist/` dentro do
+JAR, que o Spring serve na raiz. Consequências práticas:
+
+- `java -jar target/autosystem-0.0.1-SNAPSHOT.jar` sobe tela e API juntas, na porta 8080;
+- erro de tipo ou de build no front **quebra o build inteiro**, inclusive no CI;
+- quem mexe só no back pode pular o front no dia a dia com o perfil `skip-frontend`, em qualquer
+  comando (`./mvnw -Pskip-frontend verify`, `./mvnw -Pskip-frontend spring-boot:run ...`): não baixa
+  Node nem roda npm. O JAR gerado assim **não leva o front** e não serve para entrega;
+- as linhas `[ERROR] npm warn ...` e o aviso de tamanho de chunk no log são avisos do npm e do Vite,
+  não falha. Falha de verdade termina em `BUILD FAILURE`.
 
 **Descrição do PR** (o template em `.github/pull_request_template.md` já traz as seções):
 

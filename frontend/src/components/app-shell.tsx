@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/tooltip"
 import { store, useEstado } from "@/data/store"
 import { useConsorcios } from "@/features/consorcios/use-consorcios"
+import { FinanciamentosProvider, useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
 import { teclaMod } from "@/lib/plataforma"
 import { cn } from "@/lib/utils"
 
@@ -276,7 +277,18 @@ export function AppShell({
   acoes?: React.ReactNode
   children: React.ReactNode
 }) {
+  const { usuario } = useAuth()
+  const escopo = `${usuario?.id}:${usuario?.perfil}:${usuario?.funcionarioId}`
+  return (
+    <FinanciamentosProvider key={escopo}>
+      <ConteudoAppShell acoes={acoes}>{children}</ConteudoAppShell>
+    </FinanciamentosProvider>
+  )
+}
+
+function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; children: React.ReactNode }) {
   useEstado()
+  const listaFinanciamentos = useFinanciamentos()
 
   const {
     rota,
@@ -319,8 +331,9 @@ export function AppShell({
     consorcios:
       carregado ? consorcios.length : undefined,
     financiamentos:
-      store.financiamentos()
-        .length,
+      listaFinanciamentos.carregando || listaFinanciamentos.erro
+        ? undefined
+        : listaFinanciamentos.dados.length,
     financeiro:
       store.resumoFinanceiro()
         .pendentes,

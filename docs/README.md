@@ -23,6 +23,7 @@ Nada foi alterado no protótipo. Esta pasta só descreve o que existe lá.
 | [12 — Plano de implementação do back-end](12-plano-implementacao-backend.md) | Sprint de 18/09: cada rota a construir, em ordem, com regras, mensagens e pontos de sincronização com o front |
 | [13 — Plano de implementação do front-end](13-plano-implementacao-frontend.md) | Sprint de 18/09: cada tela a ligar na API, em ordem, com o que muda em cada arquivo e pontos de sincronização com o back |
 | [14 — ADR: usuários, funcionários e perfis](14-adr-usuarios-funcionarios-perfis.md) | Separa a pessoa funcionária da credencial de acesso e registra a matriz de perfis adotada |
+| [15 — Operação em produção](15-operacao-em-producao.md) | Perfil `prod`, variáveis de ambiente, administrador inicial, o que vai para o log e a política de backup |
 
 ## Sumário executivo
 

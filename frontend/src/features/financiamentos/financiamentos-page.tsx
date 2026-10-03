@@ -7,18 +7,19 @@ import {
   Eye,
   X,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 
 import { useAuth } from "@/auth-context"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import {
-  ROTULO_STATUS_FINANCIAMENTO,
-  store,
-  useEstado,
-  type StatusFinanciamento,
-} from "@/data/store"
+import { ROTULO_STATUS_FINANCIAMENTO } from "@/data/store"
+import type { StatusFinanciamento } from "@/api/tipos"
+import { financeiroApi } from "@/api/financeiro"
+import { Button } from "@/components/ui/button"
+import { toast } from "sonner"
+import { atualizarFinanciamentos, mensagemErro, useFinanciamentos } from "./use-financiamentos"
 import { dataBR, moeda } from "@/lib/format"
+import { saldoExigivel } from "@/lib/financeiro"
 
 function statusBadge(
   status: StatusFinanciamento
@@ -74,7 +75,9 @@ function percentualTaxa(valor: number) {
 }
 
 export function FinanciamentosPage() {
-  useEstado()
+  const { dados: financiamentos, carregando, erro, recarregar } = useFinanciamentos()
+  const [salvandoStatus, setSalvandoStatus] = useState(false)
+  const travaStatus = useRef(false)
   const { usuario } = useAuth()
   const vendedor = usuario?.perfil === "vendedor"
 
@@ -87,30 +90,18 @@ export function FinanciamentosPage() {
   const [financiamentoSelecionadoId, setFinanciamentoSelecionadoId] =
     useState<number | null>(null)
 
-  const todosFinanciamentos = store.financiamentos()
-  const vendas = store.listarVendas()
-
-  const financiamentos = useMemo(() => {
-    if (!vendedor) {
-      return todosFinanciamentos
-    }
-
-    const nomeUsuario =
-      usuario?.nome.trim().toLocaleLowerCase("pt-BR") ?? ""
-
-    return todosFinanciamentos.filter((financiamento) => {
-      const vendaVinculada = vendas.find(
-        (venda) => venda.financiamento_id === financiamento.id
-      )
-
-      const responsavel =
-        financiamento.vendedor ?? vendaVinculada?.vendedor ?? ""
-
-      return (
-        responsavel.trim().toLocaleLowerCase("pt-BR") === nomeUsuario
-      )
-    })
-  }, [todosFinanciamentos, vendas, vendedor, usuario?.nome])
+  const podeAlterar = usuario?.perfil === "admin" || usuario?.perfil === "gerente"
+  async function alterarStatus(id: number, novo: Exclude<StatusFinanciamento, "quitado">) {
+    if (travaStatus.current) return
+    travaStatus.current = true
+    setSalvandoStatus(true)
+    try {
+      await financeiroApi.financiamentos.atualizarStatus(id, novo)
+      atualizarFinanciamentos()
+      toast.success("Status atualizado")
+    } catch (e) { toast.error(mensagemErro(e)) }
+    finally { travaStatus.current = false; setSalvandoStatus(false) }
+  }
 
   const filtrados = useMemo(() => {
     const termo =
@@ -119,14 +110,10 @@ export function FinanciamentosPage() {
     return financiamentos.filter(
       (financiamento) => {
         const cliente =
-          store.obterCliente(
-            financiamento.cliente_id
-          )
+          financiamento.cliente
 
         const veiculo =
-          store.obterVeiculo(
-            financiamento.veiculo_id
-          )
+          financiamento.veiculo
 
         const texto = [
           financiamento.id,
@@ -209,6 +196,9 @@ export function FinanciamentosPage() {
         },
         0
       )
+
+  if (carregando) return <p role="status">Carregando financiamentos...</p>
+  if (erro) return <div role="alert"><p>{erro}</p><Button onClick={() => void recarregar()}>Tentar novamente</Button></div>
 
   return (
     <div className="space-y-6">
@@ -306,14 +296,10 @@ export function FinanciamentosPage() {
 
           <select
             value={status}
-            onChange={(event) =>
-              setStatus(
-                event.target
-                  .value as
-                  | StatusFinanciamento
-                  | "todos"
-              )
-            }
+            onChange={(event) => {
+              const valor = event.target.value
+              if (valor === "todos" || valor === "em_analise" || valor === "aprovado" || valor === "ativo" || valor === "quitado" || valor === "cancelado") setStatus(valor)
+            }}
             className="bg-background border-input focus-visible:ring-ring h-9 rounded-md border px-3 text-sm outline-none focus-visible:ring-2"
           >
             <option value="todos">
@@ -400,25 +386,12 @@ export function FinanciamentosPage() {
               {filtrados.map(
                 (financiamento) => {
                   const cliente =
-                    store.obterCliente(
-                      financiamento.cliente_id
-                    )
+                    financiamento.cliente
 
                   const veiculo =
-                    store.obterVeiculo(
-                      financiamento.veiculo_id
-                    )
+                    financiamento.veiculo
 
-                  const parcelasRestantes =
-                    Math.max(
-                      financiamento.parcelas -
-                        financiamento.parcelas_pagas,
-                      0
-                    )
-
-                  const saldo =
-                    parcelasRestantes *
-                    financiamento.valor_parcela
+                  const saldo = saldoExigivel(financiamento)
 
                   const progresso =
                     financiamento.parcelas > 0
@@ -581,11 +554,11 @@ export function FinanciamentosPage() {
         {filtrados.length === 0 && (
           <div className="px-4 py-12 text-center">
             <p className="font-medium">
-              Nenhum financiamento encontrado
+              {financiamentos.length === 0 ? "Nenhum financiamento cadastrado" : "Nenhum financiamento encontrado"}
             </p>
 
             <p className="text-muted-foreground mt-1 text-sm">
-              Altere os filtros ou faça uma nova busca.
+              {financiamentos.length === 0 ? "Cadastre um financiamento para acompanhar os contratos." : "Altere os filtros ou faça uma nova busca."}
             </p>
           </div>
         )}
@@ -606,15 +579,15 @@ export function FinanciamentosPage() {
 
         if (!financiamento) return null
 
-        const cliente = store.obterCliente(financiamento.cliente_id)
-        const veiculo = store.obterVeiculo(financiamento.veiculo_id)
+        const cliente = financiamento.cliente
+        const veiculo = financiamento.veiculo
 
         const parcelasRestantes = Math.max(
           financiamento.parcelas - financiamento.parcelas_pagas,
           0
         )
 
-        const saldo = parcelasRestantes * financiamento.valor_parcela
+        const saldo = saldoExigivel(financiamento)
 
         const progresso =
           financiamento.parcelas > 0
@@ -623,14 +596,7 @@ export function FinanciamentosPage() {
               )
             : 0
 
-        const vendaVinculada = vendas.find(
-          (venda) => venda.financiamento_id === financiamento.id
-        )
-
-        const vendedorResponsavel =
-          financiamento.vendedor ??
-          vendaVinculada?.vendedor ??
-          "Não informado"
+        const vendedorResponsavel = financiamento.vendedor ?? "Não informado"
 
         return (
           <div
@@ -779,12 +745,19 @@ export function FinanciamentosPage() {
                 </div>
 
                 <div className="rounded-xl border p-4">
-                  <p className="text-muted-foreground text-xs">Parcelas restantes</p>
+                  <p className="text-muted-foreground text-xs">{financiamento.status === "cancelado" ? "Parcelas não pagas (histórico)" : "Parcelas restantes"}</p>
                   <p className="mt-1 font-medium">{parcelasRestantes}</p>
                 </div>
               </div>
 
-              <div className="flex justify-end border-t px-6 py-4">
+              <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-4">
+                {podeAlterar && financiamento.status !== "cancelado" && financiamento.status !== "quitado" && (
+                  <>
+                    {financiamento.status === "em_analise" && <Button disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "aprovado")}>Aprovar</Button>}
+                    {financiamento.status === "aprovado" && <Button disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "ativo")}>Ativar</Button>}
+                    <Button variant="destructive" disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "cancelado")}>Cancelar contrato</Button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setFinanciamentoSelecionadoId(null)}
