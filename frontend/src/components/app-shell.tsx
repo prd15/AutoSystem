@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { store, useEstado } from "@/data/store"
+import { useConsorcios } from "@/features/consorcios/use-consorcios"
 import { teclaMod } from "@/lib/plataforma"
 import { cn } from "@/lib/utils"
 
@@ -304,6 +305,7 @@ export function AppShell({
 
   const meta = ROTAS[rota]
   const ind = store.indicadores()
+  const { consorcios, carregado } = useConsorcios()
 
   const contagens: Partial<
     Record<Rota, number>
@@ -315,7 +317,7 @@ export function AppShell({
     clientes:
       store.clientes().length,
     consorcios:
-      store.consorcios().length,
+      carregado ? consorcios.length : undefined,
     financiamentos:
       store.financiamentos()
         .length,

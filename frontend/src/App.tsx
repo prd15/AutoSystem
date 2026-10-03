@@ -24,6 +24,7 @@ import { LoginPage } from "@/features/auth/login-page"
 import { ClientesPage } from "@/features/clientes/clientes-page"
 import { ConsorcioSheet } from "@/features/consorcios/consorcio-sheet"
 import { ConsorciosPage } from "@/features/consorcios/consorcios-page"
+import { ConsorciosProvider } from "@/features/consorcios/consorcios-context"
 import { EmBrevePage } from "@/features/em-breve-page"
 import { EstoquePage } from "@/features/estoque/estoque-page"
 import { FinanciamentoSheet } from "@/features/financiamentos/financiamento-sheet"
@@ -220,7 +221,7 @@ function Conteudo() {
 }
 
 function AplicacaoAutenticada() {
-  const { autenticado, sair } = useAuth()
+  const { autenticado, sair, usuario } = useAuth()
 
   useEffect(() => {
     const encerrarSessao = () => sair()
@@ -251,7 +252,9 @@ function AplicacaoAutenticada() {
       <TooltipProvider
         delayDuration={300}
       >
-        <Conteudo />
+        <ConsorciosProvider key={`${usuario?.id}:${usuario?.perfil}:${usuario?.funcionarioId}`}>
+          <Conteudo />
+        </ConsorciosProvider>
       </TooltipProvider>
     </AppProvider>
   )
