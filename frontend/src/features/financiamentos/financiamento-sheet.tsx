@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Plus, UserPlus, X } from "lucide-react"
 import { toast } from "sonner"
 
@@ -7,7 +7,6 @@ import { useAuth } from "@/auth-context"
 import {
   ClienteForm,
   clienteVazio,
-  validarCliente,
   type ClienteFormDados,
 } from "@/features/clientes/cliente-form"
 import { Button } from "@/components/ui/button"
@@ -20,14 +19,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import {
-  BANCOS,
-  PARCELAS_FINANCIAMENTO,
-  parcelaPrice,
-  store,
-  useEstado,
-  type StatusFinanciamento,
-} from "@/data/store"
+import { BANCOS, PARCELAS_FINANCIAMENTO } from "@/data/store"
+import { clientesApi } from "@/api/clientes"
+import { financeiroApi } from "@/api/financeiro"
+import { ApiError } from "@/api/client"
+import type { FinanciamentoEntrada } from "@/api/tipos"
+import { taxaMensalContratual } from "@/lib/financeiro"
+import { atualizarFinanciamentos, mensagemErro, useOpcoesFinanciamento, useSimulacao } from "./use-financiamentos"
 import {
   mascaraMoeda,
   moeda,
@@ -44,19 +42,6 @@ function hojeISO() {
   return new Date().toISOString().slice(0, 10)
 }
 
-function taxaParaNumero(valor: string) {
-  const normalizado = valor
-    .trim()
-    .replace(/\./g, "")
-    .replace(",", ".")
-
-  const numero = Number(normalizado)
-
-  return Number.isFinite(numero)
-    ? numero
-    : 0
-}
-
 function mascaraTaxa(valor: string) {
   const limpo = valor
     .replace(/[^\d,.]/g, "")
@@ -70,27 +55,21 @@ function mascaraTaxa(valor: string) {
 
   return `${partes[0]?.slice(0, 2) ?? ""},${partes
     .slice(1)
-    .join("")
-    .slice(0, 4)}`
+    .join("")}`
 }
 
 export function FinanciamentoSheet({
   aberto,
   onOpenChange,
 }: Props) {
-  useEstado()
-
   const { usuario } = useAuth()
-  const vendedores = store.vendedoresAtivos()
-  const vendedorLogado =
-    usuario?.funcionarioId != null
-      ? store.obterFuncionario(usuario.funcionarioId)
-      : null
   const vendedorAutenticado = usuario?.perfil === "vendedor"
-
-  const clientes = store.clientes()
-  const veiculos = store.listarVeiculos()
-
+  const { clientes, veiculos, vendedores, adicionarCliente, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto, !vendedorAutenticado)
+  const [salvando, setSalvando] = useState(false)
+  const [salvandoCliente, setSalvandoCliente] = useState(false)
+  const trava = useRef(false)
+  const travaCliente = useRef(false)
+  const [erros, setErros] = useState<Record<string, string>>({})
   const [clienteId, setClienteId] =
     useState("")
   const [veiculoId, setVeiculoId] =
@@ -110,7 +89,7 @@ export function FinanciamentoSheet({
   const [inicio, setInicio] =
     useState(hojeISO())
   const [status, setStatus] =
-    useState<StatusFinanciamento>(
+    useState<NonNullable<FinanciamentoEntrada["status"]>>(
       "em_analise"
     )
 
@@ -136,92 +115,32 @@ export function FinanciamentoSheet({
     >
   >({})
 
-  const veiculoSelecionado =
-    useMemo(
-      () =>
-        veiculos.find(
-          (veiculo) =>
-            veiculo.id ===
-            Number(veiculoId)
-        ) ?? null,
-      [veiculoId, veiculos]
-    )
-
   const valorVeiculoNumero =
     valorDaMascaraMoeda(valorVeiculo)
 
   const entradaNumero =
     valorDaMascaraMoeda(entrada)
 
-  const valorFinanciado =
-    Math.max(
-      valorVeiculoNumero -
-        entradaNumero,
-      0
-    )
-
   const parcelasNumero =
     Number(parcelas)
 
-  const taxaMensalPercentual =
-    taxaParaNumero(taxaMensal)
+  const taxaMensalDecimal = taxaMensalContratual(taxaMensal)
+  const taxaMensalPercentual = taxaMensalDecimal * 100
+  const erroTaxa = taxaMensal && !Number.isFinite(taxaMensalDecimal)
+    ? "Informe uma taxa válida com até quatro casas decimais no percentual."
+    : undefined
 
-  const taxaMensalDecimal =
-    taxaMensalPercentual / 100
-
-  const simulacao = useMemo(() => {
-    if (
-      valorFinanciado <= 0 ||
-      parcelasNumero <= 0 ||
-      taxaMensalPercentual < 0
-    ) {
-      return null
-    }
-
-    const valorParcela =
-      parcelaPrice(
-        valorFinanciado,
-        taxaMensalDecimal,
-        parcelasNumero
-      )
-
-    const valorTotal =
-      valorParcela *
-      parcelasNumero
-
-    return {
-      valorParcela:
-        Math.round(
-          valorParcela * 100
-        ) / 100,
-      valorTotal:
-        Math.round(
-          valorTotal * 100
-        ) / 100,
-      jurosTotais:
-        Math.round(
-          (valorTotal -
-            valorFinanciado) *
-            100
-        ) / 100,
-    }
-  }, [
-    valorFinanciado,
-    parcelasNumero,
-    taxaMensalPercentual,
-    taxaMensalDecimal,
-  ])
+  const { sim: simulacao, erro: erroSimulacao, carregando: simulando, recarregar: repetirSimulacao } = useSimulacao(aberto, {
+    valor_veiculo: valorVeiculoNumero, entrada: entradaNumero, parcelas: parcelasNumero, taxa_mensal: taxaMensalDecimal,
+  }, Boolean(valorVeiculo && parcelas && taxaMensal) && Number.isFinite(taxaMensalDecimal))
 
   useEffect(() => {
     if (!aberto) return
 
     setClienteId("")
     setVeiculoId("")
-    setVendedorId(
-      vendedorAutenticado && vendedorLogado
-        ? String(vendedorLogado.id)
-        : ""
-    )
+    setVendedorId("")
+    setErros({})
     setBanco("")
     setValorVeiculo("")
     setEntrada("")
@@ -232,230 +151,66 @@ export function FinanciamentoSheet({
     setCadastroRapido(false)
     setNovoCliente(clienteVazio)
     setErrosCliente({})
-  }, [aberto, vendedorAutenticado, vendedorLogado])
+  }, [aberto, vendedorAutenticado])
 
-  useEffect(() => {
-    if (!veiculoSelecionado) {
-      return
-    }
-
-    setValorVeiculo(
-      numeroParaMascaraMoeda(
-        veiculoSelecionado.preco
-      )
-    )
-  }, [veiculoSelecionado])
-
-  function salvarClienteRapido() {
-    const erros =
-      validarCliente(novoCliente)
-
-    setErrosCliente(erros)
-
-    if (
-      Object.keys(erros).length > 0
-    ) {
-      return
-    }
-
-    const cliente =
-      store.criarCliente({
-        nome: `${novoCliente.nome.trim()} ${novoCliente.sobrenome?.trim() ?? ""}`.trim(),
-        cpf: novoCliente.cpf.trim(),
-        telefone:
-          novoCliente.telefone.trim(),
-        email:
-          novoCliente.email.trim(),
-      })
-
-    if ("erro" in cliente) {
-      toast.error("Não foi possível cadastrar o cliente.", {
-        description: cliente.erro,
-      })
-      return
-    }
-
-    setClienteId(
-      String(cliente.id)
-    )
-    setCadastroRapido(false)
-    setNovoCliente(clienteVazio)
-    setErrosCliente({})
-
-    toast.success(
-      "Cliente cadastrado",
-      {
-        description: `${cliente.nome} foi selecionado no financiamento.`,
-      }
-    )
+  function escolherVeiculo(id: string) {
+    setVeiculoId(id)
+    const veiculo = veiculos.find((v) => v.id === Number(id))
+    if (veiculo) setValorVeiculo(numeroParaMascaraMoeda(veiculo.preco))
   }
 
-  function salvar() {
-    if (!clienteId) {
-      toast.error(
-        "Selecione um cliente."
-      )
-      return
-    }
-
-    if (!veiculoId) {
-      toast.error(
-        "Selecione um veículo."
-      )
-      return
-    }
-
-    if (!vendedorId) {
-      toast.error(
-        "Selecione o vendedor responsável."
-      )
-      return
-    }
-
-    const vendedorSelecionado =
-      store.obterFuncionario(
-        Number(vendedorId)
-      )
-
-    if (
-      !vendedorSelecionado ||
-      vendedorSelecionado.status !== "ativo" ||
-      vendedorSelecionado.cargo !== "vendedor"
-    ) {
-      toast.error(
-        "Selecione um vendedor ativo."
-      )
-      return
-    }
-
-    if (
-      vendedorAutenticado &&
-      vendedorLogado?.id !==
-        vendedorSelecionado.id
-    ) {
-      toast.error(
-        "Vendedores só podem cadastrar financiamentos em seu próprio nome."
-      )
-      return
-    }
-
-    if (!banco) {
-      toast.error(
-        "Selecione o banco."
-      )
-      return
-    }
-
-    if (
-      valorVeiculoNumero <= 0
-    ) {
-      toast.error(
-        "Informe o valor do veículo."
-      )
-      return
-    }
-
-    if (entradaNumero < 0) {
-      toast.error(
-        "A entrada não pode ser negativa."
-      )
-      return
-    }
-
-    if (
-      entradaNumero >=
-      valorVeiculoNumero
-    ) {
-      toast.error(
-        "A entrada deve ser menor que o valor do veículo."
-      )
-      return
-    }
-
-    if (
-      valorFinanciado <= 0
-    ) {
-      toast.error(
-        "O valor financiado deve ser maior que zero."
-      )
-      return
-    }
-
-    if (!parcelasNumero) {
-      toast.error(
-        "Selecione a quantidade de parcelas."
-      )
-      return
-    }
-
-    if (
-      taxaMensalPercentual < 0
-    ) {
-      toast.error(
-        "A taxa mensal não pode ser negativa."
-      )
-      return
-    }
-
-    if (!inicio) {
-      toast.error(
-        "Informe a data da primeira parcela."
-      )
-      return
-    }
-
-    const resultado =
-      store.criarFinanciamento({
-        cliente_id:
-          Number(clienteId),
-        veiculo_id:
-          Number(veiculoId),
-        vendedor:
-          vendedorSelecionado.nome,
-        banco,
-        valor_veiculo:
-          valorVeiculoNumero,
-        entrada: entradaNumero,
-        valor_financiado:
-          valorFinanciado,
-        parcelas:
-          parcelasNumero,
-        taxa_mensal:
-          taxaMensalDecimal,
-        inicio,
-        status,
+  async function salvarClienteRapido() {
+    if (travaCliente.current) return
+    travaCliente.current = true
+    setSalvandoCliente(true)
+    setErrosCliente({})
+    try {
+      const cliente = await clientesApi.criar({
+        nome: `${novoCliente.nome.trim()} ${novoCliente.sobrenome?.trim() ?? ""}`.trim(),
+        cpf: novoCliente.cpf.trim(), telefone: novoCliente.telefone.trim(), email: novoCliente.email.trim() || null,
       })
+      adicionarCliente(cliente)
+      setClienteId(String(cliente.id))
+      setCadastroRapido(false)
+      setNovoCliente(clienteVazio)
+      toast.success("Cliente cadastrado", { description: `${cliente.nome} foi selecionado no financiamento.` })
+    } catch (e) {
+      if (e instanceof ApiError) setErrosCliente(e.campos)
+      toast.error(mensagemErro(e))
+    } finally { travaCliente.current = false; setSalvandoCliente(false) }
+  }
 
-    if ("erro" in resultado) {
-      toast.error(
-        "Não foi possível cadastrar o financiamento.",
-        {
-          description:
-            resultado.erro,
-        }
-      )
-      return
-    }
-
-    toast.success(
-      "Financiamento cadastrado",
-      {
-        description: `Contrato #${String(
-          resultado.id
-        ).padStart(
-          4,
-          "0"
-        )} criado com sucesso.`,
-      }
-    )
-
-    onOpenChange(false)
+  async function salvar() {
+    if (trava.current || travaCliente.current || !simulacao) return
+    const selecao: Record<string, string> = {}
+    if (!clienteId) selecao.cliente_id = "Selecione um cliente."
+    if (!veiculoId) selecao.veiculo_id = "Selecione um veículo."
+    if (!inicio) selecao.inicio = "Informe a data da primeira parcela."
+    if (Object.keys(selecao).length) { setErros(selecao); return }
+    trava.current = true
+    setSalvando(true)
+    setErros({})
+    try {
+      const resultado = await financeiroApi.financiamentos.criar({
+        cliente_id: Number(clienteId), veiculo_id: Number(veiculoId),
+        vendedor: vendedorAutenticado ? null : vendedores.find((v) => v.id === Number(vendedorId))?.nome ?? null,
+        banco, valor_veiculo: valorVeiculoNumero, entrada: entradaNumero,
+        valor_financiado: simulacao.financiado, parcelas: parcelasNumero,
+        taxa_mensal: taxaMensalDecimal, inicio, status,
+      })
+      atualizarFinanciamentos()
+      toast.success("Financiamento cadastrado", { description: `Contrato #${String(resultado.id).padStart(4, "0")} · ${resultado.parcelas}× de ${moeda(resultado.valor_parcela)}` })
+      onOpenChange(false)
+    } catch (e) {
+      if (e instanceof ApiError) setErros(e.campos)
+      toast.error(mensagemErro(e))
+    } finally { trava.current = false; setSalvando(false) }
   }
 
   return (
     <Sheet
       open={aberto}
-      onOpenChange={onOpenChange}
+      onOpenChange={(v) => { if (!salvando && !salvandoCliente) onOpenChange(v) }}
     >
       <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader>
@@ -470,7 +225,15 @@ export function FinanciamentoSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="space-y-6 px-4 py-6">
+        <fieldset disabled={salvando || salvandoCliente || carregando} className="space-y-6 px-4 py-6">
+          {carregando && <p role="status">Carregando clientes, veículos e vendedores...</p>}
+          {erro && <div role="alert">{erro}<Button onClick={recarregar}>Tentar novamente</Button></div>}
+          {simulando && <p role="status">Simulando no servidor...</p>}
+          {(erroSimulacao || Object.keys(erros).length > 0) && <div role="alert" className="text-destructive text-sm">
+            {erroSimulacao?.mensagem}
+            {erroSimulacao && <Button variant="outline" onClick={repetirSimulacao}>Tentar novamente</Button>}
+            {Object.entries({ ...erroSimulacao?.campos, ...erros }).map(([campo, mensagem]) => <p key={campo}>{campo}: {mensagem}</p>)}
+          </div>}
           <section className="space-y-4">
             <div>
               <h3 className="text-sm font-semibold">
@@ -485,11 +248,13 @@ export function FinanciamentoSheet({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-cliente_id" className="text-sm font-medium">
                   Cliente
                 </label>
+                {(erros.cliente_id ?? erroSimulacao?.campos.cliente_id) && <p id="fin-cliente_id-erro" className="text-destructive text-xs">{erros.cliente_id ?? erroSimulacao?.campos.cliente_id}</p>}
 
                 <select
+                  id="fin-cliente_id" aria-describedby="fin-cliente_id-erro" aria-invalid={Boolean(erros.cliente_id ?? erroSimulacao?.campos.cliente_id)}
                   value={clienteId}
                   onChange={(e) =>
                     setClienteId(
@@ -516,14 +281,16 @@ export function FinanciamentoSheet({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-veiculo_id" className="text-sm font-medium">
                   Veículo
                 </label>
+                {(erros.veiculo_id ?? erroSimulacao?.campos.veiculo_id) && <p id="fin-veiculo_id-erro" className="text-destructive text-xs">{erros.veiculo_id ?? erroSimulacao?.campos.veiculo_id}</p>}
 
                 <select
+                  id="fin-veiculo_id" aria-describedby="fin-veiculo_id-erro" aria-invalid={Boolean(erros.veiculo_id ?? erroSimulacao?.campos.veiculo_id)}
                   value={veiculoId}
                   onChange={(e) =>
-                    setVeiculoId(
+                    escolherVeiculo(
                       e.target.value
                     )
                   }
@@ -550,12 +317,14 @@ export function FinanciamentoSheet({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor="fin-vendedor" className="text-sm font-medium">
                 Vendedor responsável
               </label>
+                {(erros.vendedor ?? erroSimulacao?.campos.vendedor) && <p id="fin-vendedor-erro" className="text-destructive text-xs">{erros.vendedor ?? erroSimulacao?.campos.vendedor}</p>}
 
               <select
-                value={vendedorId}
+                id="fin-vendedor" aria-describedby="fin-vendedor-erro" aria-invalid={Boolean(erros.vendedor ?? erroSimulacao?.campos.vendedor)}
+                  value={vendedorId}
                 onChange={(e) =>
                   setVendedorId(
                     e.target.value
@@ -657,6 +426,7 @@ export function FinanciamentoSheet({
                   <Button
                     type="button"
                     size="sm"
+                    disabled={salvandoCliente || salvando}
                     onClick={
                       salvarClienteRapido
                     }
@@ -683,11 +453,13 @@ export function FinanciamentoSheet({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-banco" className="text-sm font-medium">
                   Banco
                 </label>
+                {(erros.banco ?? erroSimulacao?.campos.banco) && <p id="fin-banco-erro" className="text-destructive text-xs">{erros.banco ?? erroSimulacao?.campos.banco}</p>}
 
                 <select
+                  id="fin-banco" aria-describedby="fin-banco-erro" aria-invalid={Boolean(erros.banco ?? erroSimulacao?.campos.banco)}
                   value={banco}
                   onChange={(e) =>
                     setBanco(
@@ -714,12 +486,14 @@ export function FinanciamentoSheet({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-inicio" className="text-sm font-medium">
                   Primeira parcela
                 </label>
+                {(erros.inicio ?? erroSimulacao?.campos.inicio) && <p id="fin-inicio-erro" className="text-destructive text-xs">{erros.inicio ?? erroSimulacao?.campos.inicio}</p>}
 
                 <Input
                   type="date"
+                  id="fin-inicio" aria-describedby="fin-inicio-erro" aria-invalid={Boolean(erros.inicio ?? erroSimulacao?.campos.inicio)}
                   value={inicio}
                   onChange={(e) =>
                     setInicio(
@@ -730,18 +504,18 @@ export function FinanciamentoSheet({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-status" className="text-sm font-medium">
                   Status
                 </label>
+                {(erros.status ?? erroSimulacao?.campos.status) && <p id="fin-status-erro" className="text-destructive text-xs">{erros.status ?? erroSimulacao?.campos.status}</p>}
 
                 <select
+                  id="fin-status" aria-describedby="fin-status-erro" aria-invalid={Boolean(erros.status ?? erroSimulacao?.campos.status)}
                   value={status}
-                  onChange={(e) =>
-                    setStatus(
-                      e.target
-                        .value as StatusFinanciamento
-                    )
-                  }
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === "em_analise" || v === "aprovado" || v === "ativo") setStatus(v)
+                  }}
                   className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
                 >
                   <option value="em_analise">
@@ -756,13 +530,6 @@ export function FinanciamentoSheet({
                     Ativo
                   </option>
 
-                  <option value="quitado">
-                    Quitado
-                  </option>
-
-                  <option value="cancelado">
-                    Cancelado
-                  </option>
                 </select>
               </div>
             </div>
@@ -783,12 +550,14 @@ export function FinanciamentoSheet({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-valor_veiculo" className="text-sm font-medium">
                   Valor do veículo
                 </label>
+                {(erros.valor_veiculo ?? erroSimulacao?.campos.valor_veiculo) && <p id="fin-valor_veiculo-erro" className="text-destructive text-xs">{erros.valor_veiculo ?? erroSimulacao?.campos.valor_veiculo}</p>}
 
                 <Input
                   inputMode="numeric"
+                  id="fin-valor_veiculo" aria-describedby="fin-valor_veiculo-erro" aria-invalid={Boolean(erros.valor_veiculo ?? erroSimulacao?.campos.valor_veiculo)}
                   value={valorVeiculo}
                   onChange={(e) =>
                     setValorVeiculo(
@@ -802,12 +571,13 @@ export function FinanciamentoSheet({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-entrada" className="text-sm font-medium">
                   Entrada
                 </label>
 
                 <Input
                   inputMode="numeric"
+                  id="fin-entrada" aria-describedby="fin-entrada-erro" aria-invalid={Boolean(erros.entrada ?? erroSimulacao?.campos.entrada)}
                   value={entrada}
                   onChange={(e) =>
                     setEntrada(
@@ -818,6 +588,7 @@ export function FinanciamentoSheet({
                   }
                   placeholder="20.000,00"
                 />
+                {(erros.entrada ?? erroSimulacao?.campos.entrada) && <p id="fin-entrada-erro" className="text-destructive text-xs">{erros.entrada ?? erroSimulacao?.campos.entrada}</p>}
               </div>
             </div>
 
@@ -827,20 +598,10 @@ export function FinanciamentoSheet({
               </p>
 
               <p className="mt-1 text-xl font-semibold">
-                {moeda(
-                  valorFinanciado
-                )}
+                {simulacao ? moeda(simulacao.financiado) : "—"}
               </p>
 
-              {entradaNumero >=
-                valorVeiculoNumero &&
-                valorVeiculoNumero >
-                  0 && (
-                  <p className="text-destructive mt-2 text-xs">
-                    A entrada deve ser menor
-                    que o valor do veículo.
-                  </p>
-                )}
+
             </div>
           </section>
 
@@ -859,11 +620,13 @@ export function FinanciamentoSheet({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-parcelas" className="text-sm font-medium">
                   Parcelas
                 </label>
+                {(erros.parcelas ?? erroSimulacao?.campos.parcelas) && <p id="fin-parcelas-erro" className="text-destructive text-xs">{erros.parcelas ?? erroSimulacao?.campos.parcelas}</p>}
 
                 <select
+                  id="fin-parcelas" aria-describedby="fin-parcelas-erro" aria-invalid={Boolean(erros.parcelas ?? erroSimulacao?.campos.parcelas)}
                   value={parcelas}
                   onChange={(e) =>
                     setParcelas(
@@ -890,12 +653,14 @@ export function FinanciamentoSheet({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor="fin-taxa_mensal" className="text-sm font-medium">
                   Taxa mensal (%)
                 </label>
+                {(erroTaxa ?? erros.taxa_mensal ?? erroSimulacao?.campos.taxa_mensal) && <p id="fin-taxa_mensal-erro" className="text-destructive text-xs">{erroTaxa ?? erros.taxa_mensal ?? erroSimulacao?.campos.taxa_mensal}</p>}
 
                 <Input
                   inputMode="decimal"
+                  id="fin-taxa_mensal" aria-describedby="fin-taxa_mensal-erro" aria-invalid={Boolean(erroTaxa ?? erros.taxa_mensal ?? erroSimulacao?.campos.taxa_mensal)}
                   value={taxaMensal}
                   onChange={(e) =>
                     setTaxaMensal(
@@ -946,7 +711,7 @@ export function FinanciamentoSheet({
 
                   <span className="font-medium">
                     {moeda(
-                      valorFinanciado
+                      simulacao.financiado
                     )}
                   </span>
                 </div>
@@ -972,14 +737,19 @@ export function FinanciamentoSheet({
 
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-muted-foreground text-sm">
-                    Juros estimados
+                    Juros da simulação
                   </span>
 
                   <span className="font-medium">
                     {moeda(
-                      simulacao.jurosTotais
+                      simulacao.juros
                     )}
                   </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground text-sm">CET anual</span>
+                  <span className="font-medium">{(simulacao.cet_anual * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%</span>
                 </div>
 
                 <div className="border-t pt-3">
@@ -990,7 +760,7 @@ export function FinanciamentoSheet({
 
                     <span className="text-base font-semibold">
                       {moeda(
-                        simulacao.valorTotal
+                        simulacao.total
                       )}
                     </span>
                   </div>
@@ -1003,7 +773,7 @@ export function FinanciamentoSheet({
 
                     <span className="text-primary font-semibold">
                       {moeda(
-                        simulacao.valorParcela
+                        simulacao.parcela
                       )}
                     </span>
                   </div>
@@ -1024,11 +794,12 @@ export function FinanciamentoSheet({
               selecionado.
             </p>
           </div>
-        </div>
+        </fieldset>
 
         <SheetFooter className="border-t">
           <Button
             variant="outline"
+            disabled={salvando || salvandoCliente}
             onClick={() =>
               onOpenChange(false)
             }
@@ -1036,7 +807,7 @@ export function FinanciamentoSheet({
             Cancelar
           </Button>
 
-          <Button onClick={salvar}>
+          <Button disabled={salvando || salvandoCliente || carregando || !!erro || !simulacao} onClick={salvar}>
             Cadastrar financiamento
           </Button>
         </SheetFooter>

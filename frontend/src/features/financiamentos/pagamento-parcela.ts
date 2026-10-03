@@ -1,0 +1,83 @@
+import { useSyncExternalStore } from "react"
+import { ApiError } from "@/api/client"
+import { financeiroApi } from "@/api/financeiro"
+import type { FinanciamentoDTO } from "@/api/tipos"
+import { atualizarFinanciamentos, mensagemErro } from "./use-financiamentos"
+
+type EstadoPagamento = {
+  fase: "pendente" | "reconciliando" | "incerto" | "confirmado"
+  parcelasAntes: number
+  minimoConfirmado: number
+  resultadoIncerto: boolean
+  erro?: string
+}
+
+// Exclusivo de pagamentos de Financiamentos. Vive no módulo, não na aba.
+// Contadores confirmados também impedem um clique sobre uma listagem antiga.
+let pagamentos = new Map<number, EstadoPagamento>()
+const ouvintes = new Set<() => void>()
+function publicar(id: number, estado: EstadoPagamento) {
+  pagamentos = new Map(pagamentos).set(id, estado)
+  for (const ouvinte of ouvintes) ouvinte()
+}
+function assinar(ouvinte: () => void) {
+  ouvintes.add(ouvinte)
+  return () => { ouvintes.delete(ouvinte) }
+}
+const snapshot = () => pagamentos
+export function usePagamentosParcela() {
+  return useSyncExternalStore(assinar, snapshot, snapshot)
+}
+
+/** Consulta o resultado sem repetir o PATCH. Falhas mantêm a trava. */
+export async function reconciliarPagamento(id: number): Promise<FinanciamentoDTO | null> {
+  const anterior = pagamentos.get(id)
+  if (!anterior || anterior.fase === "pendente" || anterior.fase === "reconciliando") return null
+  publicar(id, { ...anterior, fase: "reconciliando" })
+  try {
+    const contratos = await financeiroApi.financiamentos.listar()
+    const contrato = contratos.find((f) => f.id === id)
+    if (!contrato) throw new Error("Financiamento não encontrado na consulta. O pagamento permanece bloqueado.")
+    const contagemConfirmada = contrato.parcelas_pagas >= anterior.minimoConfirmado
+    const avancou = contrato.parcelas_pagas > anterior.parcelasAntes
+    if (!contagemConfirmada || (anterior.resultadoIncerto && !avancou)) {
+      publicar(id, { ...anterior, fase: "incerto", erro: "O resultado do pagamento ainda não foi confirmado. Verifique novamente antes de registrar outra parcela." })
+      atualizarFinanciamentos()
+      return null
+    }
+    publicar(id, { ...anterior, fase: "confirmado", minimoConfirmado: contrato.parcelas_pagas, resultadoIncerto: false, erro: undefined })
+    atualizarFinanciamentos()
+    return contrato
+  } catch (e) {
+    publicar(id, { ...anterior, fase: "incerto", erro: mensagemErro(e) })
+    throw e
+  }
+}
+
+export async function pagarParcela(contrato: FinanciamentoDTO): Promise<FinanciamentoDTO | null> {
+  const anterior = pagamentos.get(contrato.id)
+  if (anterior && (anterior.fase !== "confirmado" || contrato.parcelas_pagas < anterior.minimoConfirmado)) {
+    atualizarFinanciamentos()
+    return null
+  }
+  if (contrato.status === "cancelado" || contrato.status === "quitado" || contrato.parcelas_pagas >= contrato.parcelas) return null
+  const estado: EstadoPagamento = {
+    fase: "pendente", parcelasAntes: contrato.parcelas_pagas,
+    minimoConfirmado: contrato.parcelas_pagas, resultadoIncerto: true,
+  }
+  // Reserva síncrona antes do primeiro await; uma segunda chamada não envia PATCH.
+  publicar(contrato.id, estado)
+  let pago: FinanciamentoDTO
+  try {
+    pago = await financeiroApi.financiamentos.registrarParcela(contrato.id)
+  } catch (e) {
+    const rejeitado = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408
+    publicar(contrato.id, { ...estado, fase: "incerto", resultadoIncerto: !rejeitado, erro: mensagemErro(e) })
+    try { await reconciliarPagamento(contrato.id) } catch { /* Reconciliação falhou: a trava permanece. */ }
+    throw e
+  }
+  publicar(contrato.id, { ...estado, fase: "incerto", minimoConfirmado: pago.parcelas_pagas, resultadoIncerto: false })
+  atualizarFinanciamentos()
+  try { await reconciliarPagamento(contrato.id) } catch { /* PATCH confirmado, mas leitura falhou: verificar antes de pagar outra. */ }
+  return pago
+}
