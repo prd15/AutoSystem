@@ -1,4 +1,24 @@
-import { parcelaPrice, type Financiamento } from "@/data/store"
+import type { FinanciamentoDTO } from "@/api/tipos"
+
+/** Desloca a vírgula duas casas sem dividir um percentual em ponto flutuante. */
+export function taxaMensalContratual(percentualDigitado: string): number {
+  const texto = percentualDigitado.trim().replace(/%$/, "").trim().replace(",", ".")
+  const partes = /^([+-]?)(\d+)(?:\.(\d*))?$/.exec(texto)
+  if (!partes) return NaN
+  const sinal = partes[1]!
+  const inteiro = partes[2]!
+  const decimal = (partes[3] ?? "").replace(/0+$/, "")
+  // Mais de quatro casas percentuais não cabe nas seis casas da fração.
+  // Não arredondar silenciosamente uma taxa economicamente diferente.
+  if (decimal.length > 4) return NaN
+  const digitos = inteiro.padStart(2, "0")
+  return Number(`${sinal}${digitos.slice(0, -2) || "0"}.${digitos.slice(-2)}${decimal}`)
+}
+
+export function saldoExigivel(f: Pick<FinanciamentoDTO, "status" | "parcelas" | "parcelas_pagas" | "valor_parcela">): number {
+  if (f.status === "cancelado" || f.status === "quitado") return 0
+  return Math.max(0, f.parcelas - f.parcelas_pagas) * f.valor_parcela
+}
 
 /** Soma `n` meses a uma data ISO, preservando o dia quando possível. */
 export function somarMeses(iso: string, n: number) {
@@ -9,44 +29,9 @@ export function somarMeses(iso: string, n: number) {
   return alvo.toISOString().slice(0, 10)
 }
 
-export function proximaParcela(f: Financiamento): string | null {
-  if (f.parcelas_pagas >= f.parcelas) return null
+export function proximaParcela(f: Pick<FinanciamentoDTO, "inicio" | "parcelas" | "parcelas_pagas" | "status">): string | null {
+  if (f.status === "cancelado" || f.status === "quitado" || f.parcelas_pagas >= f.parcelas) return null
   return somarMeses(f.inicio, f.parcelas_pagas)
-}
-
-export type LinhaPrice = { n: number; parcela: number; juros: number; amortizacao: number; saldo: number }
-
-export type Simulacao = {
-  financiado: number
-  parcela: number
-  total: number
-  juros: number
-  /** Custo efetivo anual aproximado: (1 + i)^12 − 1. */
-  cetAnual: number
-  tabela: LinhaPrice[]
-}
-
-/** Simulação pela Tabela Price. `taxa` em fração mensal (0.0189 = 1,89%). */
-export function simular(valorVeiculo: number, entrada: number, parcelas: number, taxa: number): Simulacao {
-  const financiado = Math.max(0, valorVeiculo - entrada)
-  const parcela = parcelaPrice(financiado, taxa, parcelas)
-  const tabela: LinhaPrice[] = []
-  let saldo = financiado
-  for (let n = 1; n <= parcelas; n++) {
-    const juros = saldo * taxa
-    const amortizacao = parcela - juros
-    saldo = Math.max(0, saldo - amortizacao)
-    tabela.push({ n, parcela, juros, amortizacao, saldo })
-  }
-  const total = parcela * parcelas
-  return {
-    financiado,
-    parcela,
-    total,
-    juros: total - financiado,
-    cetAnual: Math.pow(1 + taxa, 12) - 1,
-    tabela,
-  }
 }
 
 export const percentual = (fracao: number, casas = 2) =>

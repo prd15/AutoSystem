@@ -6,24 +6,46 @@ import { KpiCard } from "@/components/kpi-card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { store } from "@/data/store"
-import { percentual, proximaParcela } from "@/lib/financeiro"
+import { useAuth } from "@/auth-context"
+import type { FinanciamentoDTO } from "@/api/tipos"
+import { ROTULO_STATUS_FINANCIAMENTO } from "@/data/store"
+import { mensagemErro, useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
+import { pagarParcela, reconciliarPagamento, usePagamentosParcela } from "@/features/financiamentos/pagamento-parcela"
+import { percentual, proximaParcela, saldoExigivel } from "@/lib/financeiro"
 import { dataBR, hojeISO, iniciais, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 export function Financiamentos({ onSimular }: { onSimular: () => void }) {
-  const contratos = store.financiamentos()
-  const ativos = contratos.filter((f) => f.parcelas_pagas < f.parcelas)
-  const financiado = contratos.reduce((s, f) => s + f.valor_financiado, 0)
+  const { dados: contratos, carregando, erro, recarregar } = useFinanciamentos()
+  const { usuario } = useAuth()
+  const podePagar = usuario?.perfil === "admin" || usuario?.perfil === "gerente"
+  const pagamentos = usePagamentosParcela()
+  async function pagar(contrato: FinanciamentoDTO) {
+    try {
+      const f = await pagarParcela(contrato)
+      if (!f) return
+      toast.success(f.status === "quitado" ? "Contrato quitado" : "Parcela registrada", { description: `${f.parcelas_pagas} de ${f.parcelas} · ${moeda(f.valor_parcela)}` })
+    } catch (e) { toast.error(mensagemErro(e)) }
+  }
+  async function verificar(id: number) {
+    try {
+      if (await reconciliarPagamento(id)) toast.success("Situação do pagamento atualizada")
+    } catch (e) { toast.error(mensagemErro(e)) }
+  }
+  const ativos = contratos.filter((f) => f.status === "ativo")
+  const financiado = contratos.filter((f) => f.status !== "cancelado").reduce((s, f) => s + f.valor_financiado, 0)
   const recebido = contratos.reduce((s, f) => s + f.parcelas_pagas * f.valor_parcela, 0)
   const mes = hojeISO().slice(0, 7)
   const vencendoMes = ativos.filter((f) => proximaParcela(f)?.startsWith(mes))
   const valorMes = vencendoMes.reduce((s, f) => s + f.valor_parcela, 0)
 
+  if (carregando) return <p role="status">Carregando financiamentos...</p>
+  if (erro) return <div role="alert"><p>{erro}</p><Button onClick={() => void recarregar()}>Tentar novamente</Button></div>
+
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard rotulo="Contratos ativos" valor={ativos.length} icone={FileText} tom="primary" detalhe={`${contratos.length - ativos.length} quitados`} />
+        <KpiCard rotulo="Contratos ativos" valor={ativos.length} icone={FileText} tom="primary" detalhe={`${contratos.filter((f) => f.status === "quitado").length} quitados`} />
         <KpiCard rotulo="Total financiado" valor={moedaCompacta(financiado)} icone={Landmark} tom="neutral" detalhe="Soma dos contratos em carteira" />
         <KpiCard rotulo="Parcelas recebidas" valor={moedaCompacta(recebido)} icone={PiggyBank} tom="success" detalhe={financiado ? `${Math.round((recebido / financiado) * 100)}% do financiado` : "—"} />
         <KpiCard rotulo="Vencendo este mês" valor={moedaCompacta(valorMes)} icone={CalendarClock} tom={vencendoMes.length ? "warning" : "neutral"} chip={vencendoMes.length ? { texto: `${vencendoMes.length} ${vencendoMes.length === 1 ? "parcela" : "parcelas"}`, tom: "warning" } : undefined} detalhe="Próximas parcelas dos clientes" />
@@ -45,13 +67,16 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {contratos.map((f) => {
-              const veic = store.obterVeiculo(f.veiculo_id)
-              const cli = store.obterCliente(f.cliente_id)
+              const veic = f.veiculo
+              const cli = f.cliente
               const proxima = proximaParcela(f)
-              const quitado = proxima === null
+              const quitado = f.status === "quitado"
+              const final = quitado || f.status === "cancelado"
               const atrasada = proxima !== null && proxima < hojeISO()
               const progresso = (f.parcelas_pagas / f.parcelas) * 100
-              const saldo = (f.parcelas - f.parcelas_pagas) * f.valor_parcela
+              const saldo = saldoExigivel(f)
+              const pagamento = pagamentos.get(f.id)
+              const bloqueado = pagamento !== undefined && (pagamento.fase !== "confirmado" || f.parcelas_pagas < pagamento.minimoConfirmado)
 
               return (
                 <article key={f.id} className={cn("bg-card shadow-card flex flex-col gap-3 rounded-xl p-4", quitado && "opacity-75")}>
@@ -68,13 +93,11 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
                         <span className="truncate">{cli?.nome ?? "—"}</span>
                       </p>
                     </div>
-                    {quitado ? (
-                      <Badge variant="success">Quitado</Badge>
-                    ) : atrasada ? (
-                      <Badge className="bg-destructive/10 text-destructive">Em atraso</Badge>
-                    ) : (
-                      <Badge variant="info">{f.banco}</Badge>
-                    )}
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge variant={final ? quitado ? "success" : "destructive" : "info"}>{ROTULO_STATUS_FINANCIAMENTO[f.status]}</Badge>
+                      {atrasada && <Badge className="bg-destructive/10 text-destructive">Em atraso</Badge>}
+                      <span className="text-muted-foreground text-[12px]">{f.banco}</span>
+                    </div>
                   </div>
 
                   <div>
@@ -102,23 +125,27 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
 
                   <div className="mt-auto flex items-center justify-between border-t pt-3">
                     <span className={cn("text-[12px]", atrasada ? "text-destructive font-medium" : "text-muted-foreground")}>
-                      {quitado ? "Contrato encerrado" : `Próxima ${dataBR(proxima!)}`}
+                      {final ? "Contrato encerrado" : proxima ? `Próxima ${dataBR(proxima)}` : "Sem parcelas pendentes"}
                     </span>
-                    {!quitado && (
+                    {podePagar && !final && f.parcelas_pagas < f.parcelas && (
                       <Button
                         size="sm"
                         variant="ghost"
                         className="text-primary h-7"
-                        onClick={() => {
-                          store.registrarParcelaPaga(f.id)
-                          toast.success("Parcela registrada", { description: `${f.parcelas_pagas + 1} de ${f.parcelas} · ${moeda(f.valor_parcela)}` })
-                        }}
+                        disabled={bloqueado}
+                        onClick={() => void pagar(f)}
                       >
                         <CircleCheck className="size-3.5" />
                         Parcela paga
                       </Button>
                     )}
                   </div>
+                  {podePagar && pagamento?.fase === "incerto" && (
+                    <div role="alert" className="space-y-2 text-[12px]">
+                      <p>{pagamento.erro ?? "Confirme o resultado do pagamento antes de registrar outra parcela."}</p>
+                      <Button size="sm" variant="outline" onClick={() => void verificar(f.id)}>Verificar pagamento</Button>
+                    </div>
+                  )}
                 </article>
               )
             })}
