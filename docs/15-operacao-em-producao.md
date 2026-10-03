@@ -46,6 +46,36 @@ docker compose -f compose.prod.yaml down                   # parar (os dados fic
 `down -v` apaga o volume e, com ele, o banco. Antes de atualizar a versão, fazer um backup: as
 migrations rodam na subida.
 
+### Atualizar e voltar para a versão anterior
+
+Atualizar, guardando antes a imagem que está rodando para poder voltar sem rebuild:
+
+```bash
+docker compose -f compose.prod.yaml exec -T postgres \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "autosystem-antes-da-atualizacao.dump"
+docker tag autosystem:latest autosystem:anterior
+git pull
+docker compose -f compose.prod.yaml up -d --build
+```
+
+Se a versão nova der problema, voltar:
+
+- **A atualização não trouxe migration nova** (o log de subida não mostra `Migrating schema`): basta
+  subir a imagem anterior, o banco serve às duas versões.
+
+  ```bash
+  docker tag autosystem:anterior autosystem:latest
+  docker compose -f compose.prod.yaml up -d --no-build
+  ```
+
+- **A atualização trouxe migration nova**: o Flyway só anda para a frente, então o banco precisa
+  voltar junto. Parar a aplicação, restaurar o backup feito antes da atualização num banco vazio
+  (passo a passo em [Restaurar](#restaurar)) e só então subir a imagem anterior como acima. O que foi
+  gravado depois da atualização se perde.
+
+Sem a imagem anterior guardada, o caminho é voltar o código (`git checkout <versão anterior>`) e subir
+com `--build`.
+
 ## Perfil `prod`
 
 Liga-se com `SPRING_PROFILES_ACTIVE=prod` (ou `--spring.profiles.active=prod`). O arquivo é

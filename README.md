@@ -478,6 +478,15 @@ frontend/dist/
 
 Na arquitetura planejada, o Spring Boot poderá servir os arquivos estáticos do front-end e disponibilizar a API através de `/api`.
 
+Para subir o sistema inteiro (aplicação e banco) numa máquina que só tem o Docker:
+
+```bash
+cp .env.example .env        # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
+docker compose -f compose.prod.yaml up -d --build
+```
+
+Atualização, volta para a versão anterior e backup estão em [docs/15-operacao-em-producao.md](docs/15-operacao-em-producao.md).
+
 ## Integração futura com o back-end
 
 O Vite está preparado para encaminhar requisições `/api` para:
