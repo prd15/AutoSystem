@@ -515,6 +515,29 @@ export type ConsorcioDTO = {
   cliente: Pick<ClienteDTO, "id" | "nome">;
 };
 
+export type StatusConsorcio = ConsorcioDTO["status"];
+export type StatusConsorcioEditavel = Exclude<StatusConsorcio, "encerrado">;
+export type ConsorcioEntrada = {
+  cliente_id: number;
+  vendedor?: string | null;
+  administradora: string;
+  grupo: string;
+  valor_carta: Decimal;
+  parcelas: number;
+  data_adesao: DataISO;
+  status?: StatusConsorcioEditavel;
+  tipo_lance: ConsorcioDTO["tipo_lance"];
+  valor_lance: Decimal | null;
+};
+export type GrupoConsorcioDTO = {
+  codigo: string;
+  descricao: string;
+  limite_carta: Decimal;
+  taxa_administracao: Decimal;
+  fundo_reserva: Decimal;
+  seguro: Decimal;
+};
+
 export type FinanciamentoEntrada = {
   valor_veiculo: Decimal;
   vendedor?: string | null;
