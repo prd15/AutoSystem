@@ -1,0 +1,59 @@
+# Producao (card E3): aplicacao + PostgreSQL. Guia: docs/15-operacao-em-producao.md
+#
+#   cp .env.example .env    # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
+#   docker compose -f compose.prod.yaml up -d --build
+#
+# Nome proprio de projeto para nao se misturar com o compose.yaml de desenvolvimento, que mora
+# na mesma pasta e tambem tem um servico "postgres".
+name: autosystem-prod
+
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Defina DB_NAME no .env}
+      POSTGRES_USER: ${DB_USER:?Defina DB_USER no .env}
+      POSTGRES_PASSWORD: ${DB_PASS:?Defina DB_PASS no .env}
+    # Sem "ports": o banco so e alcancado pela aplicacao, pela rede interna do compose.
+    volumes:
+      - dados-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *log
+
+  app:
+    build: .
+    image: autosystem:latest
+    restart: unless-stopped
+    # So sobe depois que o banco responde. O healthcheck da aplicacao vem da propria imagem
+    # (HEALTHCHECK do Dockerfile, em /actuator/health).
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      # Usadas so na primeira subida, com a tabela de usuarios vazia.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_SENHA: ${ADMIN_SENHA:-}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    logging: *log
+
+volumes:
+  # Os dados do banco sobrevivem a "down" e a troca de versao. So "down -v" os apaga.
+  dados-postgres:

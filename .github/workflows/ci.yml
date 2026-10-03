@@ -22,3 +22,44 @@ jobs:
       # Testcontainers usa o Docker ja disponivel no runner ubuntu.
       - name: Build e testes
         run: ./mvnw -B verify
+
+  # Card E3: "docker compose -f compose.prod.yaml up -d sobe tudo numa maquina limpa". O runner e
+  # essa maquina limpa: constroi a imagem do zero e sobe aplicacao e banco como em producao.
+  docker:
+    name: imagem Docker e compose de producao
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # As senhas sao sorteadas na hora e somem com o runner.
+      - name: Sobe o compose de producao
+        run: |
+          {
+            echo "DB_NAME=autosystem"
+            echo "DB_USER=autosystem"
+            echo "DB_PASS=$(openssl rand -hex 16)"
+            echo "ADMIN_EMAIL=ci@autosystem.test"
+            echo "ADMIN_SENHA=$(openssl rand -hex 16)"
+          } > .env
+          docker compose -f compose.prod.yaml up -d --build --wait --wait-timeout 240
+
+      - name: Confere tela, API, administrador inicial e usuario da imagem
+        run: |
+          . ./.env
+          base=http://localhost:8080
+          saude=$(curl -fsS "$base/actuator/health")
+          grep -q '"status":"UP"' <<< "$saude"
+          pagina=$(curl -fsS "$base/")
+          grep -q '<div id="root">' <<< "$pagina"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/auth/eu")" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$ADMIN_EMAIL\",\"senha\":\"$ADMIN_SENHA\"}" "$base/api/auth/login")" = 200
+          test "$(docker compose -f compose.prod.yaml exec -T app id -u)" != 0
+
+      - name: Log dos conteineres (se falhou)
+        if: failure()
+        run: docker compose -f compose.prod.yaml logs --no-color
+
+      - name: Derruba
+        if: always()
+        run: docker compose -f compose.prod.yaml down -v
