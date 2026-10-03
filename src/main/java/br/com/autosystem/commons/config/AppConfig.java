@@ -1,6 +1,7 @@
 package br.com.autosystem.commons.config;
 
 import br.com.autosystem.commons.Fuso;
+import org.springframework.boot.autoconfigure.validation.ValidationConfigurationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -16,5 +17,13 @@ public class AppConfig {
     @Bean
     public Clock clock() {
         return Clock.system(Fuso.PADRAO);
+    }
+
+    // O Bean Validation tambem le o "hoje" deste Clock. Por padrao ele usa o fuso da JVM, e ai a
+    // regra "a data da venda nao pode ser futura" (@PastOrPresent) aceitaria, num servidor em UTC,
+    // uma venda datada de amanha entre 21h e meia-noite de Brasilia.
+    @Bean
+    public ValidationConfigurationCustomizer relogioDaValidacao(Clock clock) {
+        return configuracao -> configuracao.clockProvider(() -> clock);
     }
 }
