@@ -1,0 +1,65 @@
+# Perfil de producao (card E2). Ligar com SPRING_PROFILES_ACTIVE=prod. Guia: docs/15-operacao-em-producao.md
+#
+# Nenhum segredo neste arquivo: banco e administrador inicial vem de variavel de ambiente, e as do
+# banco nao tem valor padrao. Faltou uma, a aplicacao nao sobe (melhor do que subir apontando para o
+# banco errado ou com a senha de exemplo do desenvolvimento).
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}
+    username: ${DB_USER}
+    password: ${DB_PASS}
+
+  flyway:
+    locations: classpath:db/migration   # so as migrations; o seed de exemplo (db/dev) nao entra
+    validate-on-migrate: true           # migration ja aplicada que mudou no codigo impede a subida
+    clean-disabled: true                # nenhum comando do Flyway apaga o banco de producao
+
+  docker:
+    compose:
+      enabled: false
+
+server:
+  # Corpo de erro sem detalhe tecnico, tambem nos erros que nao passam pelo GlobalExceptionHandler.
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+
+# Documentacao interativa da API so existe em desenvolvimento.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# Actuator: so o health. Anonimo ve apenas UP/DOWN (o que um monitor precisa); o detalhe (banco,
+# disco) so aparece para administrador logado.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: when_authorized
+      roles: ADMIN
+
+logging:
+  level:
+    root: INFO
+    org.hibernate: WARN
+    # Requisicao malformada (scanner de porta, HTTPS batendo na porta HTTP) e erro de cliente: sem
+    # isto o Tomcat registra a primeira do dia com stack trace.
+    org.apache.coyote.http11.Http11Processor: WARN
+
+# Producao nao tem seed: o primeiro administrador nasce destas variaveis, na primeira subida, com a
+# tabela de usuarios vazia (ver AdminInicial). Depois disso sao ignoradas e podem ser removidas.
+autosystem:
+  admin-inicial:
+    email: ${ADMIN_EMAIL:}
+    senha: ${ADMIN_SENHA:}

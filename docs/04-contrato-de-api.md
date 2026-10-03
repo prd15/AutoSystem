@@ -47,7 +47,9 @@ em minúsculo (`admin` \| `gerente` \| `vendedor`).
 
 Sem sessão em rota protegida → `401 { "erro": "Autenticação necessária." }`. Logado sem
 permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Swagger
-(`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login.
+(`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login. No perfil `prod` o
+Swagger fica desligado (`404`) e o actuator expõe só o `health`, com o detalhe por componente apenas
+para administrador ([15 — Operação em produção](15-operacao-em-producao.md)).
 
 > O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
 > `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.

@@ -1,0 +1,6 @@
+# Perfil prod (card E2): confere as variaveis obrigatorias antes da subida e mostra a falta delas
+# como falha de configuracao, sem stack trace.
+org.springframework.boot.env.EnvironmentPostProcessor=\
+br.com.autosystem.commons.config.VariaveisDeProducao
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+br.com.autosystem.commons.config.ConfiguracaoDeProducaoFailureAnalyzer
