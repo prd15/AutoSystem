@@ -325,7 +325,8 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 
 Com cliente novo, qualquer financiamento ou cota existente é "de outro cliente". `valor_venda` > 0
 com no máximo 2 casas (o servidor arredonda para 2 casas antes de validar e gravar) e `data_venda`
-não futura são validados com os demais campos (`422`).
+não futura são validados com os demais campos (`422`). "Futura" é em relação ao dia de hoje no fuso
+da aplicação (`America/Sao_Paulo`), qualquer que seja o fuso do servidor.
 
 **Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
 nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
