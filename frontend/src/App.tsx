@@ -34,6 +34,7 @@ import { ConfiguracoesPage } from "@/features/configuracoes/configuracoes-page"
 import { RelatoriosPage } from "@/features/relatorios/relatorios-page"
 import { VendaDialog } from "@/features/vendas/venda-dialog"
 import { VendasPage } from "@/features/vendas/vendas-page"
+import { VendasProvider } from "@/features/vendas/vendas-context"
 import { VisaoGeralPage } from "@/features/visao-geral/visao-geral-page"
 
 function Conteudo() {
@@ -220,7 +221,7 @@ function Conteudo() {
 }
 
 function AplicacaoAutenticada() {
-  const { autenticado, sair } = useAuth()
+  const { autenticado, sair, usuario } = useAuth()
 
   useEffect(() => {
     const encerrarSessao = () => sair()
@@ -248,11 +249,13 @@ function AplicacaoAutenticada() {
 
   return (
     <AppProvider>
-      <TooltipProvider
-        delayDuration={300}
-      >
-        <Conteudo />
-      </TooltipProvider>
+      <VendasProvider key={`${usuario?.id}:${usuario?.funcionarioId}:${usuario?.perfil}`}>
+        <TooltipProvider
+          delayDuration={300}
+        >
+          <Conteudo />
+        </TooltipProvider>
+      </VendasProvider>
     </AppProvider>
   )
 }

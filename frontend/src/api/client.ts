@@ -8,6 +8,8 @@
  *   `{ "erro": "mensagem pronta para exibir", "campos": { "placa": "..." } }`
  */
 
+import { geracaoDaSessao, pertenceASessaoAtual } from "./sessao"
+
 export type Query = Record<
   string,
   string | number | boolean | null | undefined
@@ -137,6 +139,7 @@ async function requisicao<T>(
     signal?: AbortSignal
   } = {}
 ): Promise<T> {
+  const sessaoDeOrigem = geracaoDaSessao()
   let resposta: Response
 
   const headers = new Headers({ Accept: "application/json" })
@@ -179,7 +182,12 @@ async function requisicao<T>(
   if (!resposta.ok) {
     const erro = await lerErro(resposta)
 
-    if (resposta.status === 401 && typeof window !== "undefined") {
+    if (
+      resposta.status === 401 &&
+      !opcoes.signal?.aborted &&
+      pertenceASessaoAtual(sessaoDeOrigem) &&
+      typeof window !== "undefined"
+    ) {
       window.dispatchEvent(new Event(EVENTO_SESSAO_INVALIDA))
     }
 

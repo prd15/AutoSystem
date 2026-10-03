@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { store, useEstado } from "@/data/store"
+import { useVendas } from "@/features/vendas/vendas-context"
 import { teclaMod } from "@/lib/plataforma"
 import { cn } from "@/lib/utils"
 
@@ -304,6 +305,7 @@ export function AppShell({
 
   const meta = ROTAS[rota]
   const ind = store.indicadores()
+  const { indicadores } = useVendas()
 
   const contagens: Partial<
     Record<Rota, number>
@@ -311,7 +313,7 @@ export function AppShell({
     estoque:
       ind.veiculosEmEstoque,
     vendas:
-      ind.vendasNoMes,
+      indicadores?.vendas_no_mes,
     clientes:
       store.clientes().length,
     consorcios:

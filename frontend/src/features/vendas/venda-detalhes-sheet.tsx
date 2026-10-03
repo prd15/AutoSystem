@@ -1,3 +1,4 @@
+import { useCallback } from "react"
 import {
   CalendarDays,
   Car,
@@ -19,10 +20,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import {
-  store,
-  type Venda,
-} from "@/data/store"
+import { vendasApi, type VendaDetalheDTO } from "@/api"
+import { useLeituraVendas } from "./use-leitura-vendas"
 import {
   dataBR,
   moeda,
@@ -31,7 +30,19 @@ import {
 type VendaDetalhesSheetProps = {
   aberto: boolean
   onOpenChange: (aberto: boolean) => void
-  venda: Venda | null
+  vendaId: number | null
+}
+
+export function VendaDetalhesSheet({ aberto, onOpenChange, vendaId }: VendaDetalhesSheetProps) {
+  return aberto && vendaId !== null ? <CarregarDetalhe key={vendaId} vendaId={vendaId} onOpenChange={onOpenChange} /> : null
+}
+function CarregarDetalhe({ vendaId, onOpenChange }: { vendaId: number; onOpenChange: (aberto: boolean) => void }) {
+  const carregar = useCallback((signal: AbortSignal) => vendasApi.obter(vendaId, signal), [vendaId])
+  const leitura = useLeituraVendas("detalhe:" + vendaId, carregar)
+  if (leitura.dados) return <DetalheConteudo aberto onOpenChange={onOpenChange} venda={leitura.dados} />
+  return <Sheet open onOpenChange={onOpenChange}><SheetContent className="space-y-4"><SheetHeader><SheetTitle>Detalhes da venda</SheetTitle><SheetDescription>Dados da venda registrada.</SheetDescription></SheetHeader>
+    {leitura.carregando ? <p role="status">Carregando detalhes…</p> : <div role="alert"><p>{leitura.erro}</p><Button variant="outline" onClick={leitura.recarregar}>Tentar novamente</Button></div>}
+  </SheetContent></Sheet>
 }
 
 function LinhaDetalhe({
@@ -70,22 +81,20 @@ function LinhaDetalhe({
   )
 }
 
-export function VendaDetalhesSheet({
+function DetalheConteudo({
   aberto,
   onOpenChange,
   venda,
-}: VendaDetalhesSheetProps) {
+}: { aberto: boolean; onOpenChange: (aberto: boolean) => void; venda: VendaDetalheDTO }) {
   if (!venda) {
     return null
   }
 
-  const veiculo = store.obterVeiculo(venda.veiculo_id)
-  const cliente = store.obterCliente(venda.cliente_id)
+  const veiculo = venda.veiculo
+  const cliente = venda.cliente
 
   const precoTabela = veiculo?.preco ?? 0
-  const diferenca = veiculo
-    ? venda.valor_venda - precoTabela
-    : 0
+  const diferenca = venda.diferenca
 
   const percentualNegociacao =
     veiculo && precoTabela > 0
@@ -112,7 +121,7 @@ export function VendaDetalhesSheet({
               {veiculo ? (
                 <VeiculoTile
                   marca={veiculo.marca}
-                  cor={veiculo.cor}
+                  cor=""
                   size="sm"
                 />
               ) : (
@@ -195,6 +204,10 @@ export function VendaDetalhesSheet({
             </div>
           </section>
 
+          <section className="mt-6 space-y-3"><h3 className="text-sm font-semibold">Pagamento: {{ avista: "À vista", financiamento: "Financiamento", consorcio: "Consórcio" }[venda.forma_pagamento]}</h3>
+            {venda.financiamento && <div className="rounded-xl border p-4 space-y-2 text-sm"><p>{venda.financiamento.banco} · {venda.financiamento.status}</p><p>Entrada: {moeda(venda.financiamento.entrada)}</p><p>Financiado: {moeda(venda.financiamento.valor_financiado)}</p><p>{venda.financiamento.parcelas} parcelas de {moeda(venda.financiamento.valor_parcela)} · {(venda.financiamento.taxa_mensal * 100).toFixed(2).replace(".", ",")}% a.m.</p><p>Total: {moeda(venda.financiamento.valor_total_financiamento)}</p><p>Início: {dataBR(venda.financiamento.inicio)} · {venda.financiamento.parcelas_pagas} parcelas pagas</p></div>}
+            {venda.consorcio && <div className="rounded-xl border p-4 space-y-2 text-sm"><p>Cota #{venda.consorcio.numero_cota} · {venda.consorcio.administradora}</p><p>Grupo: {venda.consorcio.grupo} · {venda.consorcio.status}</p><p>Carta: {moeda(venda.consorcio.valor_carta)}</p><p>{venda.consorcio.parcelas} parcelas de {moeda(venda.consorcio.valor_parcela)}</p><p>Total do plano: {moeda(venda.consorcio.valor_total_plano)}</p><p>Adesão: {dataBR(venda.consorcio.data_adesao)}</p></div>}
+          </section>
           <section className="mt-6">
             <p className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-[0.08em] uppercase">
               Valores

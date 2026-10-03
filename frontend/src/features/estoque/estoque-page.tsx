@@ -28,6 +28,7 @@ import {
 } from "@/api"
 import { useApp } from "@/app-context"
 import { useAuth } from "@/auth-context"
+import { useVendas } from "@/features/vendas/vendas-context"
 import { EmptyState } from "@/components/empty-state"
 import { Segmented } from "@/components/segmented"
 import { StatusBadge } from "@/components/status-badge"
@@ -366,6 +367,7 @@ function CabecalhoOrdenavel({
 }
 
 export function EstoquePage() {
+  const { revisao: revisaoVendas } = useVendas()
   const { usuario } = useAuth()
   const {
     novoVeiculo,
@@ -535,7 +537,7 @@ export function EstoquePage() {
     void carregar()
 
     return () => controller.abort()
-  }, [filtroApi, filtroResumo, versaoDados])
+  }, [filtroApi, filtroResumo, versaoDados, revisaoVendas])
 
   const recarregar = useCallback(() => {
     setVersaoDados((versao) => versao + 1)
