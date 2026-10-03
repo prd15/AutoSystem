@@ -32,8 +32,8 @@ COPY --from=build /app/target/autosystem-*.jar autosystem.jar
 USER autosystem
 # Sem o perfil prod a aplicacao usaria o banco e a senha de exemplo do desenvolvimento.
 ENV SPRING_PROFILES_ACTIVE=prod
-# Mesmo fuso da aplicacao (Fuso.PADRAO). A imagem base roda em UTC, e ai o "hoje" da JVM (usado na
-# validacao da data da venda) viraria o dia seguinte entre 21h e meia-noite de Brasilia.
+# Mesmo fuso da aplicacao (Fuso.PADRAO). A imagem base roda em UTC: com isto o log sai no horario
+# da loja e o fuso padrao da JVM nao diverge do que o codigo usa.
 ENV TZ=America/Sao_Paulo
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
