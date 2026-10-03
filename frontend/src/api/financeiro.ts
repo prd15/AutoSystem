@@ -16,6 +16,7 @@ import type {
   SaidaPorCategoriaDTO,
   SimulacaoDTO,
   SimulacaoEntrada,
+  StatusFinanciamento,
 } from "./tipos"
 
 type Periodo = {
@@ -24,8 +25,7 @@ type Periodo = {
 }
 
 /**
- * Módulo financeiro. Fora do escopo aprovado da primeira entrega; os endpoints
- * existem aqui para o dia em que o módulo entrar no plano.
+ * Cliente financeiro. Financiamentos integrado; os demais módulos mantêm seus fluxos atuais.
  */
 export const financeiroApi = {
   lancamentos: {
@@ -139,7 +139,11 @@ export const financeiroApi = {
         `/financiamentos/${id}/parcela`
       ),
 
-    /** POST /api/financiamentos/simular — sem gravar. O front também sabe simular (lib/financeiro.ts). */
+    /** PATCH /api/financiamentos/{id}/status — admin/gerente; quitação pelo pagamento. */
+    atualizarStatus: (id: number, status: Exclude<StatusFinanciamento, "quitado">) =>
+      api.patch<FinanciamentoDTO>(`/financiamentos/${id}/status`, { status }),
+
+    /** POST /api/financiamentos/simular — cálculo no servidor, sem gravar. */
     simular: (dados: SimulacaoEntrada) =>
       api.post<SimulacaoDTO>(
         "/financiamentos/simular",

@@ -1,905 +1,195 @@
-import { useEffect, useMemo, useState } from "react"
-import { Plus, UserPlus, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-
+import { ApiError, clientesApi, consorciosApi, funcionariosApi, type ClienteDTO, type ConsorcioDTO, type GrupoConsorcioDTO, type StatusConsorcioEditavel, type VendedorAtivoDTO } from "@/api"
 import { useAuth } from "@/auth-context"
-
-import {
-  ClienteForm,
-  clienteVazio,
-  validarCliente,
-  type ClienteFormDados,
-} from "@/features/clientes/cliente-form"
+import { Field } from "@/components/field"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import {
-  GRUPOS_CONSORCIO,
-  calcularPlanoConsorcio,
-  store,
-  useEstado,
-  type StatusConsorcio,
-  type TipoLanceConsorcio,
-} from "@/data/store"
-import {
-  mascaraMoeda,
-  moeda,
-  valorDaMascaraMoeda,
-} from "@/lib/format"
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { ClienteForm, clienteVazio, validarCliente, type ClienteFormDados } from "@/features/clientes/cliente-form"
+import { hojeISO, mascaraMoeda, moeda, moedaCampo } from "@/lib/format"
+import { cotaFoiAtualizada, dinheiroDaMascara, ORIENTACAO_EDICAO_OBSOLETA, PARCELAS, ROTULO_STATUS, ROTULO_TIPO_LANCE, STATUS_EDITAVEIS, STATUS_INICIAIS } from "./consorcio-helpers"
+import { useConsorcios } from "./use-consorcios"
 
-type Props = {
-  aberto: boolean
-  onOpenChange: (aberto: boolean) => void
-}
+type Props = { aberto: boolean; onOpenChange: (aberto: boolean) => void; cota?: ConsorcioDTO }
+const selectClass = "bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
 
-const PARCELAS_CONSORCIO = [
-  36,
-  48,
-  60,
-  72,
-  80,
-  100,
-  120,
-] as const
-
-function hojeISO() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-export function ConsorcioSheet({
-  aberto,
-  onOpenChange,
-}: Props) {
-  useEstado()
+export function ConsorcioSheet({ aberto, onOpenChange, cota }: Props) {
   const { usuario } = useAuth()
-  const usuarioVendedor = usuario?.perfil === "vendedor"
+  const { consorcios, carregando: atualizandoLista, reconciliar } = useConsorcios()
+  // Desmontar ao fechar também descarta respostas de catálogos e dados do formulário.
+  if (!aberto) return null
+  return <Formulario key={cota?.id ?? "nova"} cota={cota} cotaAtual={consorcios.find(item => item.id === cota?.id)} atualizandoLista={atualizandoLista} vendedorLogado={usuario?.perfil === "vendedor"} onOpenChange={onOpenChange} reconciliar={reconciliar} />
+}
 
-  const clientes = store.clientes()
-  const vendedores = store.vendedoresAtivos()
-
-  const vendedorAutenticado =
-    usuarioVendedor && usuario?.funcionarioId !== null
-      ? vendedores.find(
-          (funcionario) =>
-            funcionario.id === usuario?.funcionarioId
-        ) ?? null
-      : null
-
-  const [clienteId, setClienteId] = useState("")
-  const [vendedor, setVendedor] = useState("")
-  const [administradora, setAdministradora] = useState(
-    "AutoSystem Consórcios"
-  )
-  const [grupo, setGrupo] = useState("")
-  const [valorCarta, setValorCarta] = useState("")
-  const [parcelas, setParcelas] = useState("")
-  const [dataAdesao, setDataAdesao] = useState(hojeISO())
-  const [status, setStatus] =
-    useState<StatusConsorcio>("em_analise")
-  const [tipoLance, setTipoLance] =
-    useState<TipoLanceConsorcio>("sem_lance")
-  const [valorLance, setValorLance] = useState("")
-
+function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenChange, reconciliar }: Omit<Props, "aberto"> & { cotaAtual?: ConsorcioDTO; atualizandoLista: boolean; vendedorLogado: boolean; reconciliar: (cota?: ConsorcioDTO) => Promise<boolean> }) {
+  const [clientes, setClientes] = useState<Pick<ClienteDTO, "id" | "nome">[]>(cota ? [cota.cliente] : [])
+  const [vendedores, setVendedores] = useState<VendedorAtivoDTO[]>([])
+  const [grupos, setGrupos] = useState<GrupoConsorcioDTO[]>([])
+  const [carregando, setCarregando] = useState(true)
+  const [erroCarga, setErroCarga] = useState<string | null>(null)
+  const [tentativa, setTentativa] = useState(0)
+  const [clienteId, setClienteId] = useState(String(cota?.cliente_id ?? ""))
+  const [vendedor, setVendedor] = useState(cota?.vendedor ?? "")
+  const [administradora, setAdministradora] = useState(cota?.administradora ?? "AutoSystem Consórcios")
+  const [grupo, setGrupo] = useState(cota?.grupo ?? "")
+  const [valorCarta, setValorCarta] = useState(cota ? moedaCampo(cota.valor_carta) : "")
+  const [parcelas, setParcelas] = useState(String(cota?.parcelas ?? ""))
+  const [dataAdesao, setDataAdesao] = useState(cota?.data_adesao ?? hojeISO())
+  const [status, setStatus] = useState<StatusConsorcioEditavel>(cota && cota.status !== "encerrado" ? cota.status : "em_analise")
+  const [tipoLance, setTipoLance] = useState<ConsorcioDTO["tipo_lance"]>(cota?.tipo_lance ?? "sem_lance")
+  const [valorLance, setValorLance] = useState(cota?.valor_lance != null ? moedaCampo(cota.valor_lance) : "")
+  const [campos, setCampos] = useState<Record<string, string>>({})
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
   const [cadastroRapido, setCadastroRapido] = useState(false)
-  const [novoCliente, setNovoCliente] =
-    useState<ClienteFormDados>(clienteVazio)
-  const [errosCliente, setErrosCliente] = useState<
-    Partial<Record<keyof ClienteFormDados, string>>
-  >({})
+  const [novoCliente, setNovoCliente] = useState<ClienteFormDados>(clienteVazio)
+  const [errosCliente, setErrosCliente] = useState<Partial<Record<keyof ClienteFormDados, string>>>({})
+  const [erroCliente, setErroCliente] = useState<string | null>(null)
+  const [salvandoCliente, setSalvandoCliente] = useState(false)
+  const trava = useRef(false)
+  const ativo = useRef(true)
+  const fechado = cota?.status === "encerrado"
+  const [edicaoInvalidada, setEdicaoInvalidada] = useState(false)
+  const cotaMudou = Boolean(cota && cotaFoiAtualizada(cota, cotaAtual))
+  const edicaoObsoleta = edicaoInvalidada || cotaMudou
+  const aguardandoLista = Boolean(cota && atualizandoLista)
 
-  const grupoSelecionado = useMemo(
-    () =>
-      GRUPOS_CONSORCIO.find(
-        (item) => item.codigo === grupo
-      ) ?? null,
-    [grupo]
-  )
-
-  const valorCartaNumero =
-    valorDaMascaraMoeda(valorCarta)
-
-  const parcelasNumero = Number(parcelas)
-
-  const valorLanceNumero =
-    tipoLance === "sem_lance"
-      ? null
-      : valorDaMascaraMoeda(valorLance)
-
-  const plano = useMemo(() => {
-    if (
-      !grupoSelecionado ||
-      !valorCartaNumero ||
-      valorCartaNumero <= 0 ||
-      !parcelasNumero ||
-      parcelasNumero <= 0
-    ) {
-      return null
-    }
-
-    return calcularPlanoConsorcio(
-      valorCartaNumero,
-      grupoSelecionado.taxa_administracao,
-      grupoSelecionado.fundo_reserva,
-      grupoSelecionado.seguro,
-      parcelasNumero
-    )
-  }, [
-    grupoSelecionado,
-    valorCartaNumero,
-    parcelasNumero,
-  ])
+  // A invalidação persiste até fechar, mesmo se a lista voltar aos valores anteriores.
+  if (cotaMudou && !edicaoInvalidada) setEdicaoInvalidada(true)
 
   useEffect(() => {
-    if (!aberto) return
+    ativo.current = true
+    return () => { ativo.current = false }
+  }, [])
 
-    setClienteId("")
-    setVendedor(
-      usuarioVendedor
-        ? vendedorAutenticado?.nome ?? ""
-        : ""
-    )
-    setAdministradora("AutoSystem Consórcios")
-    setGrupo("")
-    setValorCarta("")
-    setParcelas("")
-    setDataAdesao(hojeISO())
-    setStatus("em_analise")
-    setTipoLance("sem_lance")
-    setValorLance("")
-    setCadastroRapido(false)
-    setNovoCliente(clienteVazio)
-    setErrosCliente({})
-  }, [
-    aberto,
-    usuarioVendedor,
-    vendedorAutenticado?.nome,
-  ])
+  useEffect(() => {
+    const controller = new AbortController()
+    let vigente = true
+    const pedidos = [clientesApi.listar(undefined, controller.signal), consorciosApi.grupos(controller.signal),
+      vendedorLogado ? Promise.resolve([] as VendedorAtivoDTO[]) : funcionariosApi.listarVendedoresAtivos(controller.signal)] as const
+    void Promise.all(pedidos).then(([listaClientes, listaGrupos, listaVendedores]) => {
+      if (!vigente) return
+      setClientes(cota && !listaClientes.some(item => item.id === cota.cliente_id) ? [cota.cliente, ...listaClientes] : listaClientes)
+      setGrupos(listaGrupos)
+      setVendedores(listaVendedores)
+    }).catch(e => {
+      if (vigente) setErroCarga(e instanceof Error ? e.message : "Não foi possível carregar os dados do formulário.")
+    }).finally(() => { if (vigente) setCarregando(false) })
+    return () => { vigente = false; controller.abort() }
+  }, [tentativa, vendedorLogado, cota])
 
-  function salvarClienteRapido() {
+  async function salvarClienteRapido() {
+    if (trava.current) return
     const erros = validarCliente(novoCliente)
     setErrosCliente(erros)
-
-    if (Object.keys(erros).length > 0) {
-      return
+    setErroCliente(null)
+    if (Object.keys(erros).length) return
+    trava.current = true
+    setSalvandoCliente(true)
+    try {
+      const cliente = await clientesApi.criar({ nome: `${novoCliente.nome.trim()} ${novoCliente.sobrenome?.trim() ?? ""}`.trim(), cpf: novoCliente.cpf.trim(), telefone: novoCliente.telefone.trim(), email: novoCliente.email.trim() })
+      if (!ativo.current) return
+      setClientes(lista => [...lista, cliente])
+      setClienteId(String(cliente.id))
+      setCadastroRapido(false)
+      setNovoCliente(clienteVazio)
+      toast.success("Cliente cadastrado e selecionado")
+    } catch (e) {
+      if (!ativo.current) return
+      setErroCliente(e instanceof Error ? e.message : "Não foi possível cadastrar o cliente.")
+      if (e instanceof ApiError) setErrosCliente(e.campos)
+    } finally {
+      trava.current = false
+      if (ativo.current) setSalvandoCliente(false)
     }
-
-    const cliente = store.criarCliente({
-      nome: `${novoCliente.nome.trim()} ${novoCliente.sobrenome?.trim() ?? ""}`.trim(),
-      cpf: novoCliente.cpf.trim(),
-      telefone: novoCliente.telefone.trim(),
-      email: novoCliente.email.trim(),
-    })
-
-    if ("erro" in cliente) {
-      toast.error("Não foi possível cadastrar o cliente.", {
-        description: cliente.erro,
-      })
-      return
-    }
-
-    setClienteId(String(cliente.id))
-    setCadastroRapido(false)
-    setNovoCliente(clienteVazio)
-    setErrosCliente({})
-
-    toast.success("Cliente cadastrado", {
-      description: `${cliente.nome} foi selecionado no consórcio.`,
-    })
   }
 
-  function salvar() {
-    if (!clienteId) {
-      toast.error("Selecione um cliente.")
-      return
+  const grupoSelecionado = grupos.find(item => item.codigo === grupo)
+  const carta = dinheiroDaMascara(valorCarta)
+  const lance = tipoLance === "sem_lance" ? null : dinheiroDaMascara(valorLance)
+  const totalPrevisto = grupoSelecionado && Number.isFinite(carta) ? carta * (1 + (grupoSelecionado.taxa_administracao + grupoSelecionado.fundo_reserva + grupoSelecionado.seguro) / 100) : 0
+
+  async function salvar() {
+    if (trava.current || carregando || erroCarga || fechado || edicaoObsoleta || aguardandoLista) return
+    const erros: Record<string, string> = {}
+    if (!clienteId) erros.cliente_id = "Selecione um cliente."
+    if (!vendedorLogado && !vendedor) erros.vendedor = "Selecione um vendedor."
+    if (!administradora.trim() || administradora.trim().length > 80) erros.administradora = "Informe a administradora com até 80 caracteres."
+    if (!grupoSelecionado) erros.grupo = "Selecione um grupo de consórcio."
+    if (!Number.isFinite(carta) || carta <= 0) erros.valor_carta = "Informe um valor válido com até dez dígitos e duas casas."
+    else if (grupoSelecionado && carta > grupoSelecionado.limite_carta) erros.valor_carta = "O valor da carta ultrapassa o limite deste grupo."
+    if (!PARCELAS.includes(Number(parcelas))) erros.parcelas = "Selecione uma quantidade de parcelas válida."
+    if (!dataAdesao) erros.data_adesao = "Informe a data de adesão."
+    if (tipoLance !== "sem_lance" && (!Number.isFinite(lance) || lance! <= 0)) erros.valor_lance = "Informe um valor de lance válido."
+    setCampos(erros)
+    setErro(null)
+    if (Object.keys(erros).length) return
+    trava.current = true
+    setSalvando(true)
+    try {
+      const dados = { cliente_id: Number(clienteId), ...(vendedorLogado ? {} : { vendedor }), administradora: administradora.trim(), grupo, valor_carta: carta, parcelas: Number(parcelas), data_adesao: dataAdesao, status, tipo_lance: tipoLance, valor_lance: lance }
+      const resultado = cota ? await consorciosApi.atualizar(cota.id, dados) : await consorciosApi.criar(dados)
+      const atualizado = await reconciliar(resultado)
+      if (!ativo.current) return
+      toast.success(cota ? "Consórcio atualizado" : `Cota #${resultado.numero_cota} cadastrada`)
+      if (!atualizado) toast.warning("Operação concluída, mas a lista não pôde ser atualizada. Use Atualizar lista.")
+      onOpenChange(false)
+    } catch (e) {
+      if (!ativo.current) return
+      setErro(e instanceof Error ? e.message : "Não foi possível salvar o consórcio.")
+      if (e instanceof ApiError) setCampos(e.campos)
+    } finally {
+      trava.current = false
+      if (ativo.current) setSalvando(false)
     }
-
-    if (!vendedor) {
-      toast.error(
-        usuarioVendedor
-          ? "Seu usuário não está vinculado a um vendedor ativo."
-          : "Selecione um vendedor."
-      )
-      return
-    }
-
-    if (
-      usuarioVendedor &&
-      vendedorAutenticado &&
-      vendedor !== vendedorAutenticado.nome
-    ) {
-      toast.error(
-        "Vendedores só podem cadastrar consórcios em seu próprio nome."
-      )
-      return
-    }
-
-    if (!administradora.trim()) {
-      toast.error("Informe a administradora.")
-      return
-    }
-
-    if (!grupoSelecionado) {
-      toast.error("Selecione um grupo de consórcio.")
-      return
-    }
-
-    if (
-      !valorCartaNumero ||
-      valorCartaNumero <= 0
-    ) {
-      toast.error("Informe o valor da carta.")
-      return
-    }
-
-    if (
-      valorCartaNumero >
-      grupoSelecionado.limite_carta
-    ) {
-      toast.error(
-        "O valor da carta ultrapassa o limite deste grupo.",
-        {
-          description: `Limite do grupo: ${moeda(
-            grupoSelecionado.limite_carta
-          )}.`,
-        }
-      )
-      return
-    }
-
-    if (
-      !parcelasNumero ||
-      parcelasNumero <= 0
-    ) {
-      toast.error("Informe a quantidade de parcelas.")
-      return
-    }
-
-    if (!dataAdesao) {
-      toast.error("Informe a data de adesão.")
-      return
-    }
-
-    if (
-      tipoLance !== "sem_lance" &&
-      (!valorLanceNumero ||
-        valorLanceNumero <= 0)
-    ) {
-      toast.error("Informe o valor do lance.")
-      return
-    }
-
-    if (!plano) {
-      toast.error("Não foi possível calcular o plano.")
-      return
-    }
-
-    const consorcio = store.criarConsorcio({
-      cliente_id: Number(clienteId),
-      vendedor,
-      administradora:
-        administradora.trim(),
-      grupo: grupoSelecionado.codigo,
-      valor_carta: valorCartaNumero,
-      taxa_administracao:
-        grupoSelecionado.taxa_administracao,
-      fundo_reserva:
-        grupoSelecionado.fundo_reserva,
-      seguro: grupoSelecionado.seguro,
-      valor_total_plano:
-        plano.valor_total_plano,
-      parcelas: parcelasNumero,
-      valor_parcela:
-        plano.valor_parcela,
-      data_adesao: dataAdesao,
-      status,
-      tipo_lance: tipoLance,
-      valor_lance:
-        valorLanceNumero,
-      veiculo_id: null,
-    })
-
-    toast.success("Consórcio cadastrado", {
-      description: `Cota #${consorcio.numero_cota} gerada automaticamente.`,
-    })
-
-    onOpenChange(false)
   }
 
-  return (
-    <Sheet
-      open={aberto}
-      onOpenChange={onOpenChange}
-    >
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
-          <SheetTitle>
-            Novo consórcio
-          </SheetTitle>
-
-          <SheetDescription>
-            Cadastre a proposta. O grupo define as taxas do
-            plano e o número da cota será gerado
-            automaticamente.
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="space-y-6 px-4 py-6">
-          <section className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold">
-                Participantes
-              </h3>
-
-              <p className="text-muted-foreground mt-1 text-xs">
-                Cliente e vendedor responsável.
-              </p>
-            </div>
-
+  const ocupado = salvando || salvandoCliente
+  const atualForaDaLista = cota?.vendedor && !vendedores.some(item => item.nome === cota.vendedor)
+  return <Sheet open onOpenChange={valor => { if (!ocupado) onOpenChange(valor) }}>
+    <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+      <SheetHeader>
+        <SheetTitle>{cota ? `Editar cota #${cota.numero_cota}` : "Novo consórcio"}</SheetTitle>
+        <SheetDescription>{cota ? "Atualize os dados da cota. Número e veículo vinculado são preservados." : "O grupo define as taxas e o servidor gera o número da cota."}</SheetDescription>
+      </SheetHeader>
+      <div className="space-y-6 px-4 py-6">
+        {carregando && <p role="status">Carregando clientes, vendedores e grupos…</p>}
+        {erroCarga && <div role="alert"><p>{erroCarga}</p><Button variant="outline" onClick={() => { setCarregando(true); setErroCarga(null); setTentativa(v => v + 1) }}>Tentar novamente</Button></div>}
+        {erro && <p role="alert" className="text-destructive">{erro}</p>}
+        {edicaoObsoleta && <p role="alert" className="text-destructive">{ORIENTACAO_EDICAO_OBSOLETA}</p>}
+        {aguardandoLista && !edicaoObsoleta && <p role="status">Aguarde a atualização da lista antes de salvar.</p>}
+        {fechado && <p role="alert">Consórcios encerrados não podem ser alterados.</p>}
+        <fieldset disabled={ocupado || carregando || Boolean(erroCarga) || fechado} className="space-y-6 disabled:opacity-70">
+          <section className="space-y-4"><h3 className="text-sm font-semibold">Participantes</h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Cliente
-                </label>
-
-                <select
-                  value={clienteId}
-                  onChange={(e) =>
-                    setClienteId(e.target.value)
-                  }
-                  className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
-                >
-                  <option value="">
-                    Selecione
-                  </option>
-
-                  {clientes.map((cliente) => (
-                    <option
-                      key={cliente.id}
-                      value={cliente.id}
-                    >
-                      {cliente.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Vendedor
-                </label>
-
-                <select
-                  value={vendedor}
-                  onChange={(e) =>
-                    setVendedor(e.target.value)
-                  }
-                  disabled={usuarioVendedor}
-                  className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-70"
-                >
-                  <option value="">
-                    Selecione
-                  </option>
-
-                  {vendedores.map(
-                    (funcionario) => (
-                      <option
-                        key={funcionario.id}
-                        value={funcionario.nome}
-                      >
-                        {funcionario.nome} ·{" "}
-                        {funcionario.comissao.toLocaleString(
-                          "pt-BR",
-                          {
-                            minimumFractionDigits: 1,
-                            maximumFractionDigits: 2,
-                          }
-                        )}
-                        %
-                      </option>
-                    )
-                  )}
-                </select>
-              </div>
+              <Field label="Cliente" erro={campos.cliente_id}>{props => <select {...props} className={selectClass} value={clienteId} onChange={e => setClienteId(e.target.value)}><option value="">Selecione</option>{clientes.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}</select>}</Field>
+              <Field label="Vendedor" erro={campos.vendedor}>{props => vendedorLogado ? <Input {...props} readOnly value="Em seu próprio nome" /> : <select {...props} className={selectClass} value={vendedor} onChange={e => setVendedor(e.target.value)}><option value="">Selecione</option>{atualForaDaLista && <option value={cota.vendedor!}>{cota.vendedor} · atual</option>}{vendedores.map(item => <option key={item.id} value={item.nome}>{item.nome}</option>)}</select>}</Field>
             </div>
-
-            {!cadastroRapido ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={() =>
-                  setCadastroRapido(true)
-                }
-              >
-                <UserPlus className="size-4" />
-                Cadastrar cliente rápido
-              </Button>
-            ) : (
-              <div className="bg-muted/30 space-y-4 rounded-lg border p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold">
-                      Cadastro rápido de cliente
-                    </p>
-                    <p className="text-muted-foreground mt-0.5 text-xs">
-                      O novo cliente será selecionado
-                      automaticamente.
-                    </p>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Fechar cadastro rápido"
-                    onClick={() => {
-                      setCadastroRapido(false)
-                      setNovoCliente(clienteVazio)
-                      setErrosCliente({})
-                    }}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-
-                <ClienteForm
-                  dados={novoCliente}
-                  onChange={(dados) => {
-                    setNovoCliente(dados)
-                    setErrosCliente({})
-                  }}
-                  erros={errosCliente}
-                  compacto
-                />
-
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={salvarClienteRapido}
-                  >
-                    <Plus className="size-4" />
-                    Salvar cliente
-                  </Button>
-                </div>
-              </div>
-            )}
+            {!cadastroRapido ? <Button variant="outline" size="sm" onClick={() => setCadastroRapido(true)}>Cadastrar cliente rápido</Button> : <div className="bg-muted/30 space-y-4 rounded-lg border p-4">
+              <p className="text-sm font-semibold">Cadastro rápido de cliente</p>
+              {erroCliente && <p role="alert" className="text-destructive">{erroCliente}</p>}
+              <ClienteForm dados={novoCliente} onChange={setNovoCliente} erros={errosCliente} compacto />
+              <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setCadastroRapido(false)}>Fechar cadastro</Button><Button onClick={salvarClienteRapido}>{salvandoCliente ? "Salvando…" : "Salvar cliente"}</Button></div>
+            </div>}
           </section>
-
-          <section className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold">
-                Dados da cota
-              </h3>
-
-              <p className="text-muted-foreground mt-1 text-xs">
-                Administradora e grupo do plano.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2 sm:col-span-2">
-                <label className="text-sm font-medium">
-                  Administradora
-                </label>
-
-                <Input
-                  value={administradora}
-                  onChange={(e) =>
-                    setAdministradora(
-                      e.target.value
-                    )
-                  }
-                  placeholder="Nome da administradora"
-                />
-              </div>
-
-              <div className="space-y-2 sm:col-span-2">
-                <label className="text-sm font-medium">
-                  Grupo
-                </label>
-
-                <select
-                  value={grupo}
-                  onChange={(e) =>
-                    setGrupo(e.target.value)
-                  }
-                  className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
-                >
-                  <option value="">
-                    Selecione um grupo
-                  </option>
-
-                  {GRUPOS_CONSORCIO.map(
-                    (item) => (
-                      <option
-                        key={item.codigo}
-                        value={item.codigo}
-                      >
-                        {item.codigo} ·{" "}
-                        {item.descricao}
-                      </option>
-                    )
-                  )}
-                </select>
-              </div>
-
-              {grupoSelecionado && (
-                <div className="bg-muted/40 grid gap-3 rounded-lg border p-3 text-xs sm:col-span-2 sm:grid-cols-2">
-                  <div>
-                    <p className="text-muted-foreground">
-                      Limite da carta
-                    </p>
-                    <p className="mt-1 font-medium">
-                      {moeda(
-                        grupoSelecionado.limite_carta
-                      )}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-muted-foreground">
-                      Taxa administrativa
-                    </p>
-                    <p className="mt-1 font-medium">
-                      {grupoSelecionado.taxa_administracao.toLocaleString(
-                        "pt-BR",
-                        {
-                          minimumFractionDigits: 1,
-                          maximumFractionDigits: 2,
-                        }
-                      )}
-                      %
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-muted-foreground">
-                      Fundo de reserva
-                    </p>
-                    <p className="mt-1 font-medium">
-                      {grupoSelecionado.fundo_reserva.toLocaleString(
-                        "pt-BR",
-                        {
-                          minimumFractionDigits: 1,
-                          maximumFractionDigits: 2,
-                        }
-                      )}
-                      %
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-muted-foreground">
-                      Seguro
-                    </p>
-                    <p className="mt-1 font-medium">
-                      {grupoSelecionado.seguro.toLocaleString(
-                        "pt-BR",
-                        {
-                          minimumFractionDigits: 1,
-                          maximumFractionDigits: 2,
-                        }
-                      )}
-                      %
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-2 sm:col-span-2">
-                <label className="text-sm font-medium">
-                  Data de adesão
-                </label>
-
-                <Input
-                  type="date"
-                  value={dataAdesao}
-                  onChange={(e) =>
-                    setDataAdesao(
-                      e.target.value
-                    )
-                  }
-                />
-              </div>
-            </div>
+          <section className="space-y-4"><h3 className="text-sm font-semibold">Dados da cota</h3>
+            <Field label="Administradora" erro={campos.administradora}>{props => <Input {...props} maxLength={80} value={administradora} onChange={e => setAdministradora(e.target.value)} />}</Field>
+            <Field label="Grupo" erro={campos.grupo}>{props => <select {...props} className={selectClass} value={grupo} onChange={e => setGrupo(e.target.value)}><option value="">Selecione</option>{grupos.map(item => <option key={item.codigo} value={item.codigo}>{item.codigo} · {item.descricao}</option>)}</select>}</Field>
+            {grupoSelecionado && <div className="bg-muted/40 rounded-lg border p-3 text-sm"><p>Limite: {moeda(grupoSelecionado.limite_carta)}</p><p>Administração: {grupoSelecionado.taxa_administracao}% · Reserva: {grupoSelecionado.fundo_reserva}% · Seguro: {grupoSelecionado.seguro}%</p></div>}
+            <Field label="Data de adesão" erro={campos.data_adesao}>{props => <Input {...props} type="date" value={dataAdesao} onChange={e => setDataAdesao(e.target.value)} />}</Field>
           </section>
-
-          <section className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold">
-                Plano financeiro
-              </h3>
-
-              <p className="text-muted-foreground mt-1 text-xs">
-                A parcela é calculada automaticamente a
-                partir da carta, das taxas do grupo e do
-                prazo.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Valor da carta
-                </label>
-
-                <Input
-                  inputMode="numeric"
-                  value={valorCarta}
-                  onChange={(e) =>
-                    setValorCarta(
-                      mascaraMoeda(
-                        e.target.value
-                      )
-                    )
-                  }
-                  placeholder="90.000,00"
-                />
-
-                {grupoSelecionado &&
-                  valorCartaNumero >
-                    grupoSelecionado.limite_carta && (
-                    <p className="text-destructive text-xs">
-                      Este grupo aceita cartas de até{" "}
-                      {moeda(
-                        grupoSelecionado.limite_carta
-                      )}
-                      .
-                    </p>
-                  )}
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Parcelas
-                </label>
-
-                <select
-                  value={parcelas}
-                  onChange={(e) =>
-                    setParcelas(
-                      e.target.value
-                    )
-                  }
-                  className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
-                >
-                  <option value="">
-                    Selecione
-                  </option>
-
-                  {PARCELAS_CONSORCIO.map(
-                    (quantidade) => (
-                      <option
-                        key={quantidade}
-                        value={quantidade}
-                      >
-                        {quantidade} parcelas
-                      </option>
-                    )
-                  )}
-                </select>
-              </div>
-            </div>
-
-            {plano && grupoSelecionado && (
-              <div className="bg-primary/5 border-primary/10 space-y-3 rounded-lg border p-4">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-muted-foreground text-sm">
-                    Carta de crédito
-                  </span>
-                  <span className="font-medium">
-                    {moeda(valorCartaNumero)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-muted-foreground text-sm">
-                    Taxa administrativa
-                  </span>
-                  <span className="font-medium">
-                    {moeda(
-                      plano.taxa_administracao_valor
-                    )}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-muted-foreground text-sm">
-                    Fundo de reserva
-                  </span>
-                  <span className="font-medium">
-                    {moeda(
-                      plano.fundo_reserva_valor
-                    )}
-                  </span>
-                </div>
-
-                {plano.seguro_valor > 0 && (
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="text-muted-foreground text-sm">
-                      Seguro
-                    </span>
-                    <span className="font-medium">
-                      {moeda(
-                        plano.seguro_valor
-                      )}
-                    </span>
-                  </div>
-                )}
-
-                <div className="border-t pt-3">
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="text-sm font-semibold">
-                      Custo total do plano
-                    </span>
-                    <span className="text-base font-semibold">
-                      {moeda(
-                        plano.valor_total_plano
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between gap-4">
-                    <span className="text-muted-foreground text-sm">
-                      {parcelasNumero} parcelas de
-                    </span>
-                    <span className="text-primary font-semibold">
-                      {moeda(
-                        plano.valor_parcela
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </section>
-
-          <section className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold">
-                Situação
-              </h3>
-
-              <p className="text-muted-foreground mt-1 text-xs">
-                Status atual e condições de lance.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Status
-                </label>
-
-                <select
-                  value={status}
-                  onChange={(e) =>
-                    setStatus(
-                      e.target
-                        .value as StatusConsorcio
-                    )
-                  }
-                  className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
-                >
-                  <option value="em_analise">
-                    Em análise
-                  </option>
-
-                  <option value="ativo">
-                    Ativo
-                  </option>
-
-                  <option value="contemplado">
-                    Contemplado
-                  </option>
-
-                  <option value="cancelado">
-                    Cancelado
-                  </option>
-
-                  <option value="encerrado">
-                    Encerrado
-                  </option>
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  Tipo de lance
-                </label>
-
-                <select
-                  value={tipoLance}
-                  onChange={(e) => {
-                    const tipo =
-                      e.target
-                        .value as TipoLanceConsorcio
-
-                    setTipoLance(tipo)
-
-                    if (
-                      tipo === "sem_lance"
-                    ) {
-                      setValorLance("")
-                    }
-                  }}
-                  className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
-                >
-                  <option value="sem_lance">
-                    Sem lance
-                  </option>
-
-                  <option value="livre">
-                    Lance livre
-                  </option>
-
-                  <option value="fixo">
-                    Lance fixo
-                  </option>
-                </select>
-              </div>
-
-              {tipoLance !==
-                "sem_lance" && (
-                <div className="space-y-2 sm:col-span-2">
-                  <label className="text-sm font-medium">
-                    Valor do lance
-                  </label>
-
-                  <Input
-                    inputMode="numeric"
-                    value={valorLance}
-                    onChange={(e) =>
-                      setValorLance(
-                        mascaraMoeda(
-                          e.target.value
-                        )
-                      )
-                    }
-                    placeholder="15.000,00"
-                  />
-                </div>
-              )}
-            </div>
-          </section>
-
-          <div className="bg-muted/40 rounded-lg border p-4">
-            <p className="text-sm font-medium">
-              Número da cota
-            </p>
-
-            <p className="text-muted-foreground mt-1 text-xs">
-              Será gerado automaticamente no momento do
-              cadastro, com verificação para evitar números
-              repetidos.
-            </p>
-          </div>
-        </div>
-
-        <SheetFooter className="border-t">
-          <Button
-            variant="outline"
-            onClick={() =>
-              onOpenChange(false)
-            }
-          >
-            Cancelar
-          </Button>
-
-          <Button onClick={salvar}>
-            Cadastrar consórcio
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
-  )
+          <section className="space-y-4"><h3 className="text-sm font-semibold">Plano financeiro</h3><div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Valor da carta" erro={campos.valor_carta}>{props => <Input {...props} inputMode="numeric" value={valorCarta} onChange={e => setValorCarta(mascaraMoeda(e.target.value))} />}</Field>
+            <Field label="Parcelas" erro={campos.parcelas}>{props => <select {...props} className={selectClass} value={parcelas} onChange={e => setParcelas(e.target.value)}><option value="">Selecione</option>{PARCELAS.map(item => <option key={item} value={item}>{item} parcelas</option>)}</select>}</Field>
+          </div>{totalPrevisto > 0 && Number(parcelas) > 0 && <div className="bg-primary/5 rounded-lg border p-4"><p className="text-sm font-medium">Prévia estimada do plano: {moeda(totalPrevisto)}</p><p className="text-sm">{parcelas}x de {moeda(totalPrevisto / Number(parcelas))}</p><p className="text-muted-foreground mt-2 text-xs">Os valores confirmados serão calculados pelo servidor ao salvar.</p></div>}</section>
+          <section className="space-y-4"><h3 className="text-sm font-semibold">Situação e lance</h3><div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Status" erro={campos.status}>{props => <select {...props} className={selectClass} value={status} onChange={e => setStatus(e.target.value as StatusConsorcioEditavel)}>{(cota ? STATUS_EDITAVEIS : STATUS_INICIAIS).map(item => <option key={item} value={item}>{ROTULO_STATUS[item]}</option>)}</select>}</Field>
+            <Field label="Tipo de lance" erro={campos.tipo_lance}>{props => <select {...props} className={selectClass} value={tipoLance} onChange={e => { setTipoLance(e.target.value as ConsorcioDTO["tipo_lance"]); if (e.target.value === "sem_lance") setValorLance("") }}>{Object.entries(ROTULO_TIPO_LANCE).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}</select>}</Field>
+          </div>{tipoLance !== "sem_lance" && <Field label="Valor do lance" erro={campos.valor_lance}>{props => <Input {...props} inputMode="numeric" value={valorLance} onChange={e => setValorLance(mascaraMoeda(e.target.value))} />}</Field>}</section>
+        </fieldset>
+      </div>
+      <SheetFooter className="border-t"><Button variant="outline" disabled={ocupado} onClick={() => onOpenChange(false)}>Fechar</Button><Button disabled={ocupado || carregando || Boolean(erroCarga) || fechado || edicaoObsoleta || aguardandoLista} onClick={salvar}>{salvando ? "Salvando…" : cota ? "Salvar alterações" : "Cadastrar consórcio"}</Button></SheetFooter>
+    </SheetContent>
+  </Sheet>
 }
