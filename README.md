@@ -54,7 +54,14 @@ Roda os testes do back (com PostgreSQL de verdade, via Testcontainers, por isso 
 
 ### Produção
 
-Tudo o que muda fora do desenvolvimento (perfil `prod`, variáveis de ambiente, administrador inicial e política de backup) está em [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md). Em produção não há dados de exemplo nem senha padrão.
+Numa máquina que só tem o Docker, a aplicação e o banco sobem com:
+
+```bash
+cp .env.example .env        # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
+docker compose -f compose.prod.yaml up -d --build
+```
+
+Atualização, volta para a versão anterior, perfil `prod`, variáveis de ambiente, administrador inicial e política de backup estão em [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md). Em produção não há dados de exemplo nem senha padrão.
 
 ## Funcionalidades
 
@@ -225,6 +232,7 @@ AutoSystem/
 ├── frontend/         front-end: React + TypeScript + Vite
 ├── docs/             documentação técnica e decisões do projeto
 ├── compose.yaml      PostgreSQL de desenvolvimento
+├── compose.prod.yaml aplicação e PostgreSQL em produção (com o Dockerfile)
 ├── README.md
 └── CONTRIBUTING.md   como trabalhar no repositório
 ```
@@ -262,7 +270,7 @@ O contrato completo está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-
 | [`docs/12-plano-implementacao-backend.md`](docs/12-plano-implementacao-backend.md) | Plano de implementação do back-end |
 | [`docs/13-plano-implementacao-frontend.md`](docs/13-plano-implementacao-frontend.md) | Plano de implementação do front-end |
 | [`docs/14-adr-usuarios-funcionarios-perfis.md`](docs/14-adr-usuarios-funcionarios-perfis.md) | Usuários, funcionários e perfis de acesso |
-| [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md) | Operação em produção: perfil `prod`, variáveis, backup |
+| [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md) | Operação em produção: Docker, perfil `prod`, variáveis, backup |
 | [`docs/autosystem-escopo-primeira-entrega.md`](docs/autosystem-escopo-primeira-entrega.md) | Escopo original da primeira entrega |
 | [`frontend/README.md`](frontend/README.md) | Informações específicas do front-end |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Fluxo de contribuição e padrões do repositório |

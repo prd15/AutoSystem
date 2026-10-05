@@ -1,0 +1,19 @@
+# O build da imagem so precisa do wrapper do Maven, do pom.xml, de src/ e de frontend/.
+# O que e gerado ou local fica fora: deixa o contexto pequeno e nao leva segredo para a imagem.
+.git
+.github
+.idea
+.claude
+docs
+target
+frontend/node_modules
+frontend/dist
+**/.DS_Store
+
+# Variaveis locais. O Vite leria um frontend/.env.local no build e o colocaria no bundle.
+**/.env*
+!**/.env.example
+
+*.md
+Dockerfile
+compose*.yaml
