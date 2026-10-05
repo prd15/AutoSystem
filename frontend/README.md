@@ -17,9 +17,9 @@ expõe métodos com os mesmos nomes dos endpoints (`listarVeiculos`, `criarVeicu
 em `/api/...`; as telas não mudam.
 
 Em desenvolvimento o Vite já faz proxy de `/api` para `http://localhost:8080` (troque com a
-variável `VITE_API_URL`), então não há CORS. Em produção, `npm run build` gera `dist/`, que
-pode ser copiado para `src/main/resources/static` do projeto Java e servido pelo próprio
-Spring Boot. Como a navegação é por hash (`#/estoque`), não precisa de fallback de rota.
+variável `VITE_API_URL`), então não há CORS. Em produção, o build do Maven (`./mvnw package`, na
+raiz) roda o `npm run build` e empacota o `dist/` dentro do JAR, que o próprio Spring Boot serve.
+Como a navegação é por hash (`#/estoque`), não precisa de fallback de rota.
 
 ## Rodar
 
@@ -27,8 +27,11 @@ Spring Boot. Como a navegação é por hash (`#/estoque`), não precisa de fallb
 cd frontend && npm install && npm run dev
 ```
 
-Abre em http://localhost:5174. Build de produção: `npm run build`. Tudo em memória, sem
-back-end: o botão de restaurar na barra lateral recarrega os dados de exemplo.
+Abre em http://localhost:5174. O login e as telas já ligadas à API precisam do back-end no ar em
+`http://localhost:8080`; na raiz do projeto:
+`./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev` (ver o `README.md` da raiz).
+As telas que ainda não foram ligadas usam dados de exemplo em memória, que o botão de restaurar na
+barra lateral recarrega. Build de produção: `npm run build`.
 
 ## Stack
 
