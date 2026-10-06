@@ -7,11 +7,9 @@ import {
   Monitor,
   Moon,
   PanelLeft,
-  RotateCcw,
   Search,
   Sun,
 } from "lucide-react"
-import { toast } from "sonner"
 
 import { ROTAS, useApp, type Rota } from "@/app-context"
 import { useAuth, type PerfilUsuario } from "@/auth-context"
@@ -24,7 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { store, useEstado } from "@/data/store"
+import { useContagemClientes } from "./use-contagem-clientes"
 import { useVendas } from "@/features/vendas/vendas-context"
 import { useConsorcios } from "@/features/consorcios/use-consorcios"
 import { FinanciamentosProvider, useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
@@ -291,7 +289,7 @@ export function AppShell({
 }
 
 function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; children: React.ReactNode }) {
-  useEstado()
+  const contagemClientes = useContagemClientes()
   const listaFinanciamentos = useFinanciamentos()
   const resumoFinanceiro = useResumoFinanceiro()
 
@@ -321,19 +319,19 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
   ] = useState(false)
 
   const meta = ROTAS[rota]
-  const ind = store.indicadores()
-  const { indicadores } = useVendas()
+  const { indicadores, erroIndicadores, recarregarIndicadores } = useVendas()
   const { consorcios, carregado } = useConsorcios()
+  const reservados = erroIndicadores ? undefined : indicadores?.reservados
 
   const contagens: Partial<
     Record<Rota, number>
   > = {
     estoque:
-      ind.veiculosEmEstoque,
+      erroIndicadores ? undefined : indicadores?.veiculos_em_estoque,
     vendas:
-      indicadores?.vendas_no_mes,
+      erroIndicadores ? undefined : indicadores?.vendas_no_mes,
     clientes:
-      store.clientes().length,
+      contagemClientes.total,
     consorcios:
       carregado ? consorcios.length : undefined,
     financiamentos:
@@ -462,28 +460,6 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
 
             {!compacto && (
               <div className="flex items-center gap-0.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Restaurar dados de exemplo"
-                      className="text-muted-foreground"
-                      onClick={() => {
-                        store.restaurar()
-                        toast.success(
-                          "Dados de exemplo restaurados"
-                        )
-                      }}
-                    >
-                      <RotateCcw className="size-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-
-                  <TooltipContent>
-                    Restaurar dados de exemplo
-                  </TooltipContent>
-                </Tooltip>
 
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -512,28 +488,6 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
 
           {compacto && (
             <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Restaurar dados de exemplo"
-                    className="text-muted-foreground mx-auto"
-                    onClick={() => {
-                      store.restaurar()
-                      toast.success(
-                        "Dados de exemplo restaurados"
-                      )
-                    }}
-                  >
-                    <RotateCcw className="size-3.5" />
-                  </Button>
-                </TooltipTrigger>
-
-                <TooltipContent side="right">
-                  Restaurar dados de exemplo
-                </TooltipContent>
-              </Tooltip>
 
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -651,19 +605,14 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
                 >
                   <Bell className="size-4" />
 
-                  {ind.reservados >
-                    0 && (
+                  {reservados !== undefined && reservados > 0 && (
                     <span className="bg-warning-solid absolute top-1.5 right-1.5 size-1.5 rounded-full" />
                   )}
                 </Button>
               </TooltipTrigger>
 
               <TooltipContent>
-                {ind.reservados}{" "}
-                {ind.reservados ===
-                1
-                  ? "reserva aguardando"
-                  : "reservas aguardando"}
+                {reservados === undefined ? "Reservas indisponíveis" : `${reservados} ${reservados === 1 ? "reserva aguardando" : "reservas aguardando"}`}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -704,6 +653,8 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
 
         <main className="scroll-mac min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1600px] p-4 sm:p-6">
+            {erroIndicadores && <div role="alert" className="mb-4 flex items-center gap-2 text-sm"><p>Não foi possível atualizar os contadores de estoque e vendas: {erroIndicadores}</p><Button size="sm" variant="outline" onClick={recarregarIndicadores}>Atualizar indicadores</Button></div>}
+            {contagemClientes.erro && <div role="alert" className="mb-4 flex items-center gap-2 text-sm"><p>Não foi possível atualizar o contador de clientes: {contagemClientes.erro}</p><Button size="sm" variant="outline" onClick={contagemClientes.recarregar}>Atualizar contador de clientes</Button></div>}
             {resumoFinanceiro.erro && <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><p>Não foi possível atualizar o contador financeiro: {resumoFinanceiro.erro}</p><Button size="sm" variant="outline" disabled={resumoFinanceiro.carregando} onClick={() => void resumoFinanceiro.recarregar()}>Atualizar contador financeiro</Button></div>}
             {children}
           </div>

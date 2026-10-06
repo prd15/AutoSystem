@@ -250,7 +250,7 @@ O contrato completo está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-
 ## Estado atual do projeto
 
 - **Back-end:** a API do plano [`docs/12`](docs/12-plano-implementacao-backend.md) está implementada e coberta por mais de 400 testes automatizados, que rodam no CI a cada Pull Request.
-- **Front-end:** as telas vêm sendo ligadas à API uma a uma, conforme o plano [`docs/13`](docs/13-plano-implementacao-frontend.md). As que ainda não foram ligadas mostram dados de exemplo em memória.
+- **Front-end:** a migração do plano [`docs/13`](docs/13-plano-implementacao-frontend.md) está concluída: autenticação e dados de negócio usam a API, sem o store de exemplo em memória. Tema/aparência continua como preferência local.
 
 ## Documentação
 

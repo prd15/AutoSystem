@@ -2,9 +2,9 @@
 
 Funções tipadas, uma por endpoint, seguindo `docs/04-contrato-de-api.md`.
 
-As telas devem consumir os dados do back-end por esta camada, sem acessar diretamente
-o estado em memória de `src/data/store.ts`. O Estoque é a implementação piloto desse
-padrão e serve como referência para a migração das demais telas.
+Todos os dados de negócio, inclusive os contadores e a paleta, vêm desta camada.
+O store do protótipo foi removido. Opções estáticas ficam em `src/lib/opcoes.ts`.
+Tema continua local; usuários, senhas e configurações de negócio não são persistidos no navegador.
 
 | Arquivo | Conteúdo |
 |---|---|
@@ -12,8 +12,11 @@ padrão e serve como referência para a migração das demais telas.
 | `tipos.ts` | DTOs de transporte. Dinheiro é `Decimal` (`number` no JSON); toda data é `DataISO` (`yyyy-mm-dd`), sem hora — inclusive `criado_em` e `atualizado_em` |
 | `veiculos.ts`, `clientes.ts`, `vendas.ts`, `usuarios.ts`, `indicadores.ts` | Recursos tipados da API |
 | `financeiro.ts` | Lançamentos, resumo, comissões e financiamentos |
+| `auth.ts` | Login, sessão atual, logout, atualização de conta e alteração de senha |
+| `configuracoes.ts` | GET/PUT de concessionária, parâmetros comerciais e financeiros; somente Admin salva |
+| `sessao.ts` | Geração que descarta respostas e efeitos de sessões anteriores |
 
-## Mapa store → api
+## Mapa histórico do protótipo → API (store removido)
 
 | `store.ts` | `src/api` | Endpoint |
 |---|---|---|
@@ -47,7 +50,7 @@ padrão e serve como referência para a migração das demais telas.
 
 ## Padrão para ligar uma tela à API
 
-O padrão adotado no piloto de Estoque é `useEffect + AbortController`.
+O padrão adotado no Estoque é `useEffect + AbortController`.
 
 1. A leitura da API fica em um `useEffect`.
 2. Toda requisição de leitura que aceitar `AbortSignal` deve ser cancelada no cleanup
@@ -61,7 +64,7 @@ O padrão adotado no piloto de Estoque é `useEffect + AbortController`.
    necessário, pelos dados adicionais disponíveis em `ApiError.dados`.
 7. Depois de criar, editar ou excluir um recurso, a tela deve recarregar os dados pela
    API. Não deve assumir que o estado local representa o estado persistido no servidor.
-8. O `store` não deve ser usado como fonte paralela dos dados de uma tela já migrada.
+8. Não reintroduzir o store: Oxlint bloqueia seus imports. Estado de formulário, respostas da API e travas de requisições podem permanecer em React.
 
 Exemplo de leitura:
 

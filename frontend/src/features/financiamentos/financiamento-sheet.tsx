@@ -19,7 +19,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { BANCOS, PARCELAS_FINANCIAMENTO } from "@/data/store"
+import { BANCOS, PARCELAS_FINANCIAMENTO } from "@/lib/opcoes"
 import { clientesApi } from "@/api/clientes"
 import { financeiroApi } from "@/api/financeiro"
 import { ApiError } from "@/api/client"

@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react"
+import { veiculosApi, type VeiculoDTO } from "@/api"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import {
   Calculator,
   Car,
@@ -32,11 +35,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command"
 
-import {
-  ROTULO_STATUS,
-  store,
-  useEstado,
-} from "@/data/store"
+import { ROTULO_STATUS } from "@/lib/opcoes"
 
 import { moedaCurta } from "@/lib/format"
 
@@ -45,10 +44,10 @@ import { moedaCurta } from "@/lib/format"
  * um veículo pelo nome ou pela placa.
  */
 export function CommandPalette() {
-  useEstado()
 
   const {
     paleta,
+    rotasPermitidas,
     setPaleta,
     navegar,
     setNovoVeiculo,
@@ -80,11 +79,34 @@ export function CommandPalette() {
   const rotasAtivas = (
     Object.keys(ROTAS) as Rota[]
   ).filter(
-    (r) => !ROTAS[r].emBreve
+    (r) => rotasPermitidas.includes(r) && !ROTAS[r].emBreve
   )
 
-  const veiculos =
-    store.listarVeiculos()
+  const [busca, setBusca] = useState("")
+  const [tentativa, setTentativa] = useState(0)
+  const [abertura, setAbertura] = useState({ paleta, geracao: 0 })
+  const geracaoAbertura = abertura.paleta === paleta ? abertura.geracao : abertura.geracao + 1
+  if (abertura.paleta !== paleta) setAbertura({ paleta, geracao: geracaoAbertura })
+  const sessao = geracaoDaSessao()
+  const identidade = JSON.stringify([geracaoAbertura, tentativa, sessao, usuario?.id, usuario?.perfil])
+  const [resultado, setResultado] = useState<{ identidade: string; dados?: VeiculoDTO[]; erro?: string } | null>(null)
+  useEffect(() => {
+    if (!paleta) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      // A API filtra marca/modelo/placa separadamente. A paleta usa o texto
+      // combinado (incluindo ano/status), filtrado pelo cmdk sobre a lista real.
+      veiculosApi.listar(undefined, controller.signal).then(lista => {
+        if (!controller.signal.aborted && pertenceASessaoAtual(sessao)) setResultado({ identidade, dados: lista.itens })
+      }).catch((erro: unknown) => {
+        if (!controller.signal.aborted && pertenceASessaoAtual(sessao)) setResultado({ identidade, erro: erro instanceof Error ? erro.message : "Não foi possível buscar os veículos." })
+      })
+    }, 200)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [identidade, paleta, sessao])
+  const atual = resultado?.identidade === identidade
+  const veiculos = atual ? resultado.dados ?? [] : []
+  const erroVeiculos = atual ? resultado.erro : undefined
 
   return (
     <CommandDialog
@@ -96,6 +118,8 @@ export function CommandPalette() {
       className="glass shadow-pop top-[18%] translate-y-0 overflow-hidden rounded-2xl border-0 p-0 sm:max-w-[600px]"
     >
       <CommandInput
+        value={busca}
+        onValueChange={setBusca}
         placeholder="Buscar veículo, tela ou ação…"
         className="h-12 text-[15px]"
       />
@@ -147,7 +171,7 @@ export function CommandPalette() {
             Novo cliente
           </CommandItem>
 
-          <CommandItem
+          {rotasPermitidas.includes("financeiro") && <CommandItem
             onSelect={() => {
               navegar("financeiro")
               setNovoLancamento(true)
@@ -156,9 +180,9 @@ export function CommandPalette() {
           >
             <Landmark />
             Novo lançamento no caixa
-          </CommandItem>
+          </CommandItem>}
 
-          <CommandItem
+          {rotasPermitidas.includes("financeiro") && <CommandItem
             onSelect={() => {
               navegar("financeiro")
               setSimulador(true)
@@ -167,7 +191,7 @@ export function CommandPalette() {
           >
             <Calculator />
             Simular financiamento
-          </CommandItem>
+          </CommandItem>}
 
           <CommandItem
             onSelect={() => {
@@ -218,6 +242,9 @@ export function CommandPalette() {
 
         <CommandSeparator />
 
+        {!atual && paleta && <p role="status" className="p-3 text-sm">Carregando veículos...</p>}
+        {erroVeiculos && <div role="alert" className="p-3 text-sm"><p>{erroVeiculos}</p><button type="button" onClick={() => setTentativa(atual => atual + 1)}>Tentar novamente</button></div>}
+        {atual && !erroVeiculos && veiculos.length === 0 && <p role="status" className="p-3 text-sm">Nenhum veículo encontrado.</p>}
         <CommandGroup heading="Veículos">
           {veiculos.map((v) => (
             <CommandItem
@@ -225,7 +252,7 @@ export function CommandPalette() {
               value={`${v.marca} ${v.modelo} ${v.placa} ${v.ano} ${ROTULO_STATUS[v.status]}`}
               onSelect={() => {
                 setBuscaEstoque(
-                  `${v.marca} ${v.modelo}`
+                  v.placa?.trim() || v.modelo
                 )
                 ir("estoque")
               }}

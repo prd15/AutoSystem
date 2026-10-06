@@ -72,6 +72,7 @@ function carregar(arquivo, mocks = {}, globais = {}) {
   const exports = {}
   const require = nome => {
     if (mocks[nome]) return mocks[nome]
+    if (nome === "@/api/veiculos") return { EVENTO_VEICULOS_ATUALIZADOS: "autosystem:veiculos-atualizados" }
     if (nome === "react/jsx-runtime") return { jsx, jsxs: jsx }
     if (nome.startsWith("@/components/") || nome.startsWith("@/features/") || nome === "lucide-react") return new Proxy({}, { get: (_, prop) => prop })
     throw new Error(`Import sem mock: ${nome}`)
@@ -323,6 +324,7 @@ for (const forma of ["avista", "financiamento", "consorcio"]) test(`erro de form
 
 test("cliente HTTP e listener real do App ignoram 401 de A após login B, mas encerram B no 401 atual", async () => {
   const janela = new EventTarget()
+  janela.location = { hash: "#/vendas" }
   const antigo = diferida(); const atual = diferida()
   let logoutPendente
   let logouts = 0
@@ -340,8 +342,7 @@ test("cliente HTTP e listener real do App ignoram 401 de A após login B, mas en
   const runtimeAuth = hooks()
   const moduloAuth = carregar("auth-context.tsx", {
     react: runtimeAuth.react, "@/api": { ...client, ...auth }, "@/api/sessao": sessao,
-    "@/data/store": { store: { funcionarios: () => [] } },
-  }, { localStorage: { getItem: () => null, setItem() {} } })
+  }, { window: janela })
   let estadoAuth
   runtimeAuth.render(() => {
     const no = moduloAuth.AuthProvider({ children: null })
@@ -374,12 +375,14 @@ test("cliente HTTP e listener real do App ignoram 401 de A após login B, mas en
   await rejeicaoB; await runtimeAuth.flush()
   assert.equal(logouts, 2)
   assert.equal(estadoAuth.autenticado, false)
-  // Até uma nova sessão da mesma conta deve sobreviver ao finally de um logout antigo.
+  // Relogar a mesma conta também aguarda a confirmação do logout anterior.
   await estadoAuth.entrar("b@teste.com", "senha"); await runtimeAuth.flush()
   logoutPendente = diferida()
   const saidaAntiga = estadoAuth.sair()
-  await estadoAuth.entrar("b@teste.com", "senha"); await runtimeAuth.flush()
+  assert.equal((await estadoAuth.entrar("b@teste.com", "senha")).sucesso, false); await runtimeAuth.flush()
   logoutPendente.resolve(new Response(null, { status: 204 })); await saidaAntiga; await runtimeAuth.flush()
+  assert.equal(estadoAuth.autenticado, false)
+  await estadoAuth.entrar("b@teste.com", "senha"); await runtimeAuth.flush()
   assert.equal(estadoAuth.usuario.id, 2)
   runtimeApp.unmount(); runtimeAuth.unmount()
 })

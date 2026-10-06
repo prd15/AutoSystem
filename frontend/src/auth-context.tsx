@@ -1,866 +1,196 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { ApiError, authApi, type ContaEntrada, type PerfilUsuarioSessao, type UsuarioSessaoDTO } from "@/api"
+import { geracaoDaSessao, iniciarTransicaoDeSessao, pertenceASessaoAtual } from "@/api/sessao"
 
-import {
-  ApiError,
-  authApi,
-  type UsuarioSessaoDTO,
-} from "@/api"
-import { store } from "@/data/store"
-import { iniciarTransicaoDeSessao, pertenceASessaoAtual } from "@/api/sessao"
-
-export type PerfilUsuario =
-  | "admin"
-  | "gerente"
-  | "vendedor"
-
-export type Usuario = {
-  id: number
-  funcionarioId: number | null
-  funcionario?: UsuarioSessaoDTO["funcionario"]
-  nome: string
-  email: string
-  senha: string
-  perfil: PerfilUsuario
-  ativo: boolean
-}
-
-type ResultadoLogin = {
-  sucesso: boolean
-  mensagem?: string
-}
-
-type ResultadoUsuario = {
-  sucesso: boolean
-  mensagem?: string
-  usuario?: Usuario
-}
-
+export type PerfilUsuario = PerfilUsuarioSessao
+export type Usuario = Omit<UsuarioSessaoDTO, "funcionario_id"> & { funcionarioId: number | null }
+type Resultado = { sucesso: boolean; mensagem?: string; campos?: Record<string, string> }
+type Transicao = "restaurando" | "livre" | "login" | "logout" | "incerta"
 type AuthContexto = {
   usuario: Usuario | null
   autenticado: boolean
-
-  entrar: (
-    email: string,
-    senha: string
-  ) => Promise<ResultadoLogin>
-
+  avisoLogout: string | null
+  transicaoPendente: boolean
+  logoutIncerto: boolean
+  confirmarSaida: () => Promise<void>
+  entrar: (email: string, senha: string) => Promise<Resultado>
   sair: () => Promise<void>
+  atualizarConta: (dados: ContaEntrada) => Promise<Resultado>
+  alterarSenha: (senhaAtual: string, novaSenha: string) => Promise<Resultado>
+}
+const AuthContext = createContext<AuthContexto | null>(null)
 
-  atualizarConta: (dados: {
-    nome: string
-    email: string
-  }) => {
-    sucesso: boolean
-    mensagem?: string
-  }
+function usuarioDaSessao({ funcionario_id, ...dados }: UsuarioSessaoDTO): Usuario {
+  return { ...dados, funcionarioId: funcionario_id }
+}
 
-  alterarSenha: (
-    senhaAtual: string,
-    novaSenha: string
-  ) => {
-    sucesso: boolean
-    mensagem?: string
-  }
-
-  usuarioDoFuncionario: (
-    funcionarioId: number
-  ) => Usuario | null
-
-  criarUsuarioParaFuncionario: (
-    funcionarioId: number,
-    dados: {
-      email: string
-      senha: string
-      perfil: PerfilUsuario
-      ativo?: boolean
+function limparStorageLegado() {
+  // Descartar o protótipo, nunca importar suas credenciais ou configurações para a API.
+  for (const chave of ["autosystem.usuarios", "autosystem.configuracoes", "autosystem.sessao"]) {
+    for (const nome of ["localStorage", "sessionStorage"] as const) {
+      try { window[nome].removeItem(chave) } catch { /* Storage pode estar bloqueado. */ }
     }
-  ) => ResultadoUsuario
-
-  atualizarUsuarioDoFuncionario: (
-    funcionarioId: number,
-    dados: {
-      nome?: string
-      email?: string
-      perfil?: PerfilUsuario
-      ativo?: boolean
-    }
-  ) => ResultadoUsuario
-
-  redefinirSenhaDoFuncionario: (
-    funcionarioId: number,
-    novaSenha: string
-  ) => ResultadoUsuario
-}
-
-const AuthContext =
-  createContext<AuthContexto | null>(
-    null
-  )
-
-const CHAVE_USUARIOS =
-  "autosystem.usuarios"
-
-function perfilDoCargo(
-  cargo: string
-): PerfilUsuario {
-  if (cargo === "gerente") {
-    return "gerente"
-  }
-
-  if (cargo === "vendedor") {
-    return "vendedor"
-  }
-
-  return "admin"
-}
-
-function usuariosIniciais(): Usuario[] {
-  const funcionarios =
-    store.funcionarios()
-
-  const ativos =
-    funcionarios.filter(
-      (funcionario) =>
-        funcionario.status ===
-        "ativo"
-    )
-
-  const administrador: Usuario = {
-    id: 1,
-    funcionarioId: null,
-    nome: "Administrador",
-    email: "admin@autosystem.com.br",
-    senha: "123456",
-    perfil: "admin",
-    ativo: true,
-  }
-
-  const usuariosDosFuncionarios = ativos.map(
-    (funcionario, index): Usuario => ({
-      id: index + 2,
-      funcionarioId: funcionario.id,
-      nome: funcionario.nome,
-      email:
-        funcionario.email ||
-        `usuario${index + 1}@autosystem.com.br`,
-      senha: "123456",
-      perfil: perfilDoCargo(
-        funcionario.cargo
-      ),
-      ativo: true,
-    })
-  )
-
-  return [
-    administrador,
-    ...usuariosDosFuncionarios,
-  ]
-}
-
-function carregarUsuarios(): Usuario[] {
-  try {
-    const salvo =
-      localStorage.getItem(
-        CHAVE_USUARIOS
-      )
-
-    if (salvo) {
-      const dados = JSON.parse(
-        salvo
-      ) as Usuario[]
-
-      if (
-        Array.isArray(dados) &&
-        dados.length > 0
-      ) {
-        return dados
-      }
-    }
-  } catch {
-    // Usa os dados iniciais.
-  }
-
-  const iniciais =
-    usuariosIniciais()
-
-  try {
-    localStorage.setItem(
-      CHAVE_USUARIOS,
-      JSON.stringify(iniciais)
-    )
-  } catch {
-    // O sistema continua funcionando
-    // mesmo sem armazenamento local.
-  }
-
-  return iniciais
-}
-
-function emailNormalizado(
-  email: string
-) {
-  return email
-    .trim()
-    .toLowerCase()
-}
-
-function proximoId(
-  usuarios: Usuario[]
-) {
-  if (usuarios.length === 0) {
-    return 1
-  }
-
-  return (
-    Math.max(
-      ...usuarios.map(
-        (item) => item.id
-      )
-    ) + 1
-  )
-}
-
-function usuarioDaSessao(
-  dados: UsuarioSessaoDTO
-): Usuario {
-  return {
-    id: dados.id,
-    funcionarioId:
-      dados.funcionario_id,
-    funcionario: dados.funcionario,
-    nome: dados.nome,
-    email: dados.email,
-    senha: "",
-    perfil: dados.perfil,
-    ativo: dados.ativo,
   }
 }
 
-export function AuthProvider({
-  children,
-}: {
-  children: ReactNode
-}) {
-  const usuariosCarregados =
-    useMemo(
-      () => carregarUsuarios(),
-      []
-    )
+const operacaoEncerrada = (): Resultado => ({ sucesso: false, mensagem: "Esta operação pertence a uma sessão encerrada." })
+function falha(erro: unknown): Resultado {
+  return { sucesso: false, mensagem: erro instanceof Error ? erro.message : "Não foi possível concluir a operação.", campos: erro instanceof ApiError ? erro.campos : undefined }
+}
 
-  const [usuarios, setUsuarios] =
-    useState<Usuario[]>(
-      usuariosCarregados
-    )
-
-  const [usuarioId, setUsuarioId] =
-    useState<number | null>(null)
-
-  const [restaurandoSessao, setRestaurandoSessao] =
-    useState(true)
-
-  const [falhaConexao, setFalhaConexao] =
-    useState(false)
-
-  const [tentativaSessao, setTentativaSessao] =
-    useState(0)
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [usuario, setUsuario] = useState<Usuario | null>(null)
+  const [restaurandoSessao, setRestaurandoSessao] = useState(true)
+  const [falhaConexao, setFalhaConexao] = useState(false)
+  const [tentativaSessao, setTentativaSessao] = useState(0)
+  const [avisoLogout, setAvisoLogout] = useState<string | null>(null)
+  const ativo = useRef(false)
+  const versaoConta = useRef(0)
+  const [transicao, setTransicao] = useState<Transicao>("restaurando")
+  // A ref bloqueia inclusive dois submits na mesma tarefa, antes do render.
+  const transicaoAtual = useRef<Transicao>("restaurando")
+  const mudarTransicao = useCallback((valor: Transicao) => {
+    transicaoAtual.current = valor
+    if (ativo.current) setTransicao(valor)
+  }, [])
 
   useEffect(() => {
-    let ativo = true
+    ativo.current = true
+    limparStorageLegado()
+    return () => { ativo.current = false }
+  }, [])
+
+  useEffect(() => {
+    let vigente = true
     const origem = iniciarTransicaoDeSessao()
+    transicaoAtual.current = "restaurando"
+    authApi.eu().then(dados => {
+      if (vigente && pertenceASessaoAtual(origem)) setUsuario(dados.ativo ? usuarioDaSessao(dados) : null)
+    }).catch((erro: unknown) => {
+      if (!vigente || !pertenceASessaoAtual(origem)) return
+      if (erro instanceof ApiError && erro.status === 401) setUsuario(null)
+      else setFalhaConexao(true)
+    }).finally(() => {
+      if (vigente && pertenceASessaoAtual(origem)) {
+        mudarTransicao("livre")
+        setRestaurandoSessao(false)
+      }
+    })
+    return () => { vigente = false }
+  }, [tentativaSessao, mudarTransicao])
 
-    setRestaurandoSessao(true)
-    setFalhaConexao(false)
-
-    authApi.eu()
-      .then((dados) => {
-        if (!ativo || !pertenceASessaoAtual(origem)) return
-
-        const usuarioServidor =
-          usuarioDaSessao(dados)
-
-        setUsuarios((atuais) => [
-          ...atuais.filter(
-            (item) =>
-              item.id !==
-              usuarioServidor.id
-          ),
-          usuarioServidor,
-        ])
-        setUsuarioId(
-          usuarioServidor.id
-        )
-      })
-      .catch((erro: unknown) => {
-        if (!ativo || !pertenceASessaoAtual(origem)) return
-
-        if (
-          erro instanceof ApiError &&
-          erro.status === 401
-        ) {
-          setUsuarioId(null)
-          return
-        }
-
-        setFalhaConexao(true)
-      })
-      .finally(() => {
-        if (ativo && pertenceASessaoAtual(origem)) {
-          setRestaurandoSessao(false)
-        }
-      })
-
-    return () => {
-      ativo = false
-    }
-  }, [tentativaSessao])
-
-  const usuario = useMemo(
-    () =>
-      usuarios.find(
-        (item) =>
-          item.id === usuarioId &&
-          item.ativo
-      ) ?? null,
-    [usuarios, usuarioId]
-  )
-
-  const salvarUsuarios = (
-    novosUsuarios: Usuario[]
-  ) => {
-    setUsuarios(novosUsuarios)
-
-    try {
-      localStorage.setItem(
-        CHAVE_USUARIOS,
-        JSON.stringify(
-          novosUsuarios
-        )
-      )
-    } catch {
-      // Mantém os dados apenas
-      // durante a sessão atual.
-    }
-  }
-
-  const entrar = async (
-    email: string,
-    senha: string
-  ): Promise<ResultadoLogin> => {
+  const entrar = async (email: string, senha: string): Promise<Resultado> => {
+    if (transicaoAtual.current !== "livre") return { sucesso: false, mensagem: transicaoAtual.current === "incerta"
+      ? "Verifique a saída no servidor antes de entrar novamente."
+      : "Aguarde a transição de autenticação em andamento." }
+    mudarTransicao("login")
     const origem = iniciarTransicaoDeSessao()
+    setUsuario(null)
+    setAvisoLogout(null)
+    let resultadoIncerto = false
     try {
-      const dados =
-        await authApi.login(
-          email,
-          senha
-        )
-
-      if (!pertenceASessaoAtual(origem)) {
-        return { sucesso: false, mensagem: "Esta tentativa de login foi encerrada." }
-      }
-      const usuarioServidor =
-        usuarioDaSessao(dados)
-
-      setUsuarios((atuais) => [
-        ...atuais.filter(
-          (item) =>
-            item.id !==
-            usuarioServidor.id
-        ),
-        usuarioServidor,
-      ])
-      setUsuarioId(
-        usuarioServidor.id
-      )
-
-      return {
-        sucesso: true,
-      }
+      const dados = await authApi.login(email, senha)
+      if (!ativo.current || !pertenceASessaoAtual(origem)) return operacaoEncerrada()
+      if (dados.ativo) window.location.hash = "/visao-geral"
+      setUsuario(dados.ativo ? usuarioDaSessao(dados) : null)
+      return { sucesso: dados.ativo }
     } catch (erro) {
-      return {
-        sucesso: false,
-        mensagem:
-          erro instanceof ApiError
-            ? erro.message
-            : "Não foi possível entrar.",
+      if (ativo.current && pertenceASessaoAtual(origem) && (!(erro instanceof ApiError) || erro.status === 0)) {
+        resultadoIncerto = true
+        mudarTransicao("incerta")
+        setAvisoLogout("Não foi possível confirmar o resultado do login no servidor. Verifique a saída antes de entrar novamente.")
       }
-    }
-  }
-
-  const sair = async () => {
-    const origem = iniciarTransicaoDeSessao()
-    try {
-      await authApi.logout()
-    } catch {
-      // A sessão local também deve ser encerrada
-      // se o servidor estiver indisponível.
+      return falha(erro)
     } finally {
-      if (pertenceASessaoAtual(origem)) setUsuarioId(null)
+      if (pertenceASessaoAtual(origem) && !resultadoIncerto) mudarTransicao("livre")
     }
   }
 
-  const atualizarConta = (
-    dados: {
-      nome: string
-      email: string
-    }
-  ) => {
-    if (!usuario) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Nenhum usuário autenticado.",
+  const sair = useCallback(async () => {
+    // Um 401 de /login não deve iniciar logout concorrente com o próprio login.
+    if (transicaoAtual.current !== "livre") return
+    mudarTransicao("logout")
+    const origem = iniciarTransicaoDeSessao()
+    // A UI encerra imediatamente, mesmo quando o servidor não responde.
+    setUsuario(null)
+    setAvisoLogout("Saída local concluída. Aguardando confirmação do servidor.")
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+    try {
+      await authApi.logout(controller.signal)
+      if (ativo.current && pertenceASessaoAtual(origem)) {
+        setAvisoLogout(null)
+        mudarTransicao("livre")
       }
-    }
-
-    const nome =
-      dados.nome.trim()
-
-    const email =
-      emailNormalizado(
-        dados.email
-      )
-
-    if (!nome) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Informe o nome do usuário.",
+    } catch {
+      if (ativo.current && pertenceASessaoAtual(origem)) {
+        mudarTransicao("incerta")
+        setAvisoLogout("Saída local concluída, mas não foi possível confirmar o encerramento no servidor. Verifique a saída antes de entrar novamente. Ao recarregar, a sessão pode ser restaurada.")
       }
-    }
+    } finally { clearTimeout(timer) }
+  }, [mudarTransicao])
 
-    if (!email) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Informe o e-mail do usuário.",
+  const confirmarSaida = useCallback(async () => {
+    if (transicaoAtual.current !== "incerta") return
+    mudarTransicao("logout")
+    const origem = iniciarTransicaoDeSessao()
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+    try {
+      // Um logout confirmado invalida a sessão antiga. O próximo login cria
+      // outra sessão: um logout anterior tardio carrega o cookie antigo.
+      // Abort sozinho NÃO confirma que o controller deixou de executar.
+      await authApi.logout(controller.signal)
+      try {
+        await authApi.eu(controller.signal)
+        throw new Error("A sessão ainda está ativa no servidor. Verifique a saída novamente.")
+      } catch (erro) {
+        if (!(erro instanceof ApiError && erro.status === 401)) throw erro
       }
-    }
-
-    const emailEmUso =
-      usuarios.some(
-        (item) =>
-          item.id !== usuario.id &&
-          emailNormalizado(
-            item.email
-          ) === email
-      )
-
-    if (emailEmUso) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este e-mail já está sendo utilizado.",
+      if (ativo.current && pertenceASessaoAtual(origem)) {
+        setAvisoLogout(null)
+        mudarTransicao("livre")
       }
-    }
+    } catch {
+      if (ativo.current && pertenceASessaoAtual(origem)) {
+        mudarTransicao("incerta")
+        setAvisoLogout("Não foi possível confirmar o encerramento no servidor. Tente verificar a saída novamente quando a conexão voltar.")
+      }
+    } finally { clearTimeout(timer) }
+  }, [mudarTransicao])
 
-    const novosUsuarios =
-      usuarios.map((item) =>
-        item.id === usuario.id
-          ? {
-              ...item,
-              nome,
-              email,
-            }
-          : item
-      )
-
-    salvarUsuarios(
-      novosUsuarios
-    )
-
-    return {
-      sucesso: true,
-    }
+  const atualizarConta = async (dados: ContaEntrada): Promise<Resultado> => {
+    if (!usuario) return operacaoEncerrada()
+    const origem = geracaoDaSessao(), versao = ++versaoConta.current
+    try {
+      const resposta = await authApi.atualizarConta(dados)
+      if (!ativo.current || !pertenceASessaoAtual(origem) || versao !== versaoConta.current) return operacaoEncerrada()
+      setUsuario(resposta.ativo ? usuarioDaSessao(resposta) : null)
+      return { sucesso: true }
+    } catch (erro) { return falha(erro) }
   }
 
-  const alterarSenha = (
-    senhaAtual: string,
-    novaSenha: string
-  ) => {
-    if (!usuario) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Nenhum usuário autenticado.",
-      }
-    }
-
-    if (
-      usuario.senha !== senhaAtual
-    ) {
-      return {
-        sucesso: false,
-        mensagem:
-          "A senha atual está incorreta.",
-      }
-    }
-
-    if (
-      novaSenha.length < 6
-    ) {
-      return {
-        sucesso: false,
-        mensagem:
-          "A nova senha deve ter pelo menos 6 caracteres.",
-      }
-    }
-
-    if (
-      novaSenha === senhaAtual
-    ) {
-      return {
-        sucesso: false,
-        mensagem:
-          "A nova senha deve ser diferente da senha atual.",
-      }
-    }
-
-    const novosUsuarios =
-      usuarios.map((item) =>
-        item.id === usuario.id
-          ? {
-              ...item,
-              senha: novaSenha,
-            }
-          : item
-      )
-
-    salvarUsuarios(
-      novosUsuarios
-    )
-
-    return {
-      sucesso: true,
-    }
+  const alterarSenha = async (senhaAtual: string, novaSenha: string): Promise<Resultado> => {
+    if (!usuario) return operacaoEncerrada()
+    const origem = geracaoDaSessao()
+    try {
+      await authApi.alterarSenha({ senha_atual: senhaAtual, nova_senha: novaSenha })
+      return ativo.current && pertenceASessaoAtual(origem) ? { sucesso: true } : operacaoEncerrada()
+    } catch (erro) { return falha(erro) }
   }
 
-  const usuarioDoFuncionario = (
-    funcionarioId: number
-  ) => {
-    return (
-      usuarios.find(
-        (item) =>
-          item.funcionarioId ===
-          funcionarioId
-      ) ?? null
-    )
-  }
-
-  const criarUsuarioParaFuncionario = (
-    funcionarioId: number,
-    dados: {
-      email: string
-      senha: string
-      perfil: PerfilUsuario
-      ativo?: boolean
-    }
-  ): ResultadoUsuario => {
-    const funcionario =
-      store.obterFuncionario(
-        funcionarioId
-      )
-
-    if (!funcionario) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Funcionário não encontrado.",
-      }
-    }
-
-    const jaPossuiUsuario =
-      usuarios.some(
-        (item) =>
-          item.funcionarioId ===
-          funcionarioId
-      )
-
-    if (jaPossuiUsuario) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este funcionário já possui acesso ao sistema.",
-      }
-    }
-
-    const email =
-      emailNormalizado(
-        dados.email
-      )
-
-    if (!email) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Informe o e-mail de acesso.",
-      }
-    }
-
-    const emailEmUso =
-      usuarios.some(
-        (item) =>
-          emailNormalizado(
-            item.email
-          ) === email
-      )
-
-    if (emailEmUso) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este e-mail já está sendo utilizado por outro usuário.",
-      }
-    }
-
-    if (
-      dados.senha.length < 6
-    ) {
-      return {
-        sucesso: false,
-        mensagem:
-          "A senha inicial deve ter pelo menos 6 caracteres.",
-      }
-    }
-
-    const novoUsuario: Usuario = {
-      id: proximoId(usuarios),
-      funcionarioId,
-      nome: funcionario.nome,
-      email,
-      senha: dados.senha,
-      perfil: dados.perfil,
-      ativo:
-        dados.ativo ?? true,
-    }
-
-    salvarUsuarios([
-      ...usuarios,
-      novoUsuario,
-    ])
-
-    return {
-      sucesso: true,
-      usuario: novoUsuario,
-    }
-  }
-
-  const atualizarUsuarioDoFuncionario = (
-    funcionarioId: number,
-    dados: {
-      nome?: string
-      email?: string
-      perfil?: PerfilUsuario
-      ativo?: boolean
-    }
-  ): ResultadoUsuario => {
-    const existente =
-      usuarioDoFuncionario(
-        funcionarioId
-      )
-
-    if (!existente) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este funcionário não possui acesso ao sistema.",
-      }
-    }
-
-    const nome =
-      dados.nome !== undefined
-        ? dados.nome.trim()
-        : existente.nome
-
-    const email =
-      dados.email !== undefined
-        ? emailNormalizado(
-            dados.email
-          )
-        : existente.email
-
-    if (!nome) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Informe o nome do usuário.",
-      }
-    }
-
-    if (!email) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Informe o e-mail de acesso.",
-      }
-    }
-
-    const emailEmUso =
-      usuarios.some(
-        (item) =>
-          item.id !== existente.id &&
-          emailNormalizado(
-            item.email
-          ) === email
-      )
-
-    if (emailEmUso) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este e-mail já está sendo utilizado por outro usuário.",
-      }
-    }
-
-    const atualizado: Usuario = {
-      ...existente,
-      nome,
-      email,
-      perfil:
-        dados.perfil ??
-        existente.perfil,
-      ativo:
-        dados.ativo ??
-        existente.ativo,
-    }
-
-    const novosUsuarios =
-      usuarios.map((item) =>
-        item.id === existente.id
-          ? atualizado
-          : item
-      )
-
-    salvarUsuarios(
-      novosUsuarios
-    )
-
-    if (
-      usuarioId === existente.id &&
-      !atualizado.ativo
-    ) {
-      sair()
-    }
-
-    return {
-      sucesso: true,
-      usuario: atualizado,
-    }
-  }
-
-  const redefinirSenhaDoFuncionario = (
-    funcionarioId: number,
-    novaSenha: string
-  ): ResultadoUsuario => {
-    const existente =
-      usuarioDoFuncionario(
-        funcionarioId
-      )
-
-    if (!existente) {
-      return {
-        sucesso: false,
-        mensagem:
-          "Este funcionário não possui acesso ao sistema.",
-      }
-    }
-
-    if (
-      novaSenha.length < 6
-    ) {
-      return {
-        sucesso: false,
-        mensagem:
-          "A nova senha deve ter pelo menos 6 caracteres.",
-      }
-    }
-
-    const atualizado: Usuario = {
-      ...existente,
-      senha: novaSenha,
-    }
-
-    const novosUsuarios =
-      usuarios.map((item) =>
-        item.id === existente.id
-          ? atualizado
-          : item
-      )
-
-    salvarUsuarios(
-      novosUsuarios
-    )
-
-    return {
-      sucesso: true,
-      usuario: atualizado,
-    }
-  }
-
-  if (restaurandoSessao) {
-    return null
-  }
-
-  if (falhaConexao) {
-    return (
-      <main className="flex min-h-screen items-center justify-center p-4 text-center">
-        <div>
-          <h1 className="text-lg font-semibold">
-            Não foi possível falar com o servidor
-          </h1>
-
-          <button
-            type="button"
-            className="mt-4 rounded-md border px-4 py-2 text-sm font-medium"
-            onClick={() =>
-              setTentativaSessao(
-                (atual) => atual + 1
-              )
-            }
-          >
-            Tentar de novo
-          </button>
-        </div>
-      </main>
-    )
-  }
-
-  return (
-    <AuthContext.Provider
-      value={{
-        usuario,
-        autenticado:
-          usuario !== null,
-        entrar,
-        sair,
-        atualizarConta,
-        alterarSenha,
-        usuarioDoFuncionario,
-        criarUsuarioParaFuncionario,
-        atualizarUsuarioDoFuncionario,
-        redefinirSenhaDoFuncionario,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  )
+  if (restaurandoSessao) return null
+  if (falhaConexao) return <main className="flex min-h-screen items-center justify-center p-4 text-center"><div>
+    <h1 className="text-lg font-semibold">Não foi possível falar com o servidor</h1>
+    <button type="button" className="mt-4 rounded-md border px-4 py-2 text-sm font-medium" onClick={() => {
+      setRestaurandoSessao(true); setFalhaConexao(false); setTentativaSessao(atual => atual + 1)
+    }}>Tentar de novo</button>
+  </div></main>
+  return <AuthContext.Provider value={{ usuario, autenticado: usuario !== null, avisoLogout, transicaoPendente: transicao === "login" || transicao === "logout", logoutIncerto: transicao === "incerta", confirmarSaida, entrar, sair, atualizarConta, alterarSenha }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
-  const contexto =
-    useContext(AuthContext)
-
-  if (!contexto) {
-    throw new Error(
-      "useAuth precisa estar dentro de AuthProvider"
-    )
-  }
-
+  const contexto = useContext(AuthContext)
+  if (!contexto) throw new Error("useAuth precisa estar dentro de AuthProvider")
   return contexto
 }

@@ -76,6 +76,7 @@ function carregar(arquivo, mocks = {}, globais = {}) {
   const exports = {}
   const require = nome => {
     if (mocks[nome]) return mocks[nome]
+    if (nome === "@/api/veiculos") return { EVENTO_VEICULOS_ATUALIZADOS: "autosystem:veiculos-atualizados" }
     if (nome === "react/jsx-runtime") return { jsx, jsxs: jsx }
     if (nome.startsWith("@/components/") || nome.startsWith("@/features/") || nome === "lucide-react") return new Proxy({}, { get: (_, prop) => prop })
     throw new Error(`Import sem mock: ${nome}`)
@@ -87,11 +88,7 @@ function carregar(arquivo, mocks = {}, globais = {}) {
 const formato = carregar("lib/format.ts")
 const helpers = carregar("features/visao-geral/visao-geral-helpers.ts")
 const utils = { cn: (...args) => args.filter(v => typeof v === "string").join(" ") }
-const apresentacao = { ORDEM_STATUS: ["disponivel", "reservado", "vendido"], ROTULO_STATUS: { disponivel: "Disponível", reservado: "Reservado", vendido: "Vendido" } }
-const storeProibido = new Proxy(apresentacao, { get(obj, chave) {
-  if (chave in obj) return obj[chave]
-  throw new Error("Leitura do store proibida: " + String(chave))
-} })
+const apresentacao = carregar("lib/opcoes.ts")
 function diferida() {
   let resolve, reject
   const promise = new Promise((ok, erro) => { resolve = ok; reject = erro })
@@ -160,7 +157,7 @@ function fixture({ perfil = "admin", funcionario = { id: 8, nome: "Nome real", c
       "@/auth-context": auth,
       "@/app-context": { useApp: () => ({ navegar: destino => acoes.push(["navegar", destino]), setNovoVeiculo: v => acoes.push(["novo", v]), setVenda: v => acoes.push(["venda", v]), setVendaVeiculoId: v => acoes.push(["veiculo", v]) }) },
       "./use-visao-geral": { useVisaoGeral: () => (leituraAtual = hook.useVisaoGeral()) },
-      "./visao-geral-helpers": helpers, "@/data/store": storeProibido, "@/lib/format": formato, "@/lib/utils": utils,
+      "./visao-geral-helpers": helpers, "@/lib/opcoes": apresentacao, "@/lib/format": formato, "@/lib/utils": utils,
       recharts: new Proxy({}, { get: (_, prop) => prop }),
     })
     runtime.render(() => (tree = modulo.VisaoGeralPage()))
@@ -366,8 +363,8 @@ test("AuthProvider preserva funcionário real ao restaurar e ao entrar; ausênci
   let resposta = { id: 5, nome: "Conta", email: "conta@api", perfil: "vendedor", ativo: true, funcionario_id: 8, funcionario }
   const auth = carregar("auth-context.tsx", {
     react: runtime.react, "@/api": { ApiError: Error, authApi: { eu: async () => resposta, login: async () => resposta, logout: async () => {} } },
-    "@/api/sessao": sessao, "@/data/store": storeProibido,
-  }, { localStorage: { getItem: () => JSON.stringify([{ id: 999, ativo: true }]) } })
+    "@/api/sessao": sessao, "@/lib/opcoes": apresentacao,
+  }, { window: { location: { hash: "#/estoque" } } })
   runtime.render(() => auth.AuthProvider({ children: null })); let tree = await runtime.flush()
   assert.deepEqual(tree.props.value.usuario.funcionario, funcionario)
   assert.equal(tree.props.value.usuario.funcionarioId, 8)

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { indicadoresApi, type IndicadoresDTO, type VendaRegistradaDTO } from "@/api"
 import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { EVENTO_VEICULOS_ATUALIZADOS } from "@/api/veiculos"
 
 type Contexto = {
   indicadores: IndicadoresDTO | null
@@ -64,9 +65,18 @@ export function VendasProvider({ children }: { children: ReactNode }) {
     if (ciclo.current.ativa && pertenceASessaoAtual(sessao.current)) setRevisao((valor) => valor + 1)
   }, [])
   const recarregarIndicadores = useCallback(() => {
+    setIndicadores(null)
     setErroIndicadores(null)
     setTentativa((valor) => valor + 1)
   }, [])
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const atualizarEstoque = () => {
+      if (ciclo.current.ativa && pertenceASessaoAtual(sessao.current)) recarregarIndicadores()
+    }
+    window.addEventListener(EVENTO_VEICULOS_ATUALIZADOS, atualizarEstoque)
+    return () => window.removeEventListener(EVENTO_VEICULOS_ATUALIZADOS, atualizarEstoque)
+  }, [recarregarIndicadores])
   const sessaoAtiva = useCallback(() => ciclo.current.ativa && pertenceASessaoAtual(sessao.current), [])
 
   return <VendasContext.Provider value={{ indicadores, erroIndicadores, revisao, aplicarVenda, invalidarLeituras, recarregarIndicadores, sessaoAtiva }}>{children}</VendasContext.Provider>

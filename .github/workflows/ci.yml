@@ -46,6 +46,8 @@ jobs:
 
       - name: Testes
         run: npm test
+      - name: Lint
+        run: npm run lint
 
   # Card E3: "docker compose -f compose.prod.yaml up -d sobe tudo numa maquina limpa". O runner e
   # essa maquina limpa: constroi a imagem do zero e sobe aplicacao e banco como em producao.

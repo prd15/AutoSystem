@@ -4,12 +4,19 @@
  * São o formato de transporte usado entre o front e a API.
  * Dinheiro trafega como número no JSON e datas em formato ISO.
  *
- * Esta camada não depende de `data/store.ts`, para que o mock possa ser
- * removido futuramente sem afetar o contrato HTTP.
+ * Estes DTOs independem das constantes de apresentação e refletem o servidor.
  */
 
 /** Valor decimal transportado como número no JSON, ex.: 129900.00. */
 export type Decimal = number;
+export type ContaEntrada = { nome: string; email: string };
+export type SenhaEntrada = { senha_atual: string; nova_senha: string };
+export type ConfiguracoesDTO = {
+  concessionaria: { nome: string; cnpj: string | null; telefone: string | null; email: string | null; cidade: string | null; uf: string | null };
+  comercial: { comissao_padrao: Decimal; limite_desconto: Decimal };
+  financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number };
+};
+export type ConfiguracoesEntrada = ConfiguracoesDTO;
 
 /** Data ISO sem hora: "2026-09-10". */
 export type DataISO = string;
