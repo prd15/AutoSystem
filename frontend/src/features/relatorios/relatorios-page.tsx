@@ -7,14 +7,16 @@ import {
   Trophy,
   Users,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { Segmented } from "@/components/segmented"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { store, useEstado } from "@/data/store"
-import { hojeISO, moeda } from "@/lib/format"
+import { ApiError } from "@/api/client"
+import { relatoriosApi, type RelatorioDTO } from "@/api/relatorios"
+import { Button } from "@/components/ui/button"
+import { moeda } from "@/lib/format"
 
 type Periodo =
   | "mes"
@@ -23,93 +25,43 @@ type Periodo =
   | "tudo"
   | "personalizado"
 
-function iso(d: Date) {
-  return d.toISOString().slice(0, 10)
+const calendarioSaoPaulo = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
+function hojeRelatoriosISO() {
+  const partes = calendarioSaoPaulo.formatToParts(new Date())
+  const valor = (tipo: Intl.DateTimeFormatPartTypes) =>
+    partes.find((parte) => parte.type === tipo)!.value
+  return valor("year") + "-" + valor("month") + "-" + valor("day")
 }
 
-function intervalo(
-  periodo: Periodo,
-  de: string,
-  ate: string
-): {
-  de: string | null
-  ate: string | null
-} {
-  const hoje = new Date()
-
+function intervalo(periodo: Periodo, de: string, ate: string, hoje: string) {
+  // UTC serve apenas para aritmética do calendário civil já obtido em São Paulo.
+  // Nenhum instante local é convertido para ISO para definir os limites.
+  const [ano, mes, dia] = hoje.split("-").map(Number)
+  const dataCivil = (data: Date) =>
+    data.getUTCFullYear() + "-" + String(data.getUTCMonth() + 1).padStart(2, "0") + "-" + String(data.getUTCDate()).padStart(2, "0")
   switch (periodo) {
     case "mes":
-      return {
-        de: iso(
-          new Date(
-            hoje.getFullYear(),
-            hoje.getMonth(),
-            1
-          )
-        ),
-        ate: iso(
-          new Date(
-            hoje.getFullYear(),
-            hoje.getMonth() + 1,
-            0
-          )
-        ),
-      }
-
-    case "30": {
-      const d = new Date()
-
-      d.setDate(
-        d.getDate() - 30
-      )
-
-      return {
-        de: iso(d),
-        ate: null,
-      }
-    }
-
-    case "90": {
-      const d = new Date()
-
-      d.setDate(
-        d.getDate() - 90
-      )
-
-      return {
-        de: iso(d),
-        ate: null,
-      }
-    }
-
+      return { de: hoje.slice(0, 7) + "-01", ate: dataCivil(new Date(Date.UTC(ano!, mes!, 0))) }
+    case "30":
+    case "90":
+      return { de: dataCivil(new Date(Date.UTC(ano!, mes! - 1, dia! - (Number(periodo) - 1)))), ate: hoje }
     case "tudo":
-      return {
-        de: null,
-        ate: null,
-      }
-
+      return { de: undefined, ate: undefined }
     case "personalizado":
-      return {
-        de: de || null,
-        ate: ate || null,
-      }
+      return { de: de || undefined, ate: ate || undefined }
   }
 }
 
-function dataNoIntervalo(
-  data: string,
-  de: string | null,
-  ate: string | null
-) {
-  if (de && data < de) {
-    return false
-  }
-
-  if (ate && data > ate) {
-    return false
-  }
-
-  return true
+const ROTULO_PAGAMENTO = {
+  avista: "À vista",
+  financiamento: "Financiamento",
+  consorcio: "Consórcio",
 }
 
 const ROTULO_PERIODO: Record<
@@ -125,176 +77,57 @@ const ROTULO_PERIODO: Record<
 }
 
 export function RelatoriosPage() {
-  useEstado()
+  const [periodo, setPeriodo] = useState<Periodo>("mes")
+  const [de, setDe] = useState("")
+  const [ate, setAte] = useState(hojeRelatoriosISO)
+  const [tentativa, setTentativa] = useState(0)
+  const hoje = hojeRelatoriosISO()
+  const faixa = useMemo(() => intervalo(periodo, de, ate, hoje), [periodo, de, ate, hoje])
+  const erroPeriodo = faixa.de && faixa.ate && faixa.de > faixa.ate
+    ? "A data inicial deve ser anterior ou igual à data final."
+    : ""
 
-  const [
-    periodo,
-    setPeriodo,
-  ] = useState<Periodo>("mes")
+  // A geração distingue inclusive A → B → A e esconde dados antigos já no render.
+  const chave = JSON.stringify([periodo, faixa.de, faixa.ate, tentativa])
+  const [consulta, setConsulta] = useState({ chave, geracao: 0 })
+  if (consulta.chave !== chave) {
+    setConsulta({ chave, geracao: consulta.geracao + 1 })
+  }
+  const { geracao } = consulta
+  const [resultado, setResultado] = useState<{
+    geracao: number
+    dados: RelatorioDTO | null
+    erro: string
+  } | null>(null)
 
-  const [de, setDe] =
-    useState("")
+  useEffect(() => {
+    if (erroPeriodo) return
+    const controller = new AbortController()
+    relatoriosApi.obter({ de: faixa.de, ate: faixa.ate }, controller.signal)
+      .then((dados) => {
+        if (!controller.signal.aborted) setResultado({ geracao, dados, erro: "" })
+      })
+      .catch((erro: unknown) => {
+        if (controller.signal.aborted) return
+        const mensagem = erro instanceof ApiError
+          ? erro.status === 401
+            ? "Sua sessão expirou. Entre novamente para consultar os relatórios."
+            : erro.message
+          : "Não foi possível carregar os relatórios. Tente novamente."
+        setResultado({ geracao, dados: null, erro: mensagem })
+      })
+    return () => controller.abort()
+  }, [geracao, faixa.de, faixa.ate, erroPeriodo])
 
-  const [ate, setAte] =
-    useState(hojeISO())
-
-  const faixa = useMemo(
-    () =>
-      intervalo(
-        periodo,
-        de,
-        ate
-      ),
-    [
-      periodo,
-      de,
-      ate,
-    ]
-  )
-
-  const vendasTodas =
-    store.listarVendas()
-
-  const vendas =
-    useMemo(
-      () =>
-        vendasTodas.filter(
-          (venda) =>
-            dataNoIntervalo(
-              venda.data_venda,
-              faixa.de,
-              faixa.ate
-            )
-        ),
-      [
-        vendasTodas,
-        faixa.de,
-        faixa.ate,
-      ]
-    )
-
-  const veiculos =
-    store.listarVeiculos()
-
-  const funcionarios =
-    store.funcionarios()
-
-  const faturamento =
-    vendas.reduce(
-      (soma, venda) =>
-        soma +
-        venda.valor_venda,
-      0
-    )
-
-  const ticketMedio =
-    vendas.length > 0
-      ? faturamento /
-        vendas.length
-      : 0
-
-  const veiculosDisponiveis =
-    veiculos.filter(
-      (veiculo) =>
-        veiculo.status !==
-        "vendido"
-    )
-
-  const valorEstoque =
-    veiculosDisponiveis.reduce(
-      (soma, veiculo) =>
-        soma +
-        veiculo.preco,
-      0
-    )
-
-  const vendasPorVendedor =
-    funcionarios
-      .filter(
-        (funcionario) =>
-          funcionario.cargo ===
-          "vendedor"
-      )
-      .map(
-        (
-          funcionario
-        ) => {
-          const vendasFuncionario =
-            vendas.filter(
-              (venda) =>
-                venda.vendedor ===
-                funcionario.nome
-            )
-
-          const total =
-            vendasFuncionario.reduce(
-              (
-                soma,
-                venda
-              ) =>
-                soma +
-                venda.valor_venda,
-              0
-            )
-
-          return {
-            nome:
-              funcionario.nome,
-            quantidade:
-              vendasFuncionario.length,
-            total,
-            comissao:
-              funcionario.comissao,
-          }
-        }
-      )
-      .sort(
-        (a, b) =>
-          b.total - a.total
-      )
-
-  const ranking =
-    vendasPorVendedor.slice(
-      0,
-      5
-    )
-
-  const porPagamento = [
-    {
-      tipo: "À vista",
-      quantidade:
-        vendas.filter(
-          (venda) =>
-            venda.forma_pagamento ===
-            "avista"
-        ).length,
-    },
-    {
-      tipo: "Financiamento",
-      quantidade:
-        vendas.filter(
-          (venda) =>
-            venda.forma_pagamento ===
-            "financiamento"
-        ).length,
-    },
-    {
-      tipo: "Consórcio",
-      quantidade:
-        vendas.filter(
-          (venda) =>
-            venda.forma_pagamento ===
-            "consorcio"
-        ).length,
-    },
-  ]
-
-  const maiorFormaPagamento =
-    [...porPagamento].sort(
-      (a, b) =>
-        b.quantidade -
-        a.quantidade
-    )[0]
+  const atual = consulta.chave === chave && resultado?.geracao === geracao
+  const dados = atual && !erroPeriodo ? resultado.dados : null
+  const erro = erroPeriodo || (atual ? resultado.erro : "")
+  const ranking = dados?.ranking.slice(0, 5) ?? []
+  const porPagamento = dados?.por_pagamento.map((item) => ({
+    ...item,
+    tipo: ROTULO_PAGAMENTO[item.forma],
+  })) ?? []
+  const maiorFormaPagamento = [...porPagamento].sort((a, b) => b.quantidade - a.quantidade)[0]
 
   return (
     <div className="space-y-4">
@@ -396,6 +229,22 @@ export function RelatoriosPage() {
         )}
       </div>
 
+      {erro ? (
+        <Card className="p-4" role="alert">
+          <p className="text-destructive text-[13px]">{erro}</p>
+          {!erroPeriodo && (
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => setTentativa((valor) => valor + 1)}>
+              Tentar novamente
+            </Button>
+          )}
+        </Card>
+      ) : !dados ? (
+        <Card className="text-muted-foreground p-4 text-[13px]" role="status" aria-live="polite">
+          Carregando relatórios para {ROTULO_PERIODO[periodo]}…
+        </Card>
+      ) : null}
+
+      {dados && <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="p-4">
           <div className="flex items-start justify-between gap-3">
@@ -405,16 +254,14 @@ export function RelatoriosPage() {
               </p>
 
               <p className="mt-1 text-xl font-semibold tracking-[-0.02em]">
-                {moeda(
-                  faturamento
-                )}
+                {moeda(dados.faturamento)}
               </p>
 
               <p className="text-muted-foreground mt-1 text-[11px]">
                 {
-                  vendas.length
+                  dados.vendas
                 }{" "}
-                {vendas.length ===
+                {dados.vendas ===
                 1
                   ? "venda registrada"
                   : "vendas registradas"}{" "}
@@ -441,9 +288,7 @@ export function RelatoriosPage() {
               </p>
 
               <p className="mt-1 text-xl font-semibold tracking-[-0.02em]">
-                {moeda(
-                  ticketMedio
-                )}
+                {moeda(dados.ticket_medio)}
               </p>
 
               <p className="text-muted-foreground mt-1 text-[11px]">
@@ -467,14 +312,12 @@ export function RelatoriosPage() {
 
               <p className="mt-1 text-xl font-semibold tracking-[-0.02em]">
                 {
-                  veiculosDisponiveis.length
+                  dados.veiculos_em_estoque
                 }
               </p>
 
               <p className="text-muted-foreground mt-1 text-[11px]">
-                {moeda(
-                  valorEstoque
-                )}{" "}
+                {moeda(dados.valor_estoque)}{" "}
                 em veículos
               </p>
             </div>
@@ -541,7 +384,7 @@ export function RelatoriosPage() {
           </div>
 
           <div className="divide-y">
-            {ranking.length ===
+            {dados.vendas === 0 || ranking.length ===
             0 ? (
               <div className="text-muted-foreground px-4 py-10 text-center text-[13px]">
                 Nenhuma venda
@@ -555,9 +398,7 @@ export function RelatoriosPage() {
                   index
                 ) => (
                   <div
-                    key={
-                      item.nome
-                    }
+                    key={item.vendedor_id}
                     className="flex items-center gap-3 px-4 py-3"
                   >
                     <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold">
@@ -623,11 +464,11 @@ export function RelatoriosPage() {
             {porPagamento.map(
               (item) => {
                 const percentual =
-                  vendas.length >
+                  dados.vendas >
                   0
                     ? Math.round(
                         (item.quantidade /
-                          vendas.length) *
+                          dados.vendas) *
                           100
                       )
                     : 0
@@ -667,6 +508,7 @@ export function RelatoriosPage() {
           </div>
         </Card>
       </div>
+      </>}
     </div>
   )
 }
