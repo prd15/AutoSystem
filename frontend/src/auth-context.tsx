@@ -23,6 +23,7 @@ export type PerfilUsuario =
 export type Usuario = {
   id: number
   funcionarioId: number | null
+  funcionario?: UsuarioSessaoDTO["funcionario"]
   nome: string
   email: string
   senha: string
@@ -233,6 +234,7 @@ function usuarioDaSessao(
     id: dados.id,
     funcionarioId:
       dados.funcionario_id,
+    funcionario: dados.funcionario,
     nome: dados.nome,
     email: dados.email,
     senha: "",
