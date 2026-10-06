@@ -28,6 +28,7 @@ import { store, useEstado } from "@/data/store"
 import { useVendas } from "@/features/vendas/vendas-context"
 import { useConsorcios } from "@/features/consorcios/use-consorcios"
 import { FinanciamentosProvider, useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
+import { ResumoFinanceiroProvider, useResumoFinanceiro } from "@/features/financeiro/resumo-financeiro-context"
 import { teclaMod } from "@/lib/plataforma"
 import { cn } from "@/lib/utils"
 
@@ -282,7 +283,9 @@ export function AppShell({
   const escopo = `${usuario?.id}:${usuario?.perfil}:${usuario?.funcionarioId}`
   return (
     <FinanciamentosProvider key={escopo}>
-      <ConteudoAppShell acoes={acoes}>{children}</ConteudoAppShell>
+      <ResumoFinanceiroProvider>
+        <ConteudoAppShell acoes={acoes}>{children}</ConteudoAppShell>
+      </ResumoFinanceiroProvider>
     </FinanciamentosProvider>
   )
 }
@@ -290,6 +293,7 @@ export function AppShell({
 function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; children: React.ReactNode }) {
   useEstado()
   const listaFinanciamentos = useFinanciamentos()
+  const resumoFinanceiro = useResumoFinanceiro()
 
   const {
     rota,
@@ -337,8 +341,7 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
         ? undefined
         : listaFinanciamentos.dados.length,
     financeiro:
-      store.resumoFinanceiro()
-        .pendentes,
+      resumoFinanceiro.carregando || resumoFinanceiro.erro ? undefined : resumoFinanceiro.dados?.pendentes,
   }
 
   return (
@@ -701,6 +704,7 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
 
         <main className="scroll-mac min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1600px] p-4 sm:p-6">
+            {resumoFinanceiro.erro && <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><p>Não foi possível atualizar o contador financeiro: {resumoFinanceiro.erro}</p><Button size="sm" variant="outline" disabled={resumoFinanceiro.carregando} onClick={() => void resumoFinanceiro.recarregar()}>Atualizar contador financeiro</Button></div>}
             {children}
           </div>
         </main>

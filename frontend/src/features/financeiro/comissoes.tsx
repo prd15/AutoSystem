@@ -1,3 +1,9 @@
+import { useEffect, useRef, useState } from "react"
+import { financeiroApi, funcionariosApi, type ComissaoVendedorDTO, type LancamentoDTO, type FormaPagamento } from "@/api"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { useLeituraFinanceira, type LeituraFinanceira } from "./use-leitura-financeira"
+import { useVeiculosFinanceiros } from "./use-veiculos-financeiros"
+import { useResumoFinanceiro } from "./resumo-financeiro-context"
 import { BadgePercent, CircleCheck, HandCoins, Hourglass, Trophy } from "lucide-react"
 import { toast } from "sonner"
 
@@ -21,24 +27,77 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { ROTULO_FORMA, store, type FormaPagamento } from "@/data/store"
 import { dataBR, iniciais, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import { LancamentoStatusBadge } from "./lancamento-status"
 
-type Faixa = { de: string | null; ate: string | null }
-const FORMAS: FormaPagamento[] = ["pix", "transferencia", "dinheiro"]
+const ROTULO_FORMA = { pix: "Pix", transferencia: "Transferência", dinheiro: "Dinheiro" }
+const carregarVendedores = (signal: AbortSignal) => funcionariosApi.listarVendedoresAtivos(signal)
 
-export function Comissoes({ faixa, rotuloPeriodo }: { faixa: Faixa; rotuloPeriodo: string }) {
-  const porVendedor = store.comissoes(faixa)
+function EstadoLeitura({ leitura, nome }: { leitura: LeituraFinanceira<unknown>; nome: string }) {
+  return <>
+    {leitura.carregando && <p role="status" className="px-4 py-3 text-sm">{leitura.dados ? "Atualizando" : "Carregando"} {nome}…</p>}
+    {leitura.erro && <div role="alert" className="space-y-2 px-4 py-3 text-sm">
+      <p>{leitura.erro} {leitura.dados ? "Os dados exibidos podem estar desatualizados." : ""}</p>
+      <Button variant="outline" size="sm" onClick={() => void leitura.recarregar()}>Tentar novamente: {nome}</Button>
+    </div>}
+  </>
+}
+const FORMAS = ["pix", "transferencia", "dinheiro"] as const satisfies readonly FormaPagamento[]
+
+export function Comissoes({ grupos, pendencias, periodoInvalido, rotuloPeriodo, onDadosAlterados }: {
+  grupos: LeituraFinanceira<ComissaoVendedorDTO[]>
+  pendencias: LeituraFinanceira<LancamentoDTO[]>
+  periodoInvalido: boolean
+  rotuloPeriodo: string
+  onDadosAlterados: () => Promise<boolean>
+}) {
+  const porVendedor = grupos.dados ?? []
+  const pendentes = pendencias.dados ?? []
+  const vendedores = useLeituraFinanceira("vendedores", carregarVendedores)
+  const veiculos = useVeiculosFinanceiros(pendentes.flatMap(l => l.veiculo_id === null ? [] : [l.veiculo_id]))
+  const { pagando, iniciarPagamento, finalizarPagamento } = useResumoFinanceiro()
+  const ativo = useRef(true)
+  const sessao = useRef(geracaoDaSessao())
+  const [desatualizado, setDesatualizado] = useState(false)
+  const [erroMutacao, setErroMutacao] = useState<string | null>(null)
+  useEffect(() => { ativo.current = true; return () => { ativo.current = false } }, [])
+  const vigente = () => ativo.current && pertenceASessaoAtual(sessao.current)
+  const bloqueado = pagando || desatualizado || grupos.carregando || Boolean(grupos.erro) || pendencias.carregando || Boolean(pendencias.erro)
+  const atualizar = async () => {
+    const atualizado = await onDadosAlterados()
+    if (vigente()) setDesatualizado(!atualizado)
+    return atualizado
+  }
+  const executar = async (operacao: () => Promise<string>) => {
+    if (bloqueado || !vigente() || !iniciarPagamento()) return
+    setErroMutacao(null)
+    try {
+      let descricao: string
+      try {
+        descricao = await operacao()
+      } catch (e) {
+        if (vigente()) {
+          const mensagem = e instanceof Error ? e.message : "Tente novamente em instantes."
+          setErroMutacao(mensagem)
+          toast.error("Não foi possível pagar a comissão", { description: mensagem })
+        }
+        return
+      }
+      if (!pertenceASessaoAtual(sessao.current)) return
+      if (vigente()) toast.success("Comissão paga", { description: descricao })
+      let atualizado = false
+      try { atualizado = await atualizar() } catch { if (vigente()) setDesatualizado(true) }
+      if (vigente() && !atualizado) toast.warning("Pagamento concluído, mas os dados podem estar desatualizados. Atualize apenas a leitura.")
+    } finally { finalizarPagamento() }
+  }
   const gerada = porVendedor.reduce((s, v) => s + v.gerada, 0)
   const paga = porVendedor.reduce((s, v) => s + v.paga, 0)
   const pendente = porVendedor.reduce((s, v) => s + v.pendente, 0)
-  const pendentes = store.listarLancamentos({ categoria: "comissao", status: "pendente" })
   const melhor = porVendedor[0]
 
-  const vendedoresAtivos = store.vendedoresAtivos()
+  const vendedoresAtivos = vendedores.dados ?? []
   const taxasComissao = vendedoresAtivos.map((v) => v.comissao)
   const menorComissao = taxasComissao.length ? Math.min(...taxasComissao) : 0
   const maiorComissao = taxasComissao.length ? Math.max(...taxasComissao) : 0
@@ -59,22 +118,27 @@ export function Comissoes({ faixa, rotuloPeriodo }: { faixa: Faixa; rotuloPeriod
             maximumFractionDigits: 2,
           })}%`
 
-  const pagar = (vendedor: string, forma: FormaPagamento) => {
-    const total = store.pagarComissoes(vendedor, forma)
-    toast.success("Comissão paga", { description: `${vendedor} · ${moeda(total)} via ${ROTULO_FORMA[forma]}` })
-  }
-
-  const quitarUma = (id: number, descricao: string, forma: FormaPagamento) => {
-    store.quitarLancamento(id, forma)
-    toast.success("Comissão paga", { description: `${descricao} via ${ROTULO_FORMA[forma]}` })
-  }
+  const pagar = (vendedor: string, forma: (typeof FORMAS)[number]) => executar(async () => {
+    const resposta = await financeiroApi.comissoes.pagar(vendedor, forma)
+    return `${vendedor} · ${moeda(resposta.total_pago)} via ${ROTULO_FORMA[forma]}`
+  })
+  const quitarUma = (id: number, forma: (typeof FORMAS)[number]) => executar(async () => {
+    const pago = await financeiroApi.lancamentos.quitar(id, forma)
+    return `${pago.vendedor ?? "Sem vendedor vinculado"} · ${moeda(pago.valor)} via ${ROTULO_FORMA[forma]}`
+  })
+  const totalGlobal = pendentes.reduce((soma, item) => soma + item.valor, 0)
 
   return (
     <div className="space-y-4">
+      {pagando && <p role="status">Registrando pagamento e atualizando os dados…</p>}
+      {erroMutacao && <p role="alert" className="text-destructive">{erroMutacao}</p>}
+      {desatualizado && <div role="alert" className="space-y-2"><p>Pagamento concluído, mas os dados podem estar desatualizados.</p><Button variant="outline" disabled={pagando || grupos.carregando || pendencias.carregando} onClick={() => void atualizar()}>Atualizar dados financeiros</Button></div>}
+      <EstadoLeitura leitura={vendedores} nome="percentuais dos vendedores" />
+      {Object.values(veiculos.dados ?? {}).some(item => item.erro) && <div role="alert" className="text-sm"><p>Alguns veículos não puderam ser carregados. As comissões continuam disponíveis.</p><Button variant="outline" size="sm" onClick={() => void veiculos.recarregar()}>Recarregar veículos</Button></div>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard rotulo={`Comissão gerada ${rotuloPeriodo}`} valor={moedaCompacta(gerada)} icone={HandCoins} tom="primary" detalhe={`${porVendedor.reduce((s, v) => s + v.vendas, 0)} vendas comissionadas`} />
-        <KpiCard rotulo="Já paga" valor={moedaCompacta(paga)} icone={CircleCheck} tom="success" detalhe={gerada ? `${Math.round((paga / gerada) * 100)}% do gerado` : "—"} />
-        <KpiCard rotulo="A pagar" valor={moedaCompacta(pendente)} icone={Hourglass} tom={pendente > 0 ? "warning" : "neutral"} chip={pendentes.length > 0 ? { texto: `${pendentes.length} ${pendentes.length === 1 ? "pendente" : "pendentes"}`, tom: "warning" } : undefined} detalhe="Comissões ainda não liquidadas" />
+        <KpiCard rotulo={`Comissão gerada ${rotuloPeriodo}`} valor={grupos.dados ? moedaCompacta(gerada) : "—"} icone={HandCoins} tom="primary" detalhe={`${porVendedor.reduce((s, v) => s + v.vendas, 0)} vendas comissionadas`} />
+        <KpiCard rotulo="Já paga" valor={grupos.dados ? moedaCompacta(paga) : "—"} icone={CircleCheck} tom="success" detalhe={gerada ? `${Math.round((paga / gerada) * 100)}% do gerado` : "—"} />
+        <KpiCard rotulo={`A pagar ${rotuloPeriodo}`} valor={grupos.dados ? moedaCompacta(pendente) : "—"} icone={Hourglass} tom={pendente > 0 ? "warning" : "neutral"} chip={!pendencias.carregando && !pendencias.erro && pendentes.length > 0 ? { texto: `${pendentes.length} ${pendentes.length === 1 ? "pendente" : "pendentes"} no total`, tom: "warning" } : undefined} detalhe="Comissões do período ainda não liquidadas" />
         <KpiCard rotulo="Comissão por vendedor" valor={regraComissao} icone={BadgePercent} tom="neutral" detalhe="Percentual definido no cadastro do funcionário" />
       </div>
 
@@ -90,7 +154,8 @@ export function Comissoes({ faixa, rotuloPeriodo }: { faixa: Faixa; rotuloPeriod
               </span>
             )}
           </header>
-          {porVendedor.length === 0 ? (
+          {grupos.dados && <EstadoLeitura leitura={grupos} nome="comissões do período" />}
+          {periodoInvalido ? <p role="alert" className="px-4 py-3">Período inválido: a data inicial não pode ser posterior à final.</p> : !grupos.dados ? <EstadoLeitura leitura={grupos} nome="comissões do período" /> : porVendedor.length === 0 && !grupos.erro && !grupos.carregando ? (
             <div className="border-t">
               <EmptyState icone={HandCoins} titulo="Nenhuma comissão no período" descricao="As comissões nascem automaticamente ao registrar uma venda." />
             </div>
@@ -130,20 +195,20 @@ export function Comissoes({ faixa, rotuloPeriodo }: { faixa: Faixa; rotuloPeriod
                         {v.pendente > 0 ? moeda(v.pendente) : "—"}
                       </TableCell>
                       <TableCell className="pr-4 text-right">
-                        {v.pendente > 0 && (
+                        {v.pendente > 0 && v.vendedor.trim() !== "" && v.vendedor !== "—" && v.itens.some(item => Boolean(item.vendedor?.trim())) && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button size="sm" variant="outline" className="h-7">
+                              <Button disabled={bloqueado} size="sm" variant="outline" className="h-7">
                                 Pagar
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="glass shadow-pop min-w-44">
-                              <DropdownMenuLabel className="text-muted-foreground text-[11.5px]">
-                                {moeda(v.pendente)} para {v.vendedor.split(" ")[0]}
+                              <DropdownMenuLabel className="text-muted-foreground max-w-64 whitespace-normal text-[11.5px]">
+                                Todas as pendentes de {v.vendedor.split(" ")[0]}, inclusive fora do período
                               </DropdownMenuLabel>
                               <DropdownMenuSeparator />
                               {FORMAS.map((f) => (
-                                <DropdownMenuItem key={f} onClick={() => pagar(v.vendedor, f)}>
+                                <DropdownMenuItem disabled={bloqueado} key={f} onClick={() => void pagar(v.vendedor, f)}>
                                   {ROTULO_FORMA[f]}
                                 </DropdownMenuItem>
                               ))}
@@ -163,22 +228,26 @@ export function Comissoes({ faixa, rotuloPeriodo }: { faixa: Faixa; rotuloPeriod
         <section className="bg-card shadow-card flex flex-col overflow-hidden rounded-xl xl:col-span-2">
           <header className="flex items-center justify-between px-4 py-3">
             <h2 className="text-[14px] font-semibold tracking-[-0.01em]">Aguardando pagamento</h2>
-            <span className="tabular text-muted-foreground text-[12px]">{moedaCurta(pendente)}</span>
+            <span className="tabular text-muted-foreground text-[12px]">{pendencias.dados ? moedaCurta(totalGlobal) : "—"}</span>
           </header>
-          {pendentes.length === 0 ? (
+          <p className="text-muted-foreground px-4 pb-3 text-xs">Pendências de todos os períodos.</p>
+          {pendencias.dados && <EstadoLeitura leitura={pendencias} nome="pendências globais" />}
+          {!pendencias.dados ? <EstadoLeitura leitura={pendencias} nome="pendências globais" /> : pendentes.length === 0 && !pendencias.erro && !pendencias.carregando ? (
             <p className="text-muted-foreground border-t px-4 py-8 text-center text-[13px]">Todas as comissões estão pagas.</p>
           ) : (
             <ul className="divide-y border-t">
               {pendentes.map((l) => {
-                const veic = l.veiculo_id !== null ? store.obterVeiculo(l.veiculo_id) : null
+                const auxiliar = l.veiculo_id === null ? null : veiculos.dados?.[l.veiculo_id]
+                const veic = auxiliar?.veiculo
                 return (
                   <li key={l.id} className="flex items-center gap-3 px-4 py-2.5">
                     {veic && <VeiculoTile marca={veic.marca} cor={veic.cor} size="sm" />}
                     <div className="min-w-0 flex-1 leading-tight">
-                      <p className="truncate text-[13px] font-medium">{l.vendedor}</p>
+                      <p className="truncate text-[13px] font-medium">{l.vendedor ?? "Sem vendedor vinculado"}</p>
                       <p className="text-muted-foreground truncate text-[12px]">
-                        {veic ? `${veic.marca} ${veic.modelo}` : l.descricao} · venda em {dataBR(l.data)}
+                        {veic ? `${veic.marca} ${veic.modelo}` : l.descricao} · vencimento em {dataBR(l.data)}
                       </p>
+                      {l.veiculo_id !== null && !veic && <p className="text-muted-foreground text-xs">{auxiliar?.erro ? `Veículo #${l.veiculo_id}: ${auxiliar.erro}` : `Carregando veículo #${l.veiculo_id}…`}</p>}
                     </div>
                     <div className="flex flex-col items-end gap-1">
                       <span className="tabular text-[13px] font-semibold">{moeda(l.valor)}</span>
@@ -186,13 +255,13 @@ export function Comissoes({ faixa, rotuloPeriodo }: { faixa: Faixa; rotuloPeriod
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button size="icon-sm" variant="ghost" aria-label="Pagar comissão" className="text-muted-foreground">
+                        <Button disabled={bloqueado} size="icon-sm" variant="ghost" aria-label="Pagar comissão" className="text-muted-foreground">
                           <CircleCheck className="size-4" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="glass shadow-pop">
                         {FORMAS.map((f) => (
-                          <DropdownMenuItem key={f} onClick={() => quitarUma(l.id, `${l.vendedor} · ${moeda(l.valor)}`, f)}>
+                          <DropdownMenuItem disabled={bloqueado} key={f} onClick={() => void quitarUma(l.id, f)}>
                             {ROTULO_FORMA[f]}
                           </DropdownMenuItem>
                         ))}

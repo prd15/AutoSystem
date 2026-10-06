@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useResumoFinanceiro } from "./resumo-financeiro-context"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -149,6 +151,11 @@ export function FluxoCaixa({
   periodoInvalido: boolean
   onDadosAlterados: () => void
 }) {
+  const { pagando, iniciarPagamento, finalizarPagamento } = useResumoFinanceiro()
+  const quitando = useRef(false)
+  const ativo = useRef(false)
+  const sessao = useRef(geracaoDaSessao())
+  useEffect(() => { ativo.current = true; return () => { ativo.current = false } }, [])
   const [busca, setBusca] = useState("")
   const [tipo, setTipo] = useState<TipoLancamento | "todos">("todos")
   const [status, setStatus] = useState<FiltroStatus>("todos")
@@ -270,22 +277,28 @@ export function FluxoCaixa({
   const totalLista = lista.reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : -l.valor), 0)
 
   const quitar = async (l: LancamentoDTO, forma: FormaPagamento) => {
-    if (mutandoId !== null) return
+    if (quitando.current || mutandoId !== null || !ativo.current || !pertenceASessaoAtual(sessao.current)) return
+    const comissao = l.categoria === "comissao"
+    if (comissao && !iniciarPagamento()) return
+    quitando.current = true
     setMutandoId(l.id)
 
     try {
       await financeiroApi.lancamentos.quitar(l.id, forma)
-      toast.success(l.tipo === "entrada" ? "Recebimento confirmado" : "Pagamento registrado", {
+      if (!pertenceASessaoAtual(sessao.current)) return
+      if (ativo.current) toast.success(l.tipo === "entrada" ? "Recebimento confirmado" : "Pagamento registrado", {
         description: `${l.descricao} · ${moeda(l.valor)} via ${ROTULO_FORMA[forma]}`,
       })
       onDadosAlterados()
     } catch (erro) {
-      toast.error("Não foi possível quitar o lançamento", {
+      if (ativo.current && pertenceASessaoAtual(sessao.current)) toast.error("Não foi possível quitar o lançamento", {
         description:
           erro instanceof ApiError ? erro.message : "Tente novamente em instantes.",
       })
     } finally {
-      setMutandoId(null)
+      quitando.current = false
+      if (comissao) finalizarPagamento()
+      if (ativo.current && pertenceASessaoAtual(sessao.current)) setMutandoId(null)
     }
   }
 
@@ -587,7 +600,7 @@ export function FluxoCaixa({
                         <TableCell className="pr-3 text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" aria-label={`Ações de ${l.descricao}`} className="text-muted-foreground" disabled={mutandoId !== null}>
+                              <Button variant="ghost" size="icon-sm" aria-label={`Ações de ${l.descricao}`} className="text-muted-foreground" disabled={mutandoId !== null || (l.categoria === "comissao" && pagando)}>
                                 <MoreHorizontal className="size-4" />
                               </Button>
                             </DropdownMenuTrigger>
@@ -601,7 +614,7 @@ export function FluxoCaixa({
                                   <DropdownMenuPortal>
                                     <DropdownMenuSubContent className="glass shadow-pop">
                                       {FORMAS_RAPIDAS.map((f) => (
-                                        <DropdownMenuItem key={f} onClick={() => void quitar(l, f)}>
+                                        <DropdownMenuItem key={f} disabled={mutandoId !== null || (l.categoria === "comissao" && pagando)} onClick={() => void quitar(l, f)}>
                                           {ROTULO_FORMA[f]}
                                         </DropdownMenuItem>
                                       ))}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import {
   CalendarRange,
@@ -8,15 +8,16 @@ import {
   Wallet,
 } from "lucide-react"
 
-import { financeiroApi, type LancamentoDTO } from "@/api"
+import { financeiroApi, type ComissaoVendedorDTO, type LancamentoDTO } from "@/api"
 import { useApp } from "@/app-context"
 import { Segmented } from "@/components/segmented"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  store,
-  useEstado,
-} from "@/data/store"
+import { useConsorcios } from "@/features/consorcios/use-consorcios"
+import { useVendas } from "@/features/vendas/vendas-context"
+import { useLeituraFinanceira } from "./use-leitura-financeira"
+import { useResumoFinanceiro } from "./resumo-financeiro-context"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 
 import { Comissoes } from "./comissoes"
 import { Consorcios } from "./consorcios"
@@ -25,6 +26,8 @@ import { FluxoCaixa } from "./fluxo-caixa"
 import { LancamentoDialog } from "./lancamento-dialog"
 import { hojeFinanceiroISO } from "./lancamento-status"
 import { SimuladorDialog } from "./simulador-dialog"
+
+const carregarPendencias = (signal: AbortSignal) => financeiroApi.lancamentos.listar({ categoria: "comissao", status: "pendente" }, signal)
 
 type Aba =
   | "fluxo"
@@ -105,7 +108,9 @@ const ROTULO_PERIODO: Record<
 }
 
 export function FinanceiroPage() {
-  useEstado()
+  const resumoGlobal = useResumoFinanceiro()
+  const cotas = useConsorcios()
+  const { revisao: revisaoVendas } = useVendas()
 
   const {
     novoLancamento,
@@ -133,12 +138,6 @@ export function FinanceiroPage() {
     LancamentoDTO | null
   >(null)
 
-  const [versaoDados, setVersaoDados] = useState(0)
-  const [pendenciasFluxo, setPendenciasFluxo] = useState<{
-    chave: string
-    total: number
-  } | null>(null)
-
   const faixa = useMemo(
     () =>
       intervalo(
@@ -156,38 +155,45 @@ export function FinanceiroPage() {
   const periodoInvalido = Boolean(
     faixa.de && faixa.ate && faixa.de > faixa.ate
   )
-  const chaveResumo = `${faixa.de ?? ""}|${faixa.ate ?? ""}|${versaoDados}`
-
+  const pendencias = useLeituraFinanceira(`pendencias:${revisaoVendas}`, carregarPendencias)
+  const carregarComissoes = useCallback((signal: AbortSignal) => financeiroApi.comissoes.listar(faixa, signal), [faixa])
+  const grupos = useLeituraFinanceira<ComissaoVendedorDTO[]>(`comissoes:${faixa.de ?? ""}:${faixa.ate ?? ""}:${revisaoVendas}`, carregarComissoes, aba === "comissoes" && !periodoInvalido)
+  const sessao = useRef(geracaoDaSessao())
+  const ativo = useRef(false)
+  const revisaoLida = useRef(resumoGlobal.revisaoFinanceira)
+  const aguardandoLeitura = useRef(new Set<(sucesso: boolean) => void>())
+  const { recarregar: recarregarPendencias } = pendencias
+  const { recarregar: recarregarGrupos } = grupos
   useEffect(() => {
-    if (periodoInvalido) return
-
-    const controller = new AbortController()
-
-    financeiroApi
-      .resumo(faixa, controller.signal)
-      .then((resumo) => {
-        if (!controller.signal.aborted) {
-          setPendenciasFluxo({ chave: chaveResumo, total: resumo.pendentes })
-        }
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return
-        setPendenciasFluxo(null)
-      })
-
-    return () => controller.abort()
-  }, [chaveResumo, faixa, periodoInvalido])
-
-  const comissoesPendentes =
-    store.listarLancamentos({
-      categoria:
-        "comissao",
-      status:
-        "pendente",
-    }).length
-
-  const totalConsorcios =
-    store.consorcios().length
+    ativo.current = true
+    const aguardando = aguardandoLeitura.current
+    return () => {
+      ativo.current = false
+      aguardando.forEach(resolver => resolver(false))
+      aguardando.clear()
+    }
+  }, [])
+  useEffect(() => {
+    if (revisaoLida.current === resumoGlobal.revisaoFinanceira) return
+    revisaoLida.current = resumoGlobal.revisaoFinanceira
+    const aguardando = [...aguardandoLeitura.current]
+    aguardandoLeitura.current.clear()
+    void Promise.all([recarregarPendencias(), recarregarGrupos()]).then(resultados => {
+      aguardando.forEach(resolver => resolver(resultados.every(Boolean)))
+    })
+  }, [resumoGlobal.revisaoFinanceira, recarregarPendencias, recarregarGrupos])
+  const dadosAlterados = async () => {
+    if (!pertenceASessaoAtual(sessao.current)) return false
+    // A revisão persistente atualiza também uma página remontada durante a mutação.
+    const leitura = ativo.current
+      ? new Promise<boolean>(resolver => aguardandoLeitura.current.add(resolver))
+      : Promise.resolve(true)
+    const resultados = await Promise.all([resumoGlobal.invalidar(), leitura])
+    return resultados.every(Boolean)
+  }
+  const comissoesPendentes = !pendencias.carregando && !pendencias.erro ? pendencias.dados?.length : undefined
+  const totalConsorcios = cotas.carregado && !cotas.carregando && !cotas.erro ? cotas.consorcios.length : undefined
+  const pendenciasFluxo = !resumoGlobal.carregando && !resumoGlobal.erro ? resumoGlobal.dados?.pendentes : undefined
 
   const exibirPeriodo =
     aba === "fluxo" ||
@@ -195,6 +201,7 @@ export function FinanceiroPage() {
 
   return (
     <div className="space-y-4">
+      {pendencias.erro && aba !== "comissoes" && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><p>Não foi possível atualizar a contagem de comissões: {pendencias.erro}</p><button type="button" className="underline" onClick={() => void pendencias.recarregar()}>Atualizar comissões</button></div>}
       <div className="flex flex-wrap items-center gap-2">
         <Segmented
           aria-label="Área da gestão financeira"
@@ -211,9 +218,7 @@ export function FinanceiroPage() {
               icone:
                 Wallet,
               contagem:
-                (!periodoInvalido &&
-                  pendenciasFluxo?.chave === chaveResumo &&
-                  pendenciasFluxo.total) ||
+                (!periodoInvalido && pendenciasFluxo) ||
                 undefined,
             },
             {
@@ -373,33 +378,17 @@ export function FinanceiroPage() {
           onEditar={
             setEditando
           }
-          versaoDados={
-            versaoDados
-          }
+          versaoDados={resumoGlobal.revisao}
           periodoInvalido={
             periodoInvalido
           }
-          onDadosAlterados={() =>
-            setVersaoDados(
-              (versao) =>
-                versao + 1
-            )
-          }
+          onDadosAlterados={() => void dadosAlterados()}
         />
       )}
 
       {aba ===
         "comissoes" && (
-        <Comissoes
-          faixa={
-            faixa
-          }
-          rotuloPeriodo={
-            ROTULO_PERIODO[
-              periodo
-            ]
-          }
-        />
+        <Comissoes grupos={grupos} pendencias={pendencias} periodoInvalido={periodoInvalido} onDadosAlterados={dadosAlterados} rotuloPeriodo={ROTULO_PERIODO[periodo]} />
       )}
 
       {aba ===
@@ -439,12 +428,7 @@ export function FinanceiroPage() {
         lancamento={
           editando
         }
-        onSalvo={() =>
-          setVersaoDados(
-            (versao) =>
-              versao + 1
-          )
-        }
+        onSalvo={() => void dadosAlterados()}
       />
 
       <SimuladorDialog

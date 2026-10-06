@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { consorciosApi, type ConsorcioDTO } from "@/api"
+import { useVendas } from "@/features/vendas/vendas-context"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import { ConsorciosContext } from "./use-consorcios"
 
 // Uma instância por sessão: página e badge compartilham a mesma consulta.
 export function ConsorciosProvider({ children }: { children: ReactNode }) {
+  const { revisao } = useVendas()
+  const sessao = useRef(geracaoDaSessao())
   const [consorcios, setConsorcios] = useState<ConsorcioDTO[]>([])
   const [carregando, setCarregando] = useState(true)
   const [carregado, setCarregado] = useState(false)
@@ -18,7 +22,7 @@ export function ConsorciosProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const recarregar = useCallback(async () => {
-    if (!ativo.current) return false
+    if (!ativo.current || !pertenceASessaoAtual(sessao.current)) return false
     controle.current?.abort()
     const controller = new AbortController()
     controle.current = controller
@@ -27,21 +31,21 @@ export function ConsorciosProvider({ children }: { children: ReactNode }) {
     setErro(null)
     try {
       const lista = await consorciosApi.listar(controller.signal)
-      if (!ativo.current || atual !== versao.current) return false
+      if (!ativo.current || !pertenceASessaoAtual(sessao.current) || atual !== versao.current) return false
       setConsorcios(lista)
       setCarregado(true)
       return true
     } catch (e) {
-      if (!ativo.current || atual !== versao.current || controller.signal.aborted) return false
+      if (!ativo.current || !pertenceASessaoAtual(sessao.current) || atual !== versao.current || controller.signal.aborted) return false
       setErro(e instanceof Error ? e.message : "Não foi possível carregar os consórcios.")
       return false
     } finally {
-      if (ativo.current && atual === versao.current) setCarregando(false)
+      if (ativo.current && pertenceASessaoAtual(sessao.current) && atual === versao.current) setCarregando(false)
     }
   }, [])
 
   const reconciliar = useCallback(async (cota?: ConsorcioDTO, excluidoId?: number) => {
-    if (!ativo.current) return false
+    if (!ativo.current || !pertenceASessaoAtual(sessao.current)) return false
     setConsorcios(lista => {
       const restantes = lista.filter(item => item.id !== (cota?.id ?? excluidoId))
       return cota ? [cota, ...restantes] : restantes
@@ -59,7 +63,7 @@ export function ConsorciosProvider({ children }: { children: ReactNode }) {
       ativo.current = false
       cancelarConsulta()
     }
-  }, [recarregar, cancelarConsulta])
+  }, [recarregar, cancelarConsulta, revisao])
 
   return <ConsorciosContext.Provider value={{ consorcios, carregando, carregado, erro, recarregar, reconciliar }}>{children}</ConsorciosContext.Provider>
 }
