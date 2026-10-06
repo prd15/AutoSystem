@@ -7,11 +7,10 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
-import {
-  store,
-  useEstado,
-  type StatusConsorcio,
-} from "@/data/store"
+import { type StatusConsorcio } from "@/api"
+import { useConsorcios } from "@/features/consorcios/use-consorcios"
+import { Button } from "@/components/ui/button"
+import { useVeiculosFinanceiros } from "./use-veiculos-financeiros"
 import {
   dataBR,
   moeda,
@@ -57,10 +56,8 @@ function statusVariant(
 }
 
 export function Consorcios() {
-  useEstado()
-
-  const consorcios =
-    store.consorcios()
+  const { consorcios, carregando, carregado, erro, recarregar } = useConsorcios()
+  const veiculos = useVeiculosFinanceiros(consorcios.flatMap(item => item.veiculo_id === null ? [] : [item.veiculo_id]))
 
   const totalCartas =
     consorcios.reduce(
@@ -74,9 +71,7 @@ export function Consorcios() {
     consorcios.reduce(
       (soma, item) =>
         soma +
-        (item.valor_total_plano ??
-          item.valor_parcela *
-            item.parcelas),
+        item.valor_total_plano,
       0
     )
 
@@ -119,7 +114,10 @@ export function Consorcios() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm"><Button variant="outline" disabled={carregando} onClick={() => void recarregar()}>Atualizar consórcios</Button>{carregando && <p role="status">{carregado ? "Atualizando consórcios…" : "Carregando consórcios…"}</p>}</div>
+      {erro && <p role="alert" className="text-destructive">{erro} {carregado ? "Os dados exibidos podem estar desatualizados." : "Tente atualizar os consórcios."}</p>}
+      {Object.values(veiculos.dados ?? {}).some(item => item.erro) && <div role="alert" className="text-sm"><p>Alguns veículos não puderam ser carregados. As cotas continuam disponíveis.</p><Button variant="outline" size="sm" onClick={() => void veiculos.recarregar()}>Recarregar veículos</Button></div>}
+      {carregado && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -224,8 +222,7 @@ export function Consorcios() {
             </div>
           </div>
         </Card>
-      </div>
-
+      </div>}
       <Card className="overflow-hidden">
         <div className="border-b px-4 py-3">
           <div>
@@ -293,8 +290,7 @@ export function Consorcios() {
             </thead>
 
             <tbody>
-              {consorcios.length ===
-              0 ? (
+              {!carregado || (consorcios.length === 0 && (carregando || erro)) ? <tr><td colSpan={11} className="px-4 py-10 text-center">{erro ? "Dados indisponíveis. Atualize a lista." : "Aguardando dados dos consórcios…"}</td></tr> : consorcios.length === 0 ? (
                 <tr>
                   <td
                     colSpan={11}
@@ -308,22 +304,13 @@ export function Consorcios() {
               ) : (
                 consorcios.map(
                   (item) => {
-                    const cliente =
-                      store.obterCliente(
-                        item.cliente_id
-                      )
+                    const cliente = item.cliente
 
-                    const veiculo =
-                      item.veiculo_id
-                        ? store.obterVeiculo(
-                            item.veiculo_id
-                          )
-                        : null
+                    const auxiliar = item.veiculo_id === null ? null : veiculos.dados?.[item.veiculo_id]
+                    const veiculo = auxiliar?.veiculo
 
                     const totalPlano =
-                      item.valor_total_plano ??
-                      item.valor_parcela *
-                        item.parcelas
+                      item.valor_total_plano
 
                     return (
                       <tr
@@ -416,7 +403,7 @@ export function Consorcios() {
                             </div>
                           ) : (
                             <span className="text-muted-foreground">
-                              Não vinculado
+                              {item.veiculo_id === null ? "Não vinculado" : auxiliar?.erro ? `Veículo #${item.veiculo_id}: ${auxiliar.erro}` : `Carregando veículo #${item.veiculo_id}…`}
                             </span>
                           )}
                         </td>
