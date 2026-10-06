@@ -7,9 +7,11 @@ import { KpiCard } from "@/components/kpi-card"
 import { StatusDot } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { ORDEM_STATUS, ROTULO_STATUS, store, useEstado } from "@/data/store"
-import { dataCurta, diasDesde, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
+import { ORDEM_STATUS, ROTULO_STATUS } from "@/data/store"
+import { dataCurta, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { useVisaoGeral } from "./use-visao-geral"
+import { alertasDeEstoque } from "./visao-geral-helpers"
 
 function variacao(atual: number, anterior: number) {
   if (anterior === 0) return atual === 0 ? 0 : 100
@@ -55,7 +57,7 @@ function TooltipGrafico({ active, payload }: PontoTooltip) {
 }
 
 export function VisaoGeralPage() {
-  useEstado()
+  const leitura = useVisaoGeral()
   const { usuario } = useAuth()
   const { navegar, setNovoVeiculo, setVenda, setVendaVeiculoId } = useApp()
 
@@ -64,146 +66,104 @@ export function VisaoGeralPage() {
     usuario?.perfil === "admin" || usuario?.perfil === "gerente"
   const vendedor = usuario?.perfil === "vendedor"
 
-  const funcionarioVendedor =
-    vendedor && usuario?.funcionarioId !== null
-      ? store.obterFuncionario(usuario?.funcionarioId ?? -1)
-      : vendedor
-        ? store.obterFuncionarioPorNome(usuario?.nome ?? "")
-        : null
-
-  const taxaComissaoVendedor =
-    funcionarioVendedor?.cargo === "vendedor"
-      ? funcionarioVendedor.comissao
-      : 0
-
-  const ind = store.indicadores()
-  const todasVendas = store.listarVendas()
-  const vendasVisiveis = vendedor
-    ? todasVendas.filter(
-        (venda) =>
-          venda.vendedor.trim().toLocaleLowerCase("pt-BR") ===
-          usuario?.nome.trim().toLocaleLowerCase("pt-BR")
-      )
-    : todasVendas
-
-  const agora = new Date()
-  const inicioMesAtual = new Date(agora.getFullYear(), agora.getMonth(), 1)
-  const inicioMesAnterior = new Date(agora.getFullYear(), agora.getMonth() - 1, 1)
-  const fimMesAnterior = new Date(agora.getFullYear(), agora.getMonth(), 0)
-
-  const vendasMesAtual = vendasVisiveis.filter((venda) => {
-    const data = new Date(`${venda.data_venda}T12:00:00`)
-    return data >= inicioMesAtual && data <= agora
-  })
-
-  const vendasMesAnterior = vendasVisiveis.filter((venda) => {
-    const data = new Date(`${venda.data_venda}T12:00:00`)
-    return data >= inicioMesAnterior && data <= fimMesAnterior
-  })
-
-  const faturamentoMesAtual = vendasMesAtual.reduce(
-    (total, venda) => total + venda.valor_venda,
-    0
-  )
-  const faturamentoMesAnterior = vendasMesAnterior.reduce(
-    (total, venda) => total + venda.valor_venda,
-    0
+  const cabecalho = (
+    <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
+      <div>
+        <p className="text-muted-foreground text-[13px] first-letter:uppercase">
+          {new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}
+        </p>
+        <h2 className="text-[22px] font-semibold tracking-[-0.02em]">Bom dia, {primeiroNome}</h2>
+      </div>
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="bg-card"
+          onClick={() => {
+            setVendaVeiculoId(null)
+            setVenda(true)
+          }}
+        >
+          <Receipt className="size-4" />
+          Registrar venda
+        </Button>
+        {podeGerenciarEstoque && (
+          <Button
+            size="sm"
+            onClick={() => {
+              navegar("estoque")
+              setNovoVeiculo(true)
+            }}
+          >
+            <Car className="size-4" />
+            Cadastrar veículo
+          </Button>
+        )}
+      </div>
+    </div>
   )
 
-  const comissaoMesAtual =
-    faturamentoMesAtual * (taxaComissaoVendedor / 100)
+  if (leitura.erro) {
+    return (
+      <div className="space-y-4">
+        {cabecalho}
+        <section role="alert" className="bg-card shadow-card rounded-xl p-6 text-center">
+          <h2 className="font-semibold">Não foi possível carregar a visão geral</h2>
+          <p className="text-muted-foreground mt-2 text-sm">{leitura.erro}</p>
+          <Button className="mt-4" onClick={leitura.recarregar}>Tentar novamente</Button>
+        </section>
+      </div>
+    )
+  }
+  if (leitura.carregando || !leitura.dados) {
+    return (
+      <div role="status" aria-label="Carregando visão geral" aria-busy="true" className="space-y-4">
+        <span className="sr-only">Carregando visão geral...</span>
+        {cabecalho}
+        <div aria-hidden="true" className={cn("grid gap-3 sm:grid-cols-2", vendedor ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
+          {Array.from({ length: vendedor ? 5 : 4 }, (_, i) => (
+            <div key={i} className="bg-card shadow-card h-28 animate-pulse rounded-xl p-4">
+              <div className="bg-secondary h-3 w-28 rounded" />
+              <div className="bg-secondary mt-4 h-7 w-20 rounded" />
+            </div>
+          ))}
+        </div>
+        <div aria-hidden="true" className="grid gap-3 xl:grid-cols-3">
+          <div className="bg-card shadow-card h-[300px] animate-pulse rounded-xl xl:col-span-2" />
+          <div className="bg-card shadow-card h-[300px] animate-pulse rounded-xl" />
+        </div>
+        <div aria-hidden="true" className="grid gap-3 xl:grid-cols-2">
+          <div className="bg-card shadow-card h-56 animate-pulse rounded-xl" />
+          <div className="bg-card shadow-card h-56 animate-pulse rounded-xl" />
+        </div>
+      </div>
+    )
+  }
 
-  const comissaoMesAnterior =
-    faturamentoMesAnterior * (taxaComissaoVendedor / 100)
-
-  const meses = vendedor
-    ? Array.from({ length: 6 }, (_, indice) => {
-        const data = new Date(agora.getFullYear(), agora.getMonth() - (5 - indice), 1)
-        const ano = data.getFullYear()
-        const mes = data.getMonth()
-
-        const vendasDoMes = vendasVisiveis.filter((venda) => {
-          const dataVenda = new Date(`${venda.data_venda}T12:00:00`)
-          return dataVenda.getFullYear() === ano && dataVenda.getMonth() === mes
-        })
-
-        return {
-          rotulo: data.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
-          vendas: vendasDoMes.length,
-          faturamento: vendasDoMes.reduce(
-            (total, venda) => total + venda.valor_venda,
-            0
-          ),
-        }
-      })
-    : store.faturamentoPorMes()
-
-  const porMarca = store.estoquePorMarca()
-  const ultimas = vendasVisiveis.slice(0, 5)
-  const veiculos = store.listarVeiculos()
-  const emEstoque = veiculos.filter((v) => v.status !== "vendido")
-
-  const atencao = [
-    ...emEstoque
-      .filter((v) => v.status === "reservado" && diasDesde(v.criado_em) >= 30)
-      .map((v) => ({ v, tipo: "reserva" as const, texto: `Reservado há ${diasDesde(v.criado_em)} dias` })),
-    ...emEstoque
-      .filter((v) => v.status === "disponivel" && diasDesde(v.criado_em) >= 60)
-      .map((v) => ({ v, tipo: "parado" as const, texto: `${diasDesde(v.criado_em)} dias sem venda` })),
-    ...emEstoque
-      .filter((v) => !v.placa)
-      .map((v) => ({ v, tipo: "placa" as const, texto: "Sem placa cadastrada" })),
-  ].slice(0, 5)
-
+  const { indicadores: ind, meses, marcas: porMarca, veiculos: listaVeiculos, vendas } = leitura.dados
+  const taxaComissaoVendedor = usuario?.funcionario?.cargo === "vendedor"
+    ? usuario.funcionario.comissao
+    : null
+  const comissaoMesAtual = taxaComissaoVendedor === null ? null : ind.faturamento_mes * (taxaComissaoVendedor / 100)
+  const comissaoMesAnterior = taxaComissaoVendedor === null ? null : ind.faturamento_mes_anterior * (taxaComissaoVendedor / 100)
+  const ultimas = vendas.slice(0, 5)
+  const veiculos = listaVeiculos.itens
+  const atencao = alertasDeEstoque(veiculos)
   const maxMarca = Math.max(...porMarca.map((m) => m.valor), 1)
-  const contagemStatus = ORDEM_STATUS.map((s) => ({ s, n: veiculos.filter((v) => v.status === s).length }))
-  const totalVeic = veiculos.length || 1
+  const contagemStatus = ORDEM_STATUS.map((s) => ({ s, n: listaVeiculos.resumo.por_status[s] }))
+  const totalVeic = listaVeiculos.total || 1
 
   const mesAtual = new Date().toLocaleDateString("pt-BR", { month: "long" })
 
   return (
     <div className="space-y-4">
-      {/* Saudação + ações rápidas */}
-      <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
-        <div>
-          <p className="text-muted-foreground text-[13px] first-letter:uppercase">
-            {new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}
-          </p>
-          <h2 className="text-[22px] font-semibold tracking-[-0.02em]">Bom dia, {primeiroNome}</h2>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="bg-card"
-            onClick={() => {
-              setVendaVeiculoId(null)
-              setVenda(true)
-            }}
-          >
-            <Receipt className="size-4" />
-            Registrar venda
-          </Button>
-          {podeGerenciarEstoque && (
-            <Button
-              size="sm"
-              onClick={() => {
-                navegar("estoque")
-                setNovoVeiculo(true)
-              }}
-            >
-              <Car className="size-4" />
-              Cadastrar veículo
-            </Button>
-          )}
-        </div>
-      </div>
+      {cabecalho}
 
       {/* Indicadores conforme o perfil */}
       <div className={cn("grid gap-3 sm:grid-cols-2", vendedor ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
         <KpiCard
           rotulo="Veículos em estoque"
-          valor={ind.veiculosEmEstoque}
+          valor={ind.veiculos_em_estoque}
           icone={Car}
           tom="primary"
           detalhe={`${ind.disponiveis} disponíveis · ${ind.reservados} reservados`}
@@ -212,23 +172,23 @@ export function VisaoGeralPage() {
         {vendedor ? (
           <KpiCard
             rotulo={`Minhas vendas em ${mesAtual}`}
-            valor={vendasMesAtual.length}
+            valor={ind.vendas_no_mes}
             icone={Receipt}
             tom="success"
             tendencia={{
-              valor: variacao(vendasMesAtual.length, vendasMesAnterior.length),
+              valor: variacao(ind.vendas_no_mes, ind.vendas_mes_anterior),
               rotulo: "vs. mês anterior",
             }}
-            detalhe={`${vendasMesAnterior.length} no mês anterior`}
+            detalhe={`${ind.vendas_mes_anterior} no mês anterior`}
           />
         ) : (
           <KpiCard
             rotulo="Valor em estoque"
-            valor={moedaCompacta(ind.valorEstoque)}
+            valor={moedaCompacta(ind.valor_estoque)}
             icone={Wallet}
             tom="neutral"
             detalhe={`${moedaCurta(
-              ind.veiculosEmEstoque ? ind.valorEstoque / ind.veiculosEmEstoque : 0
+              ind.veiculos_em_estoque ? ind.valor_estoque / ind.veiculos_em_estoque : 0
             )} por veículo`}
           />
         )}
@@ -236,26 +196,26 @@ export function VisaoGeralPage() {
         {vendedor ? (
           <KpiCard
             rotulo="Meu faturamento no mês"
-            valor={moedaCompacta(faturamentoMesAtual)}
+            valor={moedaCompacta(ind.faturamento_mes)}
             icone={CircleDollarSign}
             tom="success"
             tendencia={{
-              valor: variacao(faturamentoMesAtual, faturamentoMesAnterior),
+              valor: variacao(ind.faturamento_mes, ind.faturamento_mes_anterior),
               rotulo: "vs. mês anterior",
             }}
-            detalhe={`${moedaCurta(faturamentoMesAnterior)} no mês anterior`}
+            detalhe={`${moedaCurta(ind.faturamento_mes_anterior)} no mês anterior`}
           />
         ) : (
           <KpiCard
             rotulo={`Vendas em ${mesAtual}`}
-            valor={ind.vendasNoMes}
+            valor={ind.vendas_no_mes}
             icone={Receipt}
             tom="success"
             tendencia={{
-              valor: variacao(ind.vendasNoMes, ind.vendasMesAnterior),
+              valor: variacao(ind.vendas_no_mes, ind.vendas_mes_anterior),
               rotulo: "vs. mês anterior",
             }}
-            detalhe={`${ind.vendasMesAnterior} no mês anterior`}
+            detalhe={`${ind.vendas_mes_anterior} no mês anterior`}
           />
         )}
 
@@ -263,8 +223,8 @@ export function VisaoGeralPage() {
           <KpiCard
             rotulo="Meu ticket médio"
             valor={
-              vendasMesAtual.length
-                ? moedaCompacta(faturamentoMesAtual / vendasMesAtual.length)
+              ind.vendas_no_mes
+                ? moedaCompacta(ind.faturamento_mes / ind.vendas_no_mes)
                 : "—"
             }
             icone={Wallet}
@@ -274,29 +234,29 @@ export function VisaoGeralPage() {
         ) : (
           <KpiCard
             rotulo="Faturamento do mês"
-            valor={moedaCompacta(ind.faturamentoMes)}
+            valor={moedaCompacta(ind.faturamento_mes)}
             icone={CircleDollarSign}
             tom="success"
             tendencia={{
-              valor: variacao(ind.faturamentoMes, ind.faturamentoMesAnterior),
+              valor: variacao(ind.faturamento_mes, ind.faturamento_mes_anterior),
               rotulo: "vs. mês anterior",
             }}
-            detalhe={`${moedaCurta(ind.faturamentoMesAnterior)} no mês anterior`}
+            detalhe={`${moedaCurta(ind.faturamento_mes_anterior)} no mês anterior`}
           />
         )}
 
         {vendedor && (
           <KpiCard
             rotulo="Minha comissão no mês"
-            valor={moedaCompacta(comissaoMesAtual)}
+            valor={comissaoMesAtual === null ? "—" : moedaCompacta(comissaoMesAtual)}
             icone={BadgePercent}
             tom="warning"
-            tendencia={{
+            tendencia={comissaoMesAtual !== null && comissaoMesAnterior !== null ? {
               valor: variacao(comissaoMesAtual, comissaoMesAnterior),
               rotulo: "vs. mês anterior",
-            }}
+            } : undefined}
             detalhe={
-              taxaComissaoVendedor > 0
+              taxaComissaoVendedor !== null
                 ? `Taxa cadastrada de ${taxaComissaoVendedor.toLocaleString("pt-BR", {
                     minimumFractionDigits: 1,
                     maximumFractionDigits: 2,
@@ -318,6 +278,9 @@ export function VisaoGeralPage() {
             </span>
           }
         >
+          {(meses.length === 0 || meses.every((m) => m.vendas === 0 && m.faturamento === 0)) && (
+            <p className="text-muted-foreground px-4 text-[13px]">Nenhuma venda nos últimos 6 meses.</p>
+          )}
           <div className="h-[240px] px-2 pb-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={meses} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
@@ -395,6 +358,9 @@ export function VisaoGeralPage() {
             <div className="mt-auto border-t pt-3">
               <p className="text-muted-foreground text-[12px]">Por marca</p>
               <ul className="mt-2 space-y-2">
+                {porMarca.length === 0 && (
+                  <li className="text-muted-foreground py-2 text-[13px]">Nenhuma marca em estoque.</li>
+                )}
                 {porMarca.slice(0, 5).map((m) => (
                   <li key={m.marca} className="text-[12.5px]">
                     <div className="flex items-baseline justify-between">
@@ -439,11 +405,12 @@ export function VisaoGeralPage() {
               <li className="text-muted-foreground px-4 py-8 text-center text-[13px]">Nenhuma venda registrada.</li>
             )}
             {ultimas.map((v) => {
-              const veic = store.obterVeiculo(v.veiculo_id)
-              const cli = store.obterCliente(v.cliente_id)
+              const veic = v.veiculo
+              const cor = veiculos.find((item) => item.id === veic.id)?.cor ?? ""
+              const cli = v.cliente
               return (
                 <li key={v.id} className="flex items-center gap-3 px-4 py-2.5">
-                  {veic && <VeiculoTile marca={veic.marca} cor={veic.cor} size="sm" />}
+                  {veic && <VeiculoTile marca={veic.marca} cor={cor} size="sm" />}
                   <div className="min-w-0 flex-1 leading-tight">
                     <p className="truncate text-[13px] font-medium">
                       {veic ? `${veic.marca} ${veic.modelo}` : "Veículo removido"}
