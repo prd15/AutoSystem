@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { BANCOS } from "@/data/store"
+import { BANCOS } from "@/lib/opcoes"
 import { percentual, taxaMensalContratual } from "@/lib/financeiro"
 import { hojeISO, moeda, moedaCampo, moedaCurta, paraNumero } from "@/lib/format"
 import { cn } from "@/lib/utils"

@@ -205,8 +205,8 @@ export const api = {
     signal?: AbortSignal
   ) => requisicao<T>("GET", caminho, { query, signal }),
 
-  post: <T>(caminho: string, corpo?: unknown) =>
-    requisicao<T>("POST", caminho, { corpo }),
+  post: <T>(caminho: string, corpo?: unknown, signal?: AbortSignal) =>
+    requisicao<T>("POST", caminho, { corpo, signal }),
 
   put: <T>(caminho: string, corpo?: unknown) =>
     requisicao<T>("PUT", caminho, { corpo }),

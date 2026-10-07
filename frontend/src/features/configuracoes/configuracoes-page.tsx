@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   BadgePercent,
   Building2,
@@ -15,6 +15,8 @@ import {
 import { toast } from "sonner"
 
 import { useAuth } from "@/auth-context"
+import { ApiError, configuracoesApi, type ConfiguracoesDTO } from "@/api"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import { Segmented } from "@/components/segmented"
 import {
   useTheme,
@@ -46,58 +48,18 @@ type Configuracoes = {
   }
 }
 
-const CHAVE = "autosystem.configuracoes"
-
-const CONFIGURACOES_INICIAIS: Configuracoes = {
-  concessionaria: {
-    nome: "Concessionária Central",
-    cnpj: "",
-    telefone: "",
-    email: "",
-    cidade: "",
-    uf: "",
-  },
-
-  comercial: {
-    comissaoPadrao: "1,50",
-    limiteDesconto: "10,00",
-  },
-
-  financeiro: {
-    diaPagamentoComissao: "30",
-    prazoPrimeiraParcela: "30",
-  },
+function formulario(dados: ConfiguracoesDTO): Configuracoes {
+  return {
+    concessionaria: { nome: dados.concessionaria.nome, cnpj: dados.concessionaria.cnpj ?? "", telefone: dados.concessionaria.telefone ?? "", email: dados.concessionaria.email ?? "", cidade: dados.concessionaria.cidade ?? "", uf: dados.concessionaria.uf ?? "" },
+    comercial: { comissaoPadrao: dados.comercial.comissao_padrao.toFixed(2).replace(".", ","), limiteDesconto: dados.comercial.limite_desconto.toFixed(2).replace(".", ",") },
+    financeiro: { diaPagamentoComissao: String(dados.financeiro.dia_pagamento_comissao), prazoPrimeiraParcela: String(dados.financeiro.prazo_primeira_parcela) },
+  }
 }
 
-function carregarConfiguracoes(): Configuracoes {
-  try {
-    const salvo = localStorage.getItem(CHAVE)
-
-    if (!salvo) {
-      return CONFIGURACOES_INICIAIS
-    }
-
-    const dados = JSON.parse(salvo)
-
-    return {
-      concessionaria: {
-        ...CONFIGURACOES_INICIAIS.concessionaria,
-        ...dados.concessionaria,
-      },
-
-      comercial: {
-        ...CONFIGURACOES_INICIAIS.comercial,
-        ...dados.comercial,
-      },
-
-      financeiro: {
-        ...CONFIGURACOES_INICIAIS.financeiro,
-        ...dados.financeiro,
-      },
-    }
-  } catch {
-    return CONFIGURACOES_INICIAIS
-  }
+const formularioVazio: Configuracoes = {
+  concessionaria: { nome: "", cnpj: "", telefone: "", email: "", cidade: "", uf: "" },
+  comercial: { comissaoPadrao: "", limiteDesconto: "" },
+  financeiro: { diaPagamentoComissao: "", prazoPrimeiraParcela: "" },
 }
 
 function mascaraCNPJ(valor: string) {
@@ -203,18 +165,44 @@ export function ConfiguracoesPage() {
   } = useAuth()
 
   const podeAlterarConfiguracoesGerais = usuario?.perfil === "admin"
-  const podeAlterarConfiguracoesComerciais =
-    usuario?.perfil === "admin" || usuario?.perfil === "gerente"
+  const podeConsultarConfiguracoesGerais = usuario?.perfil === "admin" || usuario?.perfil === "gerente"
 
   const [
     configuracoes,
     setConfiguracoes,
   ] = useState<Configuracoes>(
-    carregarConfiguracoes
+    formularioVazio
   )
 
-  const [alterado, setAlterado] =
-    useState(false)
+  const [negocioAlterado, setNegocioAlterado] = useState(false)
+  const [contaAlterada, setContaAlterada] = useState(false)
+  const alterado = negocioAlterado || contaAlterada
+  const [configuracoesCarregadas, setConfiguracoesCarregadas] = useState(false)
+  const [erroLeitura, setErroLeitura] = useState("")
+  const [tentativa, setTentativa] = useState(0)
+  const [salvando, setSalvando] = useState(false)
+  const [salvandoSenha, setSalvandoSenha] = useState(false)
+  const [erros, setErros] = useState<Record<string, string>>({})
+  const ativo = useRef(false)
+  const travaSalvar = useRef(false)
+  const travaSenha = useRef(false)
+  useEffect(() => {
+    ativo.current = true
+    return () => { ativo.current = false }
+  }, [])
+  useEffect(() => {
+    if (!podeConsultarConfiguracoesGerais) return
+    const controller = new AbortController()
+    const origem = geracaoDaSessao()
+    configuracoesApi.obter(controller.signal).then(dados => {
+      if (controller.signal.aborted || !pertenceASessaoAtual(origem)) return
+      setConfiguracoes(formulario(dados))
+      setConfiguracoesCarregadas(true)
+    }).catch((erro: unknown) => {
+      if (!controller.signal.aborted && pertenceASessaoAtual(origem)) setErroLeitura(erro instanceof Error ? erro.message : "Não foi possível carregar as configurações.")
+    })
+    return () => controller.abort()
+  }, [tentativa, podeConsultarConfiguracoesGerais])
 
   const [nomeConta, setNomeConta] =
     useState(usuario?.nome ?? "")
@@ -293,12 +281,24 @@ export function ConfiguracoesPage() {
       )
   }, [alterado])
 
+  const limparErro = (campo: string) => setErros(atual => {
+    const restantes = { ...atual }
+    delete restantes[campo]
+    return restantes
+  })
+  const validacao = (campo: string) => ({
+    "aria-invalid": Boolean(erros[campo]),
+    "aria-describedby": erros[campo] ? `erro-${campo}` : undefined,
+  })
+  const mensagemCampo = (campo: string) => erros[campo] && <p id={`erro-${campo}`} role="alert" className="text-destructive text-xs">{erros[campo]}</p>
+
   const alterarConcessionaria = <
     K extends keyof Configuracoes["concessionaria"],
   >(
     campo: K,
     valor: Configuracoes["concessionaria"][K]
   ) => {
+    limparErro(`concessionaria.${campo}`)
     setConfiguracoes(
       (atual) => ({
         ...atual,
@@ -309,7 +309,7 @@ export function ConfiguracoesPage() {
       })
     )
 
-    setAlterado(true)
+    setNegocioAlterado(true)
   }
 
   const alterarComercial = <
@@ -318,6 +318,7 @@ export function ConfiguracoesPage() {
     campo: K,
     valor: Configuracoes["comercial"][K]
   ) => {
+    limparErro(campo === "comissaoPadrao" ? "comercial.comissao_padrao" : "comercial.limite_desconto")
     setConfiguracoes(
       (atual) => ({
         ...atual,
@@ -328,7 +329,7 @@ export function ConfiguracoesPage() {
       })
     )
 
-    setAlterado(true)
+    setNegocioAlterado(true)
   }
 
   const alterarFinanceiro = <
@@ -337,6 +338,7 @@ export function ConfiguracoesPage() {
     campo: K,
     valor: Configuracoes["financeiro"][K]
   ) => {
+    limparErro(campo === "diaPagamentoComissao" ? "financeiro.dia_pagamento_comissao" : "financeiro.prazo_primeira_parcela")
     setConfiguracoes(
       (atual) => ({
         ...atual,
@@ -347,94 +349,75 @@ export function ConfiguracoesPage() {
       })
     )
 
-    setAlterado(true)
+    setNegocioAlterado(true)
   }
 
   const alterarNomeConta = (
     valor: string
   ) => {
+    limparErro("nome")
     setNomeConta(valor)
-    setAlterado(true)
+    setContaAlterada(true)
   }
 
   const alterarEmailConta = (
     valor: string
   ) => {
+    limparErro("email")
     setEmailConta(valor)
-    setAlterado(true)
+    setContaAlterada(true)
   }
 
-  const salvar = () => {
-    if (
-      podeAlterarConfiguracoesGerais &&
-      !configuracoes.concessionaria
-        .nome.trim()
-    ) {
-      toast.error(
-        "Informe o nome da concessionária."
-      )
-
-      return
-    }
-
-    if (!usuario) {
-      toast.error(
-        "Nenhum usuário autenticado."
-      )
-
-      return
-    }
-
-    if (podeAlterarConfiguracoesComerciais) {
-      const limite = Number(
-        configuracoes.comercial.limiteDesconto.replace(",", ".")
-      )
-
-      if (!Number.isFinite(limite) || limite < 0 || limite > 10) {
-        toast.error(
-          "Informe um limite de desconto entre 0% e 10%."
-        )
+  const salvar = async () => {
+    if (!usuario || travaSalvar.current) return
+    if (negocioAlterado && podeAlterarConfiguracoesGerais) {
+      const obrigatorios = [
+        ["comercial.comissao_padrao", configuracoes.comercial.comissaoPadrao, "Informe a comissão padrão"],
+        ["comercial.limite_desconto", configuracoes.comercial.limiteDesconto, "Informe o limite de desconto"],
+        ["financeiro.dia_pagamento_comissao", configuracoes.financeiro.diaPagamentoComissao, "Informe o dia de pagamento da comissão"],
+        ["financeiro.prazo_primeira_parcela", configuracoes.financeiro.prazoPrimeiraParcela, "Informe o prazo da primeira parcela"],
+      ]
+      const camposVazios = Object.fromEntries(obrigatorios.filter(([, valor]) => !valor.trim()).map(([campo, , mensagem]) => [campo, mensagem]))
+      if (Object.keys(camposVazios).length) {
+        setErros(camposVazios)
         return
       }
     }
-
-    const resultadoConta =
-      atualizarConta({
-        nome: nomeConta,
-        email: emailConta,
-      })
-
-    if (!resultadoConta.sucesso) {
-      toast.error(
-        resultadoConta.mensagem ??
-          "Não foi possível atualizar a conta."
-      )
-
-      return
-    }
-
+    const origem = geracaoDaSessao()
+    const vigente = () => ativo.current && pertenceASessaoAtual(origem)
+    travaSalvar.current = true
+    setSalvando(true)
+    setErros({})
     try {
-      if (
-        podeAlterarConfiguracoesGerais ||
-        podeAlterarConfiguracoesComerciais
-      ) {
-        localStorage.setItem(
-          CHAVE,
-          JSON.stringify(
-            configuracoes
-          )
-        )
+      if (negocioAlterado && podeAlterarConfiguracoesGerais && configuracoesCarregadas) {
+        const dados = await configuracoesApi.salvar({
+          concessionaria: configuracoes.concessionaria,
+          comercial: { comissao_padrao: Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")), limite_desconto: Number(configuracoes.comercial.limiteDesconto.replace(",", ".")) },
+          financeiro: { dia_pagamento_comissao: Number(configuracoes.financeiro.diaPagamentoComissao), prazo_primeira_parcela: Number(configuracoes.financeiro.prazoPrimeiraParcela) },
+        })
+        if (!vigente()) return
+        setConfiguracoes(formulario(dados))
+        setNegocioAlterado(false)
       }
-
-      setAlterado(false)
-
-      toast.success(
-        "Configurações salvas"
-      )
-    } catch {
-      toast.error(
-        "Não foi possível salvar as configurações."
-      )
+      if (contaAlterada) {
+        const resultado = await atualizarConta({ nome: nomeConta, email: emailConta })
+        if (!vigente()) return
+        if (!resultado.sucesso) {
+          setErros(resultado.campos ?? {})
+          toast.error(resultado.mensagem ?? "Não foi possível atualizar a conta.")
+          return
+        }
+        setContaAlterada(false)
+      }
+      if (vigente()) toast.success("Alterações salvas")
+    } catch (erro) {
+      if (vigente()) {
+        setErros(erro instanceof ApiError ? erro.campos : {})
+        toast.error(erro instanceof Error ? erro.message : "Não foi possível salvar as configurações.")
+      }
+    } finally {
+      travaSalvar.current = false
+      if (vigente()) setSalvando(false)
     }
   }
 
@@ -455,7 +438,8 @@ export function ConfiguracoesPage() {
       setMostrarConfirmacao(false)
     }
 
-  const salvarNovaSenha = () => {
+  const salvarNovaSenha = async () => {
+    if (travaSenha.current) return
     if (!senhaAtual) {
       toast.error(
         "Informe sua senha atual."
@@ -480,24 +464,21 @@ export function ConfiguracoesPage() {
       return
     }
 
-    const resultado = alterarSenha(
-      senhaAtual,
-      novaSenha
-    )
-
+    const origem = geracaoDaSessao()
+    travaSenha.current = true
+    setSalvandoSenha(true)
+    setErros({})
+    const resultado = await alterarSenha(senhaAtual, novaSenha)
+    travaSenha.current = false
+    if (!ativo.current || !pertenceASessaoAtual(origem)) return
+    setSalvandoSenha(false)
     if (!resultado.sucesso) {
-      toast.error(
-        resultado.mensagem ??
-          "Não foi possível alterar a senha."
-      )
+      setErros(resultado.campos ?? {})
+      toast.error(resultado.mensagem ?? "Não foi possível alterar a senha.")
       return
     }
-
     cancelarAlteracaoSenha()
-
-    toast.success(
-      "Senha alterada com sucesso."
-    )
+    toast.success("Senha alterada com sucesso.")
   }
 
   return (
@@ -520,16 +501,21 @@ export function ConfiguracoesPage() {
         <Button
           size="sm"
           onClick={salvar}
-          disabled={!alterado}
+          disabled={!alterado || salvando}
         >
           <Save className="size-4" />
-          Salvar alterações
+          {salvando ? "Salvando..." : "Salvar alterações"}
         </Button>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        {podeAlterarConfiguracoesGerais && (
-          <Card className="p-4">
+      {podeConsultarConfiguracoesGerais && !configuracoesCarregadas && !erroLeitura && <p role="status">Carregando configurações...</p>}
+      {podeConsultarConfiguracoesGerais && erroLeitura && <div role="alert"><p>{erroLeitura}</p><Button onClick={() => { setErroLeitura(""); setTentativa(atual => atual + 1) }}>Tentar novamente</Button></div>}
+      {usuario?.perfil === "gerente" && <p className="text-muted-foreground text-sm">Configurações de negócio em modo somente leitura. Apenas administradores podem alterá-las.</p>}
+      {Object.keys(erros).length > 0 && <div role="alert">{Object.entries(erros).map(([campo, mensagem]) => <p key={campo}>{mensagem}</p>)}</div>}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        {podeConsultarConfiguracoesGerais && configuracoesCarregadas && (
+          <fieldset className="min-w-0 xl:row-span-2" disabled={!podeAlterarConfiguracoesGerais || salvando}>
+          <Card className="h-full p-4">
           <div className="mb-4 flex items-start gap-3">
             <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
               <Building2 className="text-muted-foreground size-4" />
@@ -554,9 +540,11 @@ export function ConfiguracoesPage() {
                 Nome da
                 concessionária
               </Label>
+              {mensagemCampo("concessionaria.nome")}
 
               <Input
                 id="config-nome-empresa"
+                {...validacao("concessionaria.nome")}
                 value={
                   configuracoes
                     .concessionaria
@@ -576,9 +564,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-cnpj">
                 CNPJ
               </Label>
+              {mensagemCampo("concessionaria.cnpj")}
 
               <Input
                 id="config-cnpj"
+                {...validacao("concessionaria.cnpj")}
                 value={
                   configuracoes
                     .concessionaria
@@ -600,9 +590,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-telefone">
                 Telefone
               </Label>
+              {mensagemCampo("concessionaria.telefone")}
 
               <Input
                 id="config-telefone"
+                {...validacao("concessionaria.telefone")}
                 value={
                   configuracoes
                     .concessionaria
@@ -624,9 +616,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-email-empresa">
                 E-mail
               </Label>
+              {mensagemCampo("concessionaria.email")}
 
               <Input
                 id="config-email-empresa"
+                {...validacao("concessionaria.email")}
                 type="email"
                 value={
                   configuracoes
@@ -647,9 +641,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-cidade">
                 Cidade
               </Label>
+              {mensagemCampo("concessionaria.cidade")}
 
               <Input
                 id="config-cidade"
+                {...validacao("concessionaria.cidade")}
                 value={
                   configuracoes
                     .concessionaria
@@ -669,9 +665,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-uf">
                 UF
               </Label>
+              {mensagemCampo("concessionaria.uf")}
 
               <Input
                 id="config-uf"
+                {...validacao("concessionaria.uf")}
                 value={
                   configuracoes
                     .concessionaria
@@ -695,9 +693,11 @@ export function ConfiguracoesPage() {
             </div>
           </div>
         </Card>
+        </fieldset>
         )}
 
-        {podeAlterarConfiguracoesComerciais && (
+        {podeConsultarConfiguracoesGerais && configuracoesCarregadas && (
+          <fieldset className="min-w-0" disabled={!podeAlterarConfiguracoesGerais || salvando}>
           <Card className="p-4">
           <div className="mb-4 flex items-start gap-3">
             <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
@@ -723,10 +723,12 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-comissao">
                 Comissão padrão
               </Label>
+              {mensagemCampo("comercial.comissao_padrao")}
 
               <div className="relative">
                 <Input
                   id="config-comissao"
+                  {...validacao("comercial.comissao_padrao")}
                   value={
                     configuracoes
                       .comercial
@@ -761,10 +763,12 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-desconto">
                 Limite de desconto
               </Label>
+              {mensagemCampo("comercial.limite_desconto")}
 
               <div className="relative">
                 <Input
                   id="config-desconto"
+                  {...validacao("comercial.limite_desconto")}
                   value={
                     configuracoes
                       .comercial
@@ -789,14 +793,16 @@ export function ConfiguracoesPage() {
 
               <p className="text-muted-foreground text-[11px]">
                 Limite máximo permitido em vendas à vista.
-                Gerentes e administradores podem alterar este valor.
+                Somente administradores podem alterar este valor.
               </p>
             </div>
           </div>
         </Card>
+        </fieldset>
         )}
 
-        {podeAlterarConfiguracoesGerais && (
+        {podeConsultarConfiguracoesGerais && configuracoesCarregadas && (
+          <fieldset className="min-w-0" disabled={!podeAlterarConfiguracoesGerais || salvando}>
           <Card className="p-4">
           <div className="mb-4 flex items-start gap-3">
             <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
@@ -822,9 +828,11 @@ export function ConfiguracoesPage() {
                 Dia de pagamento das
                 comissões
               </Label>
+              {mensagemCampo("financeiro.dia_pagamento_comissao")}
 
               <Input
                 id="config-dia-comissao"
+                {...validacao("financeiro.dia_pagamento_comissao")}
                 type="number"
                 min={1}
                 max={31}
@@ -852,13 +860,15 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-prazo-parcela">
                 Primeira parcela
               </Label>
+              {mensagemCampo("financeiro.prazo_primeira_parcela")}
 
               <div className="relative">
                 <Input
                   id="config-prazo-parcela"
+                  {...validacao("financeiro.prazo_primeira_parcela")}
                   type="number"
-                  min={1}
-                  max={180}
+                  min={0}
+                  max={365}
                   value={
                     configuracoes
                       .financeiro
@@ -885,9 +895,12 @@ export function ConfiguracoesPage() {
             </div>
           </div>
         </Card>
+        </fieldset>
         )}
 
-        <Card className="p-4">
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <fieldset className="min-w-0" disabled={salvando || salvandoSenha}><Card className="p-4">
           <div className="mb-4 flex items-start gap-3">
             <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
               <UserRound className="text-muted-foreground size-4" />
@@ -911,9 +924,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-conta-nome">
                 Nome de exibição
               </Label>
+              {mensagemCampo("nome")}
 
               <Input
                 id="config-conta-nome"
+                {...validacao("nome")}
                 value={nomeConta}
                 onChange={(e) =>
                   alterarNomeConta(
@@ -928,9 +943,11 @@ export function ConfiguracoesPage() {
               <Label htmlFor="config-conta-email">
                 E-mail
               </Label>
+              {mensagemCampo("email")}
 
               <Input
                 id="config-conta-email"
+                {...validacao("email")}
                 type="email"
                 value={emailConta}
                 onChange={(e) =>
@@ -1002,10 +1019,12 @@ export function ConfiguracoesPage() {
                     <Label htmlFor="senha-atual">
                       Senha atual
                     </Label>
+                    {mensagemCampo("senha_atual")}
 
                     <div className="relative">
                       <Input
                         id="senha-atual"
+                        {...validacao("senha_atual")}
                         type={
                           mostrarSenhaAtual
                             ? "text"
@@ -1014,12 +1033,7 @@ export function ConfiguracoesPage() {
                         value={
                           senhaAtual
                         }
-                        onChange={(e) =>
-                          setSenhaAtual(
-                            e.target
-                              .value
-                          )
-                        }
+                        onChange={(e) => { setSenhaAtual(e.target.value); limparErro("senha_atual") }}
                         autoComplete="current-password"
                         className="pr-10"
                       />
@@ -1053,10 +1067,12 @@ export function ConfiguracoesPage() {
                       <Label htmlFor="nova-senha">
                         Nova senha
                       </Label>
+                      {mensagemCampo("nova_senha")}
 
                       <div className="relative">
                         <Input
                           id="nova-senha"
+                          {...validacao("nova_senha")}
                           type={
                             mostrarNovaSenha
                               ? "text"
@@ -1065,12 +1081,7 @@ export function ConfiguracoesPage() {
                           value={
                             novaSenha
                           }
-                          onChange={(e) =>
-                            setNovaSenha(
-                              e.target
-                                .value
-                            )
-                          }
+                          onChange={(e) => { setNovaSenha(e.target.value); limparErro("nova_senha") }}
                           autoComplete="new-password"
                           className="pr-10"
                         />
@@ -1179,9 +1190,9 @@ export function ConfiguracoesPage() {
               )}
             </div>
           </div>
-        </Card>
+        </Card></fieldset>
 
-        <Card className="p-4 xl:col-span-2">
+        <Card className="min-w-0 p-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">

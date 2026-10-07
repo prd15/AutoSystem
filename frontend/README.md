@@ -11,10 +11,14 @@ do macOS: vai rodar em qualquer navegador e sistema, servida pelo back-end Sprin
 
 ## Integração com o back-end
 
-As funções HTTP tipadas, uma por endpoint, estão em `src/api` (ver `src/api/README.md`, com o mapa método do store → endpoint). Todo acesso a dados passa por `src/data/store.ts`, que hoje guarda o estado em memória e
-expõe métodos com os mesmos nomes dos endpoints (`listarVeiculos`, `criarVeiculo`,
-`registrarVenda`, `indicadores`…). Para ligar ao Spring Boot, cada método vira um `fetch`
-em `/api/...`; as telas não mudam.
+As funções HTTP tipadas estão em `src/api` (ver `src/api/README.md`). Autenticação,
+conta, senha, Configurações e todos os dados de negócio usam a API/PostgreSQL.
+O store de exemplo foi removido; rótulos e opções estáticas ficam em `src/lib/opcoes.ts`.
+A sessão é validada em `GET /api/auth/eu` após recarregar. Senhas são enviadas somente
+nos formulários e não são persistidas no navegador. As chaves antigas de usuários,
+sessão e Configurações são descartadas; o tema (`autosystem.tema`) permanece local.
+Se o logout não puder ser confirmado no servidor, a tela informa que apenas a saída
+local foi concluída e que recarregar pode restaurar a sessão.
 
 Em desenvolvimento o Vite já faz proxy de `/api` para `http://localhost:8080` (troque com a
 variável `VITE_API_URL`), então não há CORS. Em produção, o build do Maven (`./mvnw package`, na
@@ -30,8 +34,11 @@ cd frontend && npm install && npm run dev
 Abre em http://localhost:5174. O login e as telas já ligadas à API precisam do back-end no ar em
 `http://localhost:8080`; na raiz do projeto:
 `./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev` (ver o `README.md` da raiz).
-As telas que ainda não foram ligadas usam dados de exemplo em memória, que o botão de restaurar na
-barra lateral recarrega. Build de produção: `npm run build`.
+Todas as telas de negócio precisam da API. Os dados de exemplo de desenvolvimento são
+persistidos pelo backend no PostgreSQL. Build de produção: `npm run build`.
+
+Validações: `npm run typecheck`, `npm run lint`, `npm test` e `npm run build`.
+No PowerShell com scripts bloqueados, use `npm.cmd`.
 
 ## Stack
 
@@ -58,7 +65,8 @@ mover para `src/components/ui` e trocar `from "cn"` por `from "@/lib/utils"`.
 | `#/vendas` | Período (este mês, 30 d, 90 d, tudo, personalizado), indicadores do período, histórico com diferença entre tabela e valor negociado |
 | `#/clientes` | Listagem com compras, total gasto e última compra; cadastro com CPF validado e máscaras |
 | `#/financeiro` | Três áreas em controle segmentado. **Fluxo de caixa**: entradas, saídas, saldo e pendências do período, gráfico entradas × saídas × saldo mensal, saídas por categoria, lançamentos com busca/tipo/situação/categoria, quitação rápida por forma de pagamento. **Comissões**: 1,5% sobre a venda, geradas automaticamente ao vender, por vendedor com pagamento em lote ou individual. **Financiamentos**: contratos com progresso das parcelas, próxima parcela, atraso; simulador Tabela Price com registro de contrato |
-| demais | Oficina, Test drive, Relatórios e Configurações aparecem como "em breve", com o que está previsto |
+| `#/funcionarios`, `#/consorcios`, `#/financiamentos`, `#/relatorios` | Cadastros e consultas pela API, com permissões por perfil |
+| `#/configuracoes` | Dados da loja consultáveis por todos e editáveis somente por Admin; conta/senha pelo servidor e tema local |
 
 Ações globais: `Ctrl+K` (`⌘K` no Mac) abre a paleta (navegar, cadastrar veículo, registrar venda,
 novo cliente, trocar tema, pular para um veículo pelo nome ou placa).
@@ -82,7 +90,7 @@ novo cliente, trocar tema, pular para um veículo pelo nome ou placa).
 
 ## Financeiro — modelo
 
-Duas tabelas novas em `store.ts`, sem tocar nas do escopo:
+Dados persistidos pelo backend:
 
 | Tabela | Campos |
 |---|---|
@@ -99,8 +107,8 @@ Regras:
 5. Custo de aquisição do veículo é um lançamento de saída vinculado (`compra_veiculo`),
    disponível para calcular margem por venda no futuro.
 
-Cálculo de parcela em `lib/financeiro.ts` (`simular`, Tabela Price) e no store
-(`parcelaPrice`).
+Simulações e parcelas contratuais vêm da API de financiamentos; o servidor calcula a Tabela Price.
+Helpers em `lib/financeiro.ts` formatam os valores e derivam informações de apresentação.
 
 ## Design system
 
@@ -134,7 +142,7 @@ src/
     ui/                 shadcn
     app-shell.tsx       janela, barra lateral, toolbar
     command-palette.tsx ⌘K
-  data/store.ts         estado em memória + regras de negócio (espelha os endpoints)
+  lib/opcoes.ts        rótulos e opções estáticas independentes da API
   lib/format.ts         moeda, data, número em pt-BR; máscaras
   api/                cliente HTTP e funções por endpoint (docs/04)
   lib/financeiro.ts     simulação Price, próxima parcela, percentual
@@ -154,7 +162,6 @@ src/
 
 ## Próximos passos
 
-- Trocar `store.ts` por chamadas HTTP aos endpoints do escopo
 - Paginação da tabela quando o estoque passar de algumas dezenas
 - Arrastar cartões entre colunas do quadro para mudar status
 - Módulos "em breve" conforme priorização do time

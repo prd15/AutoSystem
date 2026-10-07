@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge"
-import { ROTULO_STATUS, type Status } from "@/data/store"
+import { ROTULO_STATUS } from "@/lib/opcoes"
+import type { Status } from "@/api/tipos"
 import { cn } from "@/lib/utils"
 
 const VARIANTE: Record<Status, "success" | "warning" | "neutral"> = {

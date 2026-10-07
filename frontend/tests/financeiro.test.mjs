@@ -73,6 +73,7 @@ function carregar(arquivo, mocks = {}, globais = {}) {
   const exports = {}
   const require = nome => {
     if (mocks[nome]) return mocks[nome]
+    if (nome === "@/api/veiculos") return { EVENTO_VEICULOS_ATUALIZADOS: "autosystem:veiculos-atualizados" }
     if (nome === "react/jsx-runtime") return { jsx, jsxs: jsx }
     if (nome.startsWith("@/components/") || nome.startsWith("@/features/") || nome === "lucide-react") return new Proxy({}, { get: (_, prop) => prop })
     throw new Error(`Import sem mock: ${nome}`)
@@ -98,7 +99,7 @@ test("clientes reais mantêm endpoints, filtros e payloads financeiros", async (
   const api = Object.fromEntries(["get", "post", "patch"].map(metodo => [metodo, (...args) => { pedidos.push([metodo, ...args]); return Promise.resolve({}) }]))
   const financeiro = carregar("api/financeiro.ts", { "./client": { api } }).financeiroApi
   const funcionarios = carregar("api/funcionarios.ts", { "./client": { api } }).funcionariosApi
-  const veiculos = carregar("api/veiculos.ts", { "./client": { api } }).veiculosApi
+  const veiculos = carregar("api/veiculos.ts", { "./client": { api }, "./sessao": sessao }).veiculosApi
   const consorcios = carregar("api/consorcios.ts", { "./client": { api } }).consorciosApi
   const signal = new AbortController().signal
   await financeiro.comissoes.listar({ de: "2026-10-01", ate: "2026-10-31" }, signal)
@@ -429,7 +430,7 @@ test("container omite contagens desconhecidas e diálogos/fluxo invalidam leitur
   assert.equal(fluxoAtual.props.versaoDados, 2)
 })
 
-test("app-shell usa resumo API, omite badge em loading/erro e mantém demais usos do store", async () => {
+test("app-shell usa resumo API e omite badge financeiro em loading/erro", async () => {
   const runtime = hooks(), resumo = pronta({ pendentes: 17 }); let retries = 0
   resumo.recarregar = async () => { retries++ }
   const modulo = carregar("components/app-shell.tsx", {
@@ -440,7 +441,7 @@ test("app-shell usa resumo API, omite badge em loading/erro e mantém demais uso
     "@/features/financeiro/resumo-financeiro-context": { ResumoFinanceiroProvider: "ResumoFinanceiroProvider", useResumoFinanceiro: () => resumo },
     "@/features/consorcios/use-consorcios": { useConsorcios: () => ({ consorcios: [], carregado: true }) },
     "@/features/vendas/vendas-context": { useVendas: () => ({ indicadores: null }) },
-    "@/data/store": { useEstado() {}, store: { indicadores: () => ({ reservados: 0 }), clientes: () => [], resumoFinanceiro() { assert.fail("Store financeiro legado acessado") } } },
+    "./use-contagem-clientes": { useContagemClientes: () => ({ total: undefined }) },
     "@/lib/utils": { cn: () => "" }, "@/lib/plataforma": { teclaMod: () => "Ctrl" }, sonner: { toast: {} },
   })
   let tree

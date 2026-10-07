@@ -1,6 +1,7 @@
 export { api, ApiError, EVENTO_SESSAO_INVALIDA } from "./client"
 export * from "./tipos"
 export { authApi } from "./auth"
+export { configuracoesApi } from "./configuracoes"
 export { veiculosApi } from "./veiculos"
 export { clientesApi } from "./clientes"
 export { vendasApi } from "./vendas"

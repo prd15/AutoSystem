@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { ApiError } from "@/api/client"
 import { financeiroApi } from "@/api/financeiro"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import type { FinanciamentoDTO } from "@/api/tipos"
 import { atualizarFinanciamentos, mensagemErro } from "./use-financiamentos"
 
@@ -31,11 +32,16 @@ export function usePagamentosParcela() {
 
 /** Consulta o resultado sem repetir o PATCH. Falhas mantêm a trava. */
 export async function reconciliarPagamento(id: number): Promise<FinanciamentoDTO | null> {
+  const origem = geracaoDaSessao()
   const anterior = pagamentos.get(id)
   if (!anterior || anterior.fase === "pendente" || anterior.fase === "reconciliando") return null
   publicar(id, { ...anterior, fase: "reconciliando" })
   try {
     const contratos = await financeiroApi.financiamentos.listar()
+    if (!pertenceASessaoAtual(origem)) {
+      publicar(id, { ...anterior, fase: "incerto" })
+      return null
+    }
     const contrato = contratos.find((f) => f.id === id)
     if (!contrato) throw new Error("Financiamento não encontrado na consulta. O pagamento permanece bloqueado.")
     const contagemConfirmada = contrato.parcelas_pagas >= anterior.minimoConfirmado
@@ -50,11 +56,13 @@ export async function reconciliarPagamento(id: number): Promise<FinanciamentoDTO
     return contrato
   } catch (e) {
     publicar(id, { ...anterior, fase: "incerto", erro: mensagemErro(e) })
+    if (!pertenceASessaoAtual(origem)) return null
     throw e
   }
 }
 
 export async function pagarParcela(contrato: FinanciamentoDTO): Promise<FinanciamentoDTO | null> {
+  const origem = geracaoDaSessao()
   const anterior = pagamentos.get(contrato.id)
   if (anterior && (anterior.fase !== "confirmado" || contrato.parcelas_pagas < anterior.minimoConfirmado)) {
     atualizarFinanciamentos()
@@ -73,11 +81,15 @@ export async function pagarParcela(contrato: FinanciamentoDTO): Promise<Financia
   } catch (e) {
     const rejeitado = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408
     publicar(contrato.id, { ...estado, fase: "incerto", resultadoIncerto: !rejeitado, erro: mensagemErro(e) })
+    if (!pertenceASessaoAtual(origem)) return null
     try { await reconciliarPagamento(contrato.id) } catch { /* Reconciliação falhou: a trava permanece. */ }
     throw e
   }
   publicar(contrato.id, { ...estado, fase: "incerto", minimoConfirmado: pago.parcelas_pagas, resultadoIncerto: false })
+  // A trava pertence ao contrato: mantê-la até confirmação, mas não publicar sucesso
+  // nem iniciar leituras/eventos em nome de uma sessão que já terminou.
+  if (!pertenceASessaoAtual(origem)) return null
   atualizarFinanciamentos()
   try { await reconciliarPagamento(contrato.id) } catch { /* PATCH confirmado, mas leitura falhou: verificar antes de pagar outra. */ }
-  return pago
+  return pertenceASessaoAtual(origem) ? pago : null
 }

@@ -1,5 +1,15 @@
 import { api } from "./client"
 import type { FiltroVeiculos, ListaVeiculosDTO, VeiculoDTO, VeiculoEntrada } from "./tipos"
+import { geracaoDaSessao, pertenceASessaoAtual } from "./sessao"
+
+export const EVENTO_VEICULOS_ATUALIZADOS = "autosystem:veiculos-atualizados"
+function notificarEstoque<T>(pedido: Promise<T>) {
+  const origem = geracaoDaSessao()
+  return pedido.then(dados => {
+    if (pertenceASessaoAtual(origem) && typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_VEICULOS_ATUALIZADOS))
+    return dados
+  })
+}
 
 /** Equivalentes no protótipo: store.listarVeiculos, obterVeiculo, marcas, criarVeiculo, atualizarVeiculo, excluirVeiculo, veiculosVendaveis. */
 export const veiculosApi = {
@@ -17,11 +27,11 @@ export const veiculosApi = {
   vendaveis: (signal?: AbortSignal) => api.get<VeiculoDTO[]>("/veiculos/vendaveis", undefined, signal),
 
   /** POST /api/veiculos — 201 · 422 campos · 409 placa duplicada. */
-  criar: (dados: VeiculoEntrada) => api.post<VeiculoDTO>("/veiculos", dados),
+  criar: (dados: VeiculoEntrada) => notificarEstoque(api.post<VeiculoDTO>("/veiculos", dados)),
 
   /** PUT /api/veiculos/{id} — 200 · 404 · 422 · 409. */
-  atualizar: (id: number, dados: VeiculoEntrada) => api.put<VeiculoDTO>(`/veiculos/${id}`, dados),
+  atualizar: (id: number, dados: VeiculoEntrada) => notificarEstoque(api.put<VeiculoDTO>(`/veiculos/${id}`, dados)),
 
   /** DELETE /api/veiculos/{id} — 204 · 409 quando há venda (ApiError.dados traz a venda). */
-  excluir: (id: number) => api.delete(`/veiculos/${id}`),
+  excluir: (id: number) => notificarEstoque(api.delete(`/veiculos/${id}`)),
 }

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   Eye,
   EyeOff,
@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
 export function LoginPage() {
-  const { entrar } = useAuth()
+  const { entrar, avisoLogout, transicaoPendente, logoutIncerto, confirmarSaida } = useAuth()
+  const submissao = useRef(false)
 
   const [email, setEmail] =
     useState("")
@@ -35,6 +36,7 @@ export function LoginPage() {
     evento: React.FormEvent
   ) => {
     evento.preventDefault()
+    if (submissao.current || transicaoPendente || logoutIncerto) return
 
     if (!email.trim()) {
       toast.error(
@@ -50,6 +52,7 @@ export function LoginPage() {
       return
     }
 
+    submissao.current = true
     setCarregando(true)
 
     const resultado = await entrar(
@@ -58,6 +61,7 @@ export function LoginPage() {
     )
 
     setCarregando(false)
+    submissao.current = false
 
     if (!resultado.sucesso) {
       toast.error(
@@ -91,7 +95,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <Card className="p-6">
+        <Card className="gap-4 p-6">
           <div>
             <h2 className="text-lg font-semibold tracking-[-0.02em]">
               Acessar sistema
@@ -106,7 +110,7 @@ export function LoginPage() {
 
           <form
             onSubmit={fazerLogin}
-            className="mt-6 space-y-4"
+            className="flex flex-col gap-4"
           >
             <div className="space-y-1.5">
               <Label
@@ -190,7 +194,7 @@ export function LoginPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={carregando}
+              disabled={carregando || transicaoPendente || logoutIncerto}
             >
               <LogIn className="size-4" />
 
@@ -200,24 +204,8 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <div className="bg-muted/60 mt-5 rounded-lg border p-3">
-            <p className="text-[12px] font-medium">
-              Acesso inicial
-            </p>
-
-            <p className="text-muted-foreground mt-1 text-[11px] leading-relaxed">
-              Use o e-mail de um
-              funcionário ativo
-              cadastrado no sistema.
-              A senha inicial do
-              protótipo é
-              <span className="text-foreground font-medium">
-                {" "}
-                123456
-              </span>
-              .
-            </p>
-          </div>
+          {avisoLogout && <p role="status" className="text-muted-foreground mt-5 text-sm">{avisoLogout}</p>}
+          {logoutIncerto && <Button type="button" variant="outline" className="mt-3 w-full" disabled={transicaoPendente} onClick={() => void confirmarSaida()}>Verificar saída no servidor</Button>}
         </Card>
 
         <p className="text-muted-foreground mt-4 text-center text-[11px]">

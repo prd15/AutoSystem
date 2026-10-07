@@ -266,7 +266,10 @@ export function AppProvider({
 
   const [rota, setRota] =
     useState<Rota>(
-      rotaDoHash
+      () => {
+        const inicial = rotaDoHash()
+        return podeAcessarRota(perfil, inicial) ? inicial : "visao-geral"
+      }
     )
 
   const [paleta, setPaleta] =
@@ -433,7 +436,7 @@ export function AppProvider({
   const valor =
     useMemo<Contexto>(
       () => ({
-        rota,
+        rota: podeAcessar(rota) ? rota : "visao-geral",
         navegar,
         podeAcessar,
         rotasPermitidas,
