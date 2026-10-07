@@ -23,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -50,6 +51,10 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
     UsuarioRepository usuarioRepository;
     @Autowired
     PasswordEncoder passwordEncoder;
+    // "Hoje" do mesmo Clock (America/Sao_Paulo) do servico: com LocalDate.now() do sistema, das 21h
+    // a meia-noite de Brasilia o runner em UTC ja esta no dia seguinte e a venda volta 422 (data futura).
+    @Autowired
+    Clock clock;
 
     private Cliente cliente;
     private Long vendaDoAlan;
@@ -243,7 +248,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Beatriz Ramos","valor_venda":100000.00,
                                  "data_venda":"%s","financiamento":{"banco":"Itaú","valor_veiculo":100000.00,
                                  "entrada":20000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"2026-10-05"}}"""
-                                .formatted(veiculoId, cliente.getId(), LocalDate.now())))
+                                .formatted(veiculoId, cliente.getId(), LocalDate.now(clock))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"))
                 .andExpect(jsonPath("$.venda.financiamento.vendedor").value("Alan Ferreira"));
@@ -265,7 +270,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
         return """
                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"%s","valor_venda":100000.00,
                  "data_venda":"%s","forma_pagamento":"avista"}"""
-                .formatted(veiculoId, cliente.getId(), vendedor, LocalDate.now());
+                .formatted(veiculoId, cliente.getId(), vendedor, LocalDate.now(clock));
     }
 
     private MockHttpSession login(String email) throws Exception {
