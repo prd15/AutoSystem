@@ -4,6 +4,17 @@ Sistema web de gestão para concessionárias de veículos, desenvolvido para cen
 
 É um **monólito**: o front-end (React) é servido pelo próprio back-end (Java + Spring Boot), que expõe a API em `/api` e grava em PostgreSQL. Um único JAR sobe a tela e a API.
 
+## Equipe
+
+| Integrante | Papel |
+|---|---|
+| Pedro | Product Owner (P.O.) |
+| Newton | Scrum Master |
+| Fernando | UX |
+| Gustavo | Quality Assurance (QA) |
+| Lucas | Back-end |
+| Thai | Front-end |
+
 ## Como rodar
 
 Pré-requisitos: **JDK 21** e **Docker** ligado. Para rodar não é preciso ter Node.js instalado (o Maven baixa o que usa); Node.js 24 só é necessário para desenvolver o front.
