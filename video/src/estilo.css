@@ -1,0 +1,141 @@
+/*
+ * Tema do vídeo: identidade "AutoSystem · Aqua · Design System 03" do Figma
+ * (Foundations, tema Dark). Os nomes dos tokens são os mesmos do front
+ * (frontend/src/index.css), então os componentes importados de lá pegam estas
+ * cores sem mudança. O index.css do front não é importado direto porque o
+ * @import "tailwindcss" dele só resolve com o node_modules do front instalado.
+ */
+@import "tailwindcss";
+
+@source "./";
+@source "../../frontend/src/components";
+@source "../../frontend/src/lib";
+
+:root {
+  --radius: 0.625rem;
+
+  /* Marca */
+  --azul-principal: #0361f5;
+  --azul-apoio: #1496fc;
+  --azul-marinho: #101828;
+  --branco: #fdfdfd;
+
+  /* Tema Dark */
+  --background: #151719;
+  --foreground: #f5f7fa;
+  --card: #23262b;
+  --card-foreground: #f5f7fa;
+  --popover: #23262b;
+  --popover-foreground: #f5f7fa;
+  --primary: var(--azul-principal);
+  --primary-foreground: var(--branco);
+  --secondary: #2c3036;
+  --secondary-foreground: #e6e8ec;
+  --muted: #2c3036;
+  --muted-foreground: #9ca3af;
+  --accent: rgb(255 255 255 / 0.07);
+  --accent-foreground: #f5f7fa;
+  --destructive: #ff0004;
+  --destructive-foreground: var(--branco);
+  --border: #34383f;
+  --input: #34383f;
+  --ring: var(--azul-principal);
+
+  /* Estados (Sucesso #22C55E; Reservado: fundo #4F3005, texto #FFBE4D, ponto #FFA714) */
+  --success: rgb(34 197 94 / 0.16);
+  --success-foreground: #4ade80;
+  --success-solid: #22c55e;
+  --warning: #4f3005;
+  --warning-foreground: #ffbe4d;
+  --warning-solid: #ffa714;
+  --neutral: #2c3036;
+  --neutral-foreground: #9ca3af;
+  --neutral-solid: #8f99aa;
+  --info: rgb(46 145 255 / 0.1);
+  --info-foreground: #6cb4ff;
+
+  --sidebar: #1a1d21;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-accent: rgb(255 255 255 / 0.08);
+  --sidebar-border: #34383f;
+
+  --chart-1: var(--azul-principal);
+  --chart-2: #22c55e;
+  --chart-3: #ffa714;
+
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 6px rgb(0 0 0 / 0.3), 0 8px 24px -8px rgb(0 0 0 / 0.5);
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 40px -8px rgb(0 0 0 / 0.6);
+  --shadow-window: 0 0 0 1px rgb(255 255 255 / 0.14), 0 40px 120px -20px rgb(0 0 0 / 0.8);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-solid: var(--success-solid);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-solid: var(--warning-solid);
+  --color-neutral: var(--neutral);
+  --color-neutral-foreground: var(--neutral-foreground);
+  --color-neutral-solid: var(--neutral-solid);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-marinho: var(--azul-marinho);
+  --color-apoio: var(--azul-apoio);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-window: var(--shadow-window);
+
+  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@utility hairline {
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+@utility glass {
+  background: rgb(35 38 43 / 0.82);
+  backdrop-filter: saturate(180%) blur(20px);
+}
