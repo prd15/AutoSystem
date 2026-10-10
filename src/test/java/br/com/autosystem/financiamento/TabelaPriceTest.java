@@ -2,6 +2,8 @@ package br.com.autosystem.financiamento;
 
 import br.com.autosystem.financiamento.dto.SimulacaoResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 
@@ -55,8 +57,9 @@ class TabelaPriceTest {
 
         assertThat(sim.financiado()).isEqualByComparingTo("84500.00");
         assertThat(sim.parcela()).isEqualByComparingTo(centavos(parcela));
-        assertThat(sim.total()).isEqualByComparingTo(centavos(parcela * 48));
-        assertThat(sim.juros()).isEqualByComparingTo(centavos(parcela * 48 - 84500));
+        // Total e juros pela parcela já arredondada, como o contrato grava (QA #53).
+        assertThat(sim.total()).isEqualByComparingTo(centavos(parcela).multiply(BigDecimal.valueOf(48)));
+        assertThat(sim.juros()).isEqualByComparingTo(sim.total().subtract(new BigDecimal("84500.00")));
         assertThat(sim.cetAnual().doubleValue()).isCloseTo(Math.pow(1.0189, 12) - 1, within(0.000001));
 
         assertThat(sim.tabela()).hasSize(48);
@@ -66,5 +69,52 @@ class TabelaPriceTest {
         assertThat(primeira.amortizacao()).isEqualByComparingTo(centavos(parcela - 84500 * 0.0189));
         // A última parcela zera o saldo (nunca fica negativo).
         assertThat(sim.tabela().get(47).saldo()).isEqualByComparingTo("0.00");
+    }
+
+    // QA #53: simulação e contrato com os mesmos valores tinham total diferente em R$ 0,04
+    // (simulação 85.294,84; contrato 85.294,80). Agora os dois usam a parcela arredondada × n.
+    @Test
+    void simular_casoDoQa_totalIgualAoDoContrato() {
+        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("100000.00"), new BigDecimal("20000.00"),
+                12, new BigDecimal("0.01"));
+
+        assertThat(sim.parcela()).isEqualByComparingTo("7107.90");
+        assertThat(sim.total()).isEqualByComparingTo("85294.80");
+        assertThat(sim.juros()).isEqualByComparingTo("5294.80");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "100000.00, 20000.00, 12, 0.01",
+            "109500.00, 25000.00, 48, 0.0189",
+            "150000.00, 30000.00, 72, 0.0215",
+            "90000.00, 10000.00, 72, 0.0099",
+            "100000.00, 0.00, 48, 0",
+            "50000.00, 5000.00, 12, 0"
+    })
+    void simular_parcelaETotalBatemComOContrato(String valor, String entrada, int n, String taxa) {
+        BigDecimal financiado = new BigDecimal(valor).subtract(new BigDecimal(entrada));
+        BigDecimal i = new BigDecimal(taxa);
+        BigDecimal parcelaContrato = TabelaPrice.parcelaDoContrato(financiado, i, n);
+        BigDecimal totalContrato = TabelaPrice.totalDoContrato(parcelaContrato, n);
+
+        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal(valor), new BigDecimal(entrada), n, i);
+
+        assertThat(sim.parcela()).isEqualByComparingTo(parcelaContrato);
+        assertThat(sim.total()).isEqualByComparingTo(totalContrato);
+        assertThat(sim.juros()).isEqualByComparingTo(totalContrato.subtract(financiado).max(BigDecimal.ZERO));
+        assertThat(sim.tabela()).hasSize(n);
+        assertThat(sim.tabela()).allSatisfy(linha -> assertThat(linha.parcela()).isEqualByComparingTo(parcelaContrato));
+        assertThat(sim.tabela().get(n - 1).saldo()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void simular_taxaZero_arredondamentoNaoGeraJurosNegativos() {
+        // 100.000 / 48 = 2.083,33 -> total 99.999,84 (o mesmo que o contrato grava); juros ficam 0.
+        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("100000.00"), BigDecimal.ZERO, 48, BigDecimal.ZERO);
+
+        assertThat(sim.parcela()).isEqualByComparingTo("2083.33");
+        assertThat(sim.total()).isEqualByComparingTo("99999.84");
+        assertThat(sim.juros()).isEqualByComparingTo("0.00");
     }
 }

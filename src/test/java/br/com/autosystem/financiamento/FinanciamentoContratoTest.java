@@ -220,6 +220,7 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.financiado").value(84500.00))
                 .andExpect(jsonPath("$.parcela").value(parcela.doubleValue()))
+                .andExpect(jsonPath("$.total").value(TabelaPrice.totalDoContrato(parcela, 48).doubleValue()))
                 .andExpect(jsonPath("$.cet_anual").isNumber())
                 .andExpect(jsonPath("$.tabela.length()").value(48))
                 .andExpect(jsonPath("$.tabela[0].n").value(1))
