@@ -102,10 +102,17 @@ public class VeiculoService {
     public VeiculoResponse atualizar(Long id, VeiculoRequest req) {
         Veiculo veiculo = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
+        boolean temVenda = vendaRepository.findByVeiculoId(id).isPresent();
         // Regra: veiculo com venda registrada nao volta ao estoque -> so pode continuar 'vendido'.
-        if (req.status() != StatusVeiculo.VENDIDO && vendaRepository.findByVeiculoId(id).isPresent()) {
+        if (req.status() != StatusVeiculo.VENDIDO && temVenda) {
             throw new BusinessException(
                     "Este veículo possui uma venda registrada e não pode voltar ao estoque.");
+        }
+        // E o inverso: sem venda registrada o veiculo nao vira 'vendido' pela edicao (mesma regra do
+        // cadastro). 'vendido' so vem do registro da venda (POST /api/vendas).
+        if (req.status() == StatusVeiculo.VENDIDO && !temVenda) {
+            throw new ValidacaoException("status",
+                    "Um veículo só pode ficar vendido pelo registro de uma venda.");
         }
         aplicar(req, veiculo);
         validarPlacaDisponivel(veiculo.getPlaca(), id);

@@ -128,6 +128,10 @@ Respostas: `201` com o veículo criado (inclui os três campos, também no envel
 ### `PUT /api/veiculos/{id}`
 
 Mesmos campos. `200` · `404` · `422` · `409`.
+`status` `vendido` só é aceito quando o veículo já tem venda registrada (manter o status na edição);
+sem venda → `422` com `campos.status` "Um veículo só pode ficar vendido pelo registro de uma venda."
+e nada é gravado. Veículo com venda e `status` ≠ `vendido` → `409` "Este veículo possui uma venda
+registrada e não pode voltar ao estoque.".
 
 ### `DELETE /api/veiculos/{id}`
 
