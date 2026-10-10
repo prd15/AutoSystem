@@ -150,12 +150,17 @@ parcela = principal × i / (1 − (1 + i)^−n)          i = taxa mensal em fra�
 juros da parcela k     = saldo devedor × i
 amortização da parcela = parcela − juros
 saldo                  = saldo − amortização
-total pago             = parcela × n
-juros totais           = total − principal
+total pago             = parcela (arredondada, 2 casas) × n
+juros totais           = total − principal (nunca negativo)
 CET anual aproximado   = (1 + i)^12 − 1
 ```
 
 Quando a taxa é zero, a parcela é `principal / n` (evita divisão por zero).
+
+Simulação e contrato usam o **mesmo** total: a parcela arredondada para 2 casas vezes `n`
+(QA #53; antes a simulação multiplicava a parcela sem arredondar e o total diferia do contrato em
+centavos). Com taxa zero o arredondamento pode deixar o total alguns centavos abaixo do principal
+(100.000 / 48 → 2.083,33 × 48 = 99.999,84); nesse caso os juros ficam em 0.
 
 O simulador mostra as 5 primeiras linhas da tabela de amortização. A próxima parcela de um
 contrato é `inicio + parcelas_pagas` meses, preservando o dia quando o mês seguinte tem
