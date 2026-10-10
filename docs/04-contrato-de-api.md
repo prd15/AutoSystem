@@ -542,6 +542,9 @@ Simulação — corpo `{valor_veiculo, entrada, parcelas, taxa_mensal}`, mesmas 
 financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
 `{financiado, parcela, total, juros, cet_anual, tabela: [{n, parcela, juros, amortizacao, saldo}]}`
 com **todas** as parcelas (a tela mostra as 5 primeiras); `cet_anual` ≈ (1+i)^12 − 1, em fração.
+`parcela` e `total` são os mesmos que o `POST /api/financiamentos` grava em `valor_parcela` e
+`valor_total_financiamento` (parcela com 2 casas; total = parcela × n); `juros` = total − financiado,
+nunca negativo.
 
 ### Consórcios
 
