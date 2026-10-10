@@ -43,7 +43,9 @@ final class TabelaPrice {
     }
 
     // lib/financeiro.ts#simular: financiado = max(0, valor − entrada); tabela linha a linha com a
-    // parcela exata; saldo nunca negativo; juros = total − financiado; CET ≈ (1+i)^12 − 1.
+    // parcela exata; saldo nunca negativo; CET ≈ (1+i)^12 − 1. Total e juros saem da parcela do
+    // contrato (arredondada × n), para a simulação mostrar o mesmo total que o contrato grava
+    // (QA #53). Juros = total − financiado, nunca negativo (taxa 0 pode perder centavos no arredondamento).
     static SimulacaoResponse simular(BigDecimal valorVeiculo, BigDecimal entrada, int n, BigDecimal taxa) {
         BigDecimal financiado = valorVeiculo.subtract(entrada).max(BigDecimal.ZERO);
         BigDecimal parcela = parcela(financiado, taxa, n);
@@ -57,9 +59,11 @@ final class TabelaPrice {
             tabela.add(new SimulacaoResponse.Linha(k, dinheiro(parcela), dinheiro(juros), dinheiro(amortizacao), dinheiro(saldo)));
         }
 
-        BigDecimal total = parcela.multiply(BigDecimal.valueOf(n), MC);
+        BigDecimal parcelaDoContrato = dinheiro(parcela);
+        BigDecimal total = totalDoContrato(parcelaDoContrato, n);
+        BigDecimal juros = total.subtract(financiado).max(BigDecimal.ZERO);
         BigDecimal cetAnual = BigDecimal.ONE.add(taxa).pow(12, MC).subtract(BigDecimal.ONE);
-        return new SimulacaoResponse(dinheiro(financiado), dinheiro(parcela), dinheiro(total),
-                dinheiro(total.subtract(financiado)), cetAnual.setScale(6, RoundingMode.HALF_UP), tabela);
+        return new SimulacaoResponse(dinheiro(financiado), parcelaDoContrato, total,
+                dinheiro(juros), cetAnual.setScale(6, RoundingMode.HALF_UP), tabela);
     }
 }
