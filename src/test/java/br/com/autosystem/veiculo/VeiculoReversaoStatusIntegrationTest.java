@@ -7,6 +7,8 @@ import br.com.autosystem.venda.FormaPagamentoVenda;
 import br.com.autosystem.venda.VendaService;
 import br.com.autosystem.venda.dto.VendaRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -21,7 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Ponta a ponta: um veiculo com venda registrada nao volta ao estoque (PUT para 'disponivel' -> 409),
-// e o status permanece 'vendido' (para os indicadores continuarem corretos).
+// e o status permanece 'vendido' (para os indicadores continuarem corretos). E o inverso: sem venda,
+// o PUT nao marca o veiculo como 'vendido' (422) e o status anterior fica no banco.
 @AutoConfigureMockMvc(addFilters = false)
 class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
 
@@ -35,6 +38,10 @@ class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
     VendaService vendaService;
 
     private Long novoVeiculoDisponivel() {
+        return novoVeiculo(StatusVeiculo.DISPONIVEL);
+    }
+
+    private Long novoVeiculo(StatusVeiculo status) {
         Veiculo v = new Veiculo();
         v.setMarca("Honda");
         v.setModelo("Civic");
@@ -42,7 +49,7 @@ class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
         v.setCor("Prata");
         v.setQuilometragem(1000);
         v.setPreco(new BigDecimal("100000.00"));
-        v.setStatus(StatusVeiculo.DISPONIVEL);
+        v.setStatus(status);
         return veiculoRepository.save(v).getId();
     }
 
@@ -72,5 +79,21 @@ class VeiculoReversaoStatusIntegrationTest extends IntegracaoTest {
 
         assertThat(veiculoRepository.findById(veiculoId).orElseThrow().getStatus())
                 .isEqualTo(StatusVeiculo.VENDIDO);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StatusVeiculo.class, names = {"DISPONIVEL", "RESERVADO"})
+    void put_veiculoSemVenda_paraVendido_retorna422_eMantemStatusAnterior(StatusVeiculo anterior) throws Exception {
+        Long veiculoId = novoVeiculo(anterior);
+
+        String corpo = "{\"marca\":\"Honda\",\"modelo\":\"Civic\",\"ano\":2022,\"cor\":\"Prata\","
+                + "\"quilometragem\":1000,\"preco\":100000.00,\"placa\":\"\",\"status\":\"vendido\"}";
+
+        mockMvc.perform(put("/api/veiculos/{id}", veiculoId).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.status")
+                        .value("Um veículo só pode ficar vendido pelo registro de uma venda."));
+
+        assertThat(veiculoRepository.findById(veiculoId).orElseThrow().getStatus()).isEqualTo(anterior);
     }
 }

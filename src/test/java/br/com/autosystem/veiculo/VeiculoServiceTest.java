@@ -140,11 +140,27 @@ class VeiculoServiceTest {
     @Test
     void atualizar_veiculoComVenda_mantendoVendido_ehPermitido() {
         when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.of(new Venda()));
         when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         service.atualizar(1L, reqStatus(StatusVeiculo.VENDIDO, ""));
 
         verify(repository).save(any(Veiculo.class));
+    }
+
+    @Test
+    void atualizar_veiculoSemVenda_paraVendido_lancaValidacao_comCampoStatus_eNaoSalva() {
+        Veiculo disponivel = veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL);
+        when(repository.findById(1L)).thenReturn(Optional.of(disponivel));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
+
+        ValidacaoException ex = catchThrowableOfType(
+                () -> service.atualizar(1L, reqStatus(StatusVeiculo.VENDIDO, "")), ValidacaoException.class);
+
+        assertThat(ex.getCampos())
+                .containsEntry("status", "Um veículo só pode ficar vendido pelo registro de uma venda.");
+        assertThat(disponivel.getStatus()).isEqualTo(StatusVeiculo.DISPONIVEL);
+        verify(repository, never()).save(any());
     }
 
     @Test
