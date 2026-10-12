@@ -42,6 +42,7 @@ function hooks() {
         efeitos.push(() => { slots[i].limpar = fn() })
       }
     },
+    useLayoutEffect(fn, deps) { return react.useEffect(fn, deps) },
     createContext: valor => ({ valor, Provider: "Provider" }),
     useContext: contexto => contexto.valor,
   }
@@ -113,8 +114,8 @@ function fixtureFormulario(opcoes = {}) {
     financeiroApi: { financiamentos: { listar: async () => [{ id: 404, cliente_id: 202, veiculo_id: 101, banco: "Banco API", status: "aprovado", valor_financiado: 80000 }] } },
     consorciosApi: { listar: async () => opcoes.cotas ?? [{ id: 505, numero_cota: 999, cliente_id: 202, veiculo_id: null, status: "contemplado", valor_carta: 120000 }] },
     vendasApi: {
-      registrar: dados => { chamadas.push({ rota: "/vendas", dados }); return post.promise },
-      registrarComFinanciamento: dados => { chamadas.push({ rota: "/vendas/com-financiamento", dados }); return post.promise },
+      registrar: dados => { chamadas.push({ rota: "/vendas", dados }); return opcoes.enviar ? opcoes.enviar(dados) : post.promise },
+      registrarComFinanciamento: dados => { chamadas.push({ rota: "/vendas/com-financiamento", dados }); return opcoes.enviar ? opcoes.enviar(dados) : post.promise },
     },
   }
   const contexto = { revisao: 0, aplicarVenda: () => aplicacoes++, invalidarLeituras: () => { invalidacoes++; contexto.revisao++ }, sessaoAtiva: () => ativa }
@@ -509,6 +510,40 @@ for (const campo of ["nome", "cpf", "telefone", "email"]) test(`editar ${campo} 
   for (const outro of Object.keys(rotulos).filter(chave => chave !== campo)) assert.equal(filho().props.erros[outro], campos[`cliente.${outro}`])
   assert.equal(filho().props.dados[campo], campo === "cpf" ? formato.mascaraCPF(valores[campo]) : campo === "telefone" ? formato.mascaraTelefone(valores[campo]) : valores[campo])
   assert.equal(f.chamadas.length, 1)
+  f.runtime.unmount()
+})
+
+test("FIN-02 ciclo: novo submit localmente inválido preserva erros independentes do cliente", async () => {
+  const pedidos = []
+  const f = fixtureFormulario({ enviar() { const p = diferida(); pedidos.push(p); return p.promise } }); await f.preparar()
+  f.nos().find(no => no.type === "button" && no.props.className?.includes("hover:underline")).props.onClick()
+  await f.runtime.flush()
+  const envio = f.submit()
+  pedidos[0].reject(new f.ApiError(422, "Confira os dados", { "cliente.cpf": "CPF recusado", "cliente.email": "E-mail recusado" }))
+  await envio; await f.runtime.flush()
+  const cliente = () => f.nos().find(no => typeof no.type === "function" && no.type.name === "ClienteDaVendaForm")
+  f.controle("Valor da venda").props.onChange({ target: { value: "" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(cliente().props.erros.cpf, "CPF recusado"); assert.equal(cliente().props.erros.email, "E-mail recusado")
+  assert.equal(f.chamadas.length, 1)
+  f.controle("Valor da venda").props.onChange({ target: { value: "10000000" } }); await f.runtime.flush()
+  assert.equal(cliente().props.erros.cpf, "CPF recusado")
+  const segundo = f.submit(); await f.runtime.flush(); assert.equal(f.chamadas.length, 2)
+  assert.equal(cliente().props.erros.cpf, "CPF recusado")
+  pedidos[1].reject(new f.ApiError(422, "Confira os dados", { "cliente.email": "E-mail recusado" })); await segundo; await f.runtime.flush()
+  assert.equal(cliente().props.erros.cpf, "CPF recusado")
+  const cpf = arvore(cliente().type(cliente().props)).find(no => no.type === "Field" && no.props.label === "CPF")
+  arvore(cpf).find(no => no.type === "Input").props.onChange({ target: { value: "11144477735" } }); await f.runtime.flush()
+  assert.equal(cliente().props.erros.cpf, undefined); assert.equal(cliente().props.erros.email, "E-mail recusado")
+  const email = arvore(cliente().type(cliente().props)).find(no => no.type === "Field" && no.props.label === "E-mail (opcional)")
+  arvore(email).find(no => no.type === "Input").props.onChange({ target: { value: "qa@example.test" } }); await f.runtime.flush()
+  assert.equal(cliente().props.erros.email, undefined)
+  for (const [label, value] of [["Nome completo", "Cliente QA"], ["Telefone com DDD", "11900000000"]]) {
+    const campo = arvore(cliente().type(cliente().props)).find(no => no.type === "Field" && no.props.label === label)
+    arvore(campo).find(no => no.type === "Input").props.onChange({ target: { value } }); await f.runtime.flush()
+  }
+  const terceiro = f.submit(); pedidos[2].resolve(f.resposta); await terceiro; await f.runtime.flush()
+  assert.equal(f.aplicacoes(), 1); assert.equal(f.chamadas.length, 3)
   f.runtime.unmount()
 })
 

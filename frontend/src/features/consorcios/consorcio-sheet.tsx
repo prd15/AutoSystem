@@ -3,6 +3,7 @@ import { toast } from "sonner"
 import { ApiError, clientesApi, consorciosApi, funcionariosApi, type ClienteDTO, type ConsorcioDTO, type GrupoConsorcioDTO, type StatusConsorcioEditavel, type VendedorAtivoDTO } from "@/api"
 import { useAuth } from "@/auth-context"
 import { Field } from "@/components/field"
+import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -39,12 +40,15 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
   const [status, setStatus] = useState<StatusConsorcioEditavel>(cota && cota.status !== "encerrado" ? cota.status : "em_analise")
   const [tipoLance, setTipoLance] = useState<ConsorcioDTO["tipo_lance"]>(cota?.tipo_lance ?? "sem_lance")
   const [valorLance, setValorLance] = useState(cota?.valor_lance != null ? moedaCampo(cota.valor_lance) : "")
-  const [campos, setCampos] = useState<Record<string, string>>({})
+  const [campos, setCampos] = useErrosFormulario({
+    cliente_id: clienteId, vendedor, administradora, grupo, valor_carta: valorCarta,
+    parcelas, data_adesao: dataAdesao, status, tipo_lance: tipoLance, valor_lance: valorLance,
+  })
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [cadastroRapido, setCadastroRapido] = useState(false)
   const [novoCliente, setNovoCliente] = useState<ClienteFormDados>(clienteVazio)
-  const [errosCliente, setErrosCliente] = useState<Partial<Record<keyof ClienteFormDados, string>>>({})
+  const [errosCliente, setErrosCliente] = useErrosFormulario(novoCliente)
   const [erroCliente, setErroCliente] = useState<string | null>(null)
   const [salvandoCliente, setSalvandoCliente] = useState(false)
   const trava = useRef(false)
@@ -82,7 +86,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
   async function salvarClienteRapido() {
     if (trava.current) return
     const erros = validarCliente(novoCliente)
-    setErrosCliente(erros)
+    setErrosCliente(atuais => ({ ...atuais, ...erros }))
     setErroCliente(null)
     if (Object.keys(erros).length) return
     trava.current = true
@@ -98,7 +102,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     } catch (e) {
       if (!ativo.current) return
       setErroCliente(e instanceof Error ? e.message : "Não foi possível cadastrar o cliente.")
-      if (e instanceof ApiError) setErrosCliente(e.campos)
+      if (e instanceof ApiError) setErrosCliente(atuais => ({ ...atuais, ...e.campos }))
     } finally {
       trava.current = false
       if (ativo.current) setSalvandoCliente(false)
@@ -122,7 +126,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     if (!PARCELAS.includes(Number(parcelas))) erros.parcelas = "Selecione uma quantidade de parcelas válida."
     if (!dataAdesao) erros.data_adesao = "Informe a data de adesão."
     if (tipoLance !== "sem_lance" && (!Number.isFinite(lance) || lance! <= 0)) erros.valor_lance = "Informe um valor de lance válido."
-    setCampos(erros)
+    setCampos(atuais => ({ ...atuais, ...erros }))
     setErro(null)
     if (Object.keys(erros).length) return
     trava.current = true
@@ -138,7 +142,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     } catch (e) {
       if (!ativo.current) return
       setErro(e instanceof Error ? e.message : "Não foi possível salvar o consórcio.")
-      if (e instanceof ApiError) setCampos(e.campos)
+      if (e instanceof ApiError) setCampos(atuais => ({ ...atuais, ...e.campos }))
     } finally {
       trava.current = false
       if (ativo.current) setSalvando(false)

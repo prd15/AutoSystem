@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Calculator } from "lucide-react"
 import { toast } from "sonner"
 
 import { Field } from "@/components/field"
+import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Segmented } from "@/components/segmented"
 import { Button } from "@/components/ui/button"
 import {
@@ -45,7 +46,13 @@ export function SimuladorDialog({
   const { clientes, veiculos, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto)
   const [salvando, setSalvando] = useState(false)
   const trava = useRef(false)
-  const [errosApi, setErrosApi] = useState<Record<string, string>>({})
+  const tentativa = useRef(0)
+  useLayoutEffect(() => {
+    tentativa.current++
+    trava.current = false
+    setSalvando(false)
+    return () => { tentativa.current++ }
+  }, [aberto])
   const [veiculoId, setVeiculoId] = useState("")
   const [valor, setValor] = useState("")
   const [entrada, setEntrada] = useState("")
@@ -53,7 +60,10 @@ export function SimuladorDialog({
   const [taxa, setTaxa] = useState("1,89")
   const [banco, setBanco] = useState(BANCOS[2]!)
   const [clienteId, setClienteId] = useState("")
-  const [erros, setErros] = useState<{ valor?: string; entrada?: string; taxa?: string; cliente?: string; veiculo?: string }>({})
+  const [erros, setErros] = useErrosFormulario({ valor, entrada, taxa, cliente: clienteId, veiculo: veiculoId })
+  const [errosApi, setErrosApi] = useErrosFormulario({
+    valor_veiculo: valor, entrada, parcelas, taxa_mensal: taxa, banco, cliente_id: clienteId, veiculo_id: veiculoId,
+  })
 
 
   useEffect(() => {
@@ -67,7 +77,7 @@ export function SimuladorDialog({
       setErros({})
       setErrosApi({})
     }
-  }, [aberto])
+  }, [aberto, setErros, setErrosApi])
 
   const valorNum = paraNumero(valor) ?? 0
   const entradaNum = paraNumero(entrada) ?? 0
@@ -90,28 +100,31 @@ export function SimuladorDialog({
   }
 
   const registrar = async () => {
-    if (trava.current || !sim) return
+    if (!aberto || trava.current || !sim) return
+    const numeroTentativa = ++tentativa.current
+    const vigente = () => tentativa.current === numeroTentativa
     const e: typeof erros = {}
     if (!veiculoId) e.veiculo = "Escolha o veículo para registrar o contrato."
     if (!clienteId) e.cliente = "Escolha o cliente."
-    setErros(e)
+    setErros(atuais => ({ ...atuais, ...e }))
     if (Object.keys(e).length > 0) return
     trava.current = true
     setSalvando(true)
-    setErrosApi({})
     try {
       const f = await financeiroApi.financiamentos.criar({
         cliente_id: Number(clienteId), veiculo_id: Number(veiculoId), vendedor: null, banco,
         valor_veiculo: valorNum, valor_financiado: sim.financiado, entrada: entradaNum,
         parcelas: Number(parcelas), taxa_mensal: taxaNum, inicio: hojeISO(), status: "em_analise",
       })
+      if (!vigente()) return
       atualizarFinanciamentos()
       toast.success("Contrato registrado", { description: `${f.parcelas}× de ${moeda(f.valor_parcela)} · ${f.banco}` })
       onOpenChange(false)
     } catch (e) {
-      if (e instanceof ApiError) setErrosApi(e.campos)
+      if (!vigente()) return
+      if (e instanceof ApiError) setErrosApi(atuais => ({ ...atuais, ...e.campos }))
       toast.error(mensagemErro(e))
-    } finally { trava.current = false; setSalvando(false) }
+    } finally { if (vigente()) { trava.current = false; setSalvando(false) } }
   }
 
   return (

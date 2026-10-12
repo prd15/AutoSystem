@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ApiError, authApi, type ContaEntrada, type PerfilUsuarioSessao, type UsuarioSessaoDTO } from "@/api"
 import { geracaoDaSessao, iniciarTransicaoDeSessao, pertenceASessaoAtual } from "@/api/sessao"
 
@@ -78,6 +78,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     return () => { vigente = false }
   }, [tentativaSessao, mudarTransicao])
+
+  useLayoutEffect(() => {
+    // Só normaliza depois de /eu: refresh com sessão válida preserva a rota.
+    if (restaurandoSessao || falhaConexao || usuario || transicao === "login") return
+    const mostrarLogin = () => {
+      if (window.location.hash === "#/login") return
+      // Substituir evita criar uma entrada extra de histórico a cada saída.
+      if (window.history?.replaceState) window.history.replaceState(window.history.state, "", "#/login")
+      else window.location.hash = "#/login"
+    }
+    mostrarLogin()
+    window.addEventListener("hashchange", mostrarLogin)
+    window.addEventListener("popstate", mostrarLogin)
+    return () => {
+      window.removeEventListener("hashchange", mostrarLogin)
+      window.removeEventListener("popstate", mostrarLogin)
+    }
+  }, [restaurandoSessao, falhaConexao, usuario, transicao])
 
   const entrar = async (email: string, senha: string): Promise<Resultado> => {
     if (transicaoAtual.current !== "livre") return { sucesso: false, mensagem: transicaoAtual.current === "incerta"

@@ -45,6 +45,7 @@ function hooks() {
         efeitos.push(() => { slots[i].limpar = fn() })
       }
     },
+    useLayoutEffect(fn, deps) { return react.useEffect(fn, deps) },
     createContext: valor => ({ valor, Provider: "Provider" }),
     useContext: contexto => contexto.valor,
   }
