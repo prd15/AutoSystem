@@ -9,12 +9,15 @@ import {
 import { toast } from "sonner"
 
 import { useAuth } from "@/auth-context"
+import { AutoSystemLogo } from "@/components/autosystem-logo"
+import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
 export function LoginPage() {
+  const { temaResolvido } = useTheme()
   const { entrar, avisoLogout, transicaoPendente, logoutIncerto, confirmarSaida } = useAuth()
   const submissao = useRef(false)
 
@@ -80,13 +83,9 @@ export function LoginPage() {
     <main className="bg-muted/40 flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <div className="bg-primary text-primary-foreground mx-auto flex size-12 items-center justify-center rounded-xl shadow-sm">
-            <span className="text-[15px] font-bold tracking-[-0.04em]">
-              AS
-            </span>
-          </div>
+          <AutoSystemLogo background={temaResolvido} decorative className="mx-auto w-52" />
 
-          <h1 className="mt-4 text-2xl font-semibold tracking-[-0.03em]">
+          <h1 className="sr-only">
             AutoSystem
           </h1>
 

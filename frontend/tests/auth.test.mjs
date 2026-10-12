@@ -253,6 +253,7 @@ test("formulário bloqueia duplo submit na mesma tarefa e mostra recuperação d
   let entradas = 0, verificacoes = 0, incerto = false
   const modulo = carregar("features/auth/login-page.tsx", {
     react: runtime.react,
+    "@/components/theme-provider": { useTheme: () => ({ temaResolvido: "light" }) },
     "@/auth-context": { useAuth: () => ({ entrar: async () => { entradas++; return pedido.promise }, avisoLogout: "Saída não confirmada", transicaoPendente: false, logoutIncerto: incerto, confirmarSaida: async () => { verificacoes++ } }) },
     sonner: { toast: { success: msg => toasts.push(msg), error: msg => toasts.push(msg) } },
   })

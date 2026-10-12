@@ -14,6 +14,7 @@ import {
 import { ROTAS, useApp, type Rota } from "@/app-context"
 import { useAuth, type PerfilUsuario } from "@/auth-context"
 import { Segmented } from "@/components/segmented"
+import { AutoSystemLogo } from "@/components/autosystem-logo"
 import { useTheme } from "@/components/theme-provider"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -92,31 +93,11 @@ function Logo({
 }: {
   compacto?: boolean
 }) {
+  const { temaResolvido } = useTheme()
   return (
-    <div className="flex items-center gap-2.5 px-2">
-      <div
-        className="from-primary flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-b to-[oklch(0.5_0.22_262)] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_1px_2px_rgb(0_0_0/0.2)]"
-        aria-hidden
-      >
-        <svg
-          viewBox="0 0 32 32"
-          className="size-5"
-          fill="currentColor"
-        >
-          <path d="M8 19l2.2-5.5A2 2 0 0 1 12.1 12h7.8a2 2 0 0 1 1.9 1.5L24 19v4a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-1h-9v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-4zm3.2-1h9.6l-1.3-3.4H12.5L11.2 18zm-.7 3.5a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6zm11 0a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6z" />
-        </svg>
-      </div>
-
-      {!compacto && (
-        <div className="min-w-0 leading-tight">
-          <p className="truncate text-[13px] font-semibold tracking-[-0.01em]">
-            AutoSystem
-          </p>
-          <p className="text-muted-foreground truncate text-[11px]">
-            Concessionária Central
-          </p>
-        </div>
-      )}
+    <div className="min-w-0 px-2">
+      {compacto ? <AutoSystemLogo variant="symbol" className="w-9" />
+        : <AutoSystemLogo background={temaResolvido} className="w-40" />}
     </div>
   )
 }
