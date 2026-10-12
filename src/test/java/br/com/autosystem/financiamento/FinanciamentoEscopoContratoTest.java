@@ -104,8 +104,8 @@ class FinanciamentoEscopoContratoTest extends IntegracaoTest {
     void vendedor_registraSempreEmNomeProprio_mesmoInformandoOutroVendedor() throws Exception {
         String corpo = """
                 {"cliente_id":%d,"veiculo_id":%d,"vendedor":"Beatriz Ramos","banco":"Itaú","valor_veiculo":100000.00,
-                 "entrada":20000.00,"valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"2026-10-05"}
-                """.formatted(cliente, veiculo("CCC0003"));
+                 "entrada":20000.00,"valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}
+                """.formatted(cliente, veiculo("CCC0003"), java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).plusDays(10));
 
         mockMvc.perform(post("/api/financiamentos").session(login("alan@autosystem.com.br")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(corpo))

@@ -7,6 +7,7 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.financiamento.dto.FinanciamentoDaVendaRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoResponse;
@@ -24,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -45,13 +48,18 @@ public class FinanciamentoService {
     private final ClienteRepository clienteRepository;
     private final VeiculoRepository veiculoRepository;
     private final FuncionarioRepository funcionarioRepository;
+    private final ConfiguracaoService configuracaoService;
+    private final Clock clock;
 
     public FinanciamentoService(FinanciamentoRepository repository, ClienteRepository clienteRepository,
-                                VeiculoRepository veiculoRepository, FuncionarioRepository funcionarioRepository) {
+                                VeiculoRepository veiculoRepository, FuncionarioRepository funcionarioRepository,
+                                ConfiguracaoService configuracaoService, Clock clock) {
         this.repository = repository;
         this.clienteRepository = clienteRepository;
         this.veiculoRepository = veiculoRepository;
         this.funcionarioRepository = funcionarioRepository;
+        this.configuracaoService = configuracaoService;
+        this.clock = clock;
     }
 
     // Vendedor logado vê só os próprios contratos (por vendedor_id); admin/gerente veem todos.
@@ -79,6 +87,7 @@ public class FinanciamentoService {
         }
         validarValores("", req.valorVeiculo(), null, req.entrada(), req.valorFinanciado(), req.parcelas(),
                 req.taxaMensal());
+        validarPrimeiraParcela("", req.inicio());
         StatusFinanciamento status = req.status() != null ? req.status() : StatusFinanciamento.EM_ANALISE;
         if (!StatusFinanciamento.INICIAIS.contains(status)) {
             throw new ValidacaoException("status", "A situação inicial deve ser em análise, aprovado ou ativo.");
@@ -106,6 +115,7 @@ public class FinanciamentoService {
                                         Funcionario vendedor, Supplier<Cliente> cliente) {
         validarValores("financiamento.", req.valorVeiculo(), valorVenda, req.entrada(), null, req.parcelas(),
                 req.taxaMensal());
+        validarPrimeiraParcela("financiamento.", req.inicio());
         exigirVeiculoSemFinanciamento(veiculo);
 
         BigDecimal financiado = dinheiro(req.valorVeiculo()).subtract(dinheiro(req.entrada()));
@@ -113,6 +123,20 @@ public class FinanciamentoService {
                 financiado, req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(StatusFinanciamento.ATIVO);
         return repository.save(f);
+    }
+
+    // Primeira parcela: depois de hoje e ate o prazo das Configuracoes (prazo_primeira_parcela, em dias).
+    private void validarPrimeiraParcela(String prefixo, LocalDate inicio) {
+        LocalDate hoje = LocalDate.now(clock);
+        if (!inicio.isAfter(hoje)) {
+            throw new ValidacaoException(prefixo + "inicio", "A data da primeira parcela deve ser depois de hoje.");
+        }
+        int prazo = configuracaoService.limites().prazoPrimeiraParcela();
+        LocalDate limite = hoje.plusDays(prazo);
+        if (inicio.isAfter(limite)) {
+            throw new ValidacaoException(prefixo + "inicio", "A primeira parcela deve ser em até " + prazo
+                    + " dias (até " + limite.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ").");
+        }
     }
 
     private void exigirVeiculoSemFinanciamento(Veiculo veiculo) {
