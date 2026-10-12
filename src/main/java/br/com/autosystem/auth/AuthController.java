@@ -6,6 +6,7 @@ import br.com.autosystem.auth.dto.SenhaRequest;
 import br.com.autosystem.auth.dto.UsuarioLogadoResponse;
 import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
+import br.com.autosystem.commons.security.ContextoDeSessao;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,9 +19,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -36,14 +35,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
-    private final SecurityContextRepository securityContextRepository;
+    private final ContextoDeSessao contextoDeSessao;
     private final AuthService authService;
 
     public AuthController(AuthenticationManager authenticationManager,
-                          SecurityContextRepository securityContextRepository,
+                          ContextoDeSessao contextoDeSessao,
                           AuthService authService) {
         this.authenticationManager = authenticationManager;
-        this.securityContextRepository = securityContextRepository;
+        this.contextoDeSessao = contextoDeSessao;
         this.authService = authService;
     }
 
@@ -63,10 +62,7 @@ public class AuthController {
         }
 
         // Persiste o contexto na sessao (proximas requisicoes usam o cookie JSESSIONID).
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(auth);
-        SecurityContextHolder.setContext(context);
-        securityContextRepository.saveContext(context, request, response);
+        contextoDeSessao.gravar(auth, request, response);
 
         UsuarioPrincipal principal = (UsuarioPrincipal) auth.getPrincipal();
         return authService.usuarioLogado(principal.getId());
@@ -96,7 +92,10 @@ public class AuthController {
     @PutMapping("/senha")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void senha(@AuthenticationPrincipal UsuarioPrincipal principal,
-                      @Valid @RequestBody SenhaRequest req) {
-        authService.alterarSenha(principal.getId(), req);
+                      @Valid @RequestBody SenhaRequest req,
+                      HttpServletRequest request, HttpServletResponse response) {
+        // Esta sessao segue valendo com a senha nova; as outras do mesmo usuario, abertas com a
+        // senha antiga, caem na proxima requisicao (RevalidacaoDeSessaoFilter).
+        contextoDeSessao.gravar(authService.alterarSenha(principal.getId(), req), request, response);
     }
 }
