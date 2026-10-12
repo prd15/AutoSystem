@@ -131,6 +131,10 @@ Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status e (opcionais
 `versao` (até 50 caracteres), `combustivel` (`gasolina` \| `etanol` \| `flex` \| `diesel` \| `hibrido` \| `eletrico`)
 e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`).
 `preco` aceita no máximo 2 casas decimais (o servidor arredonda o que grava para 2 casas; formato inválido → `422`).
+`cor` só com letras (com acento), espaço e hífen: "Prata", "Cinza chumbo", "Azul-marinho" passam; "Preto 2" ou "123" →
+`422` `campos.cor` "A cor deve ter apenas letras e espaços". `marca` e `modelo` precisam de ao menos uma letra
+(o modelo pode ter números: "320i", "Onix 1.0" passam; "1234" → `422` `campos.modelo` "O modelo deve ter pelo menos uma
+letra", e o mesmo para `campos.marca`).
 `quilometragem` vai de `0` a `9.999.999`: acima disso → `422` `campos.quilometragem` "A quilometragem deve ser de
 no máximo 9.999.999 km" (protege de erro de digitação; vale também no `PUT`).
 Respostas: `201` com o veículo criado (inclui os três campos, também no envelope de `GET /api/veiculos`) ·
@@ -208,7 +212,8 @@ Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, da
 `data_admissao` são obrigatórios; `cpf` aceita máscara e é guardado só com os 11 dígitos
 (unicidade comparada pelos dígitos); se `cargo ≠ vendedor`, a `comissao` é gravada como `0`.
 `409` com `campos.cpf` "Já existe um funcionário cadastrado com este CPF." (no `PUT`, "…outro
-funcionário…"). Valor de `cargo`/`status` fora da lista → `422` (ver "Valores de enum" acima).
+funcionário…"). `409` `campos.email` "Este e-mail já é o acesso de outra pessoa." quando o `email` cadastral é o
+e-mail de login de outra conta (o do próprio funcionário pode repetir o e-mail cadastral). Valor de `cargo`/`status` fora da lista → `422` (ver "Valores de enum" acima).
 
 Validações por campo (todas `422`, com a mensagem em `campos.<campo>`):
 
@@ -219,6 +224,15 @@ Validações por campo (todas `422`, com a mensagem em `campos.<campo>`):
 | `telefone` | DDD + 10 (fixo) ou 11 (celular) dígitos; máscara aceita | "O telefone deve ter DDD e 10 ou 11 dígitos" |
 | `comissao` | De `0` ao **teto de comissão** das [Configurações](#configurações) (`comercial.comissao_maxima`, inicial **10%**); só vale para vendedor | "A comissão não pode ser negativa" · "A comissão não pode passar de 10,00%." (o teto vigente) |
 | `data_admissao` | De 01/01/1950 até hoje (fuso da aplicação) | "A data de admissão deve ser a partir de 01/01/1950." · "A data de admissão não pode ser futura" |
+
+**Inativar o funcionário bloqueia o login dele.** No `PUT`, `status: inativo` desativa também a conta de login do
+funcionário (`acesso.ativo` passa a `false` na resposta): a sessão aberta cai na próxima chamada (`401`) e um novo
+login responde `403` "Este usuário está inativo.". **Reativar o funcionário não reativa o acesso**: quem gerencia o
+acesso o reativa depois, por `PUT /api/funcionarios/{id}/acesso` (decisão registrada no
+[ADR 14](14-adr-usuarios-funcionarios-perfis.md)). Quem edita não inativa o próprio funcionário (`409`
+`campos.status` "Você não pode inativar o próprio funcionário: isso bloquearia o seu acesso."), e gerente não inativa
+funcionário com acesso de administrador (`403` "Somente administradores podem inativar funcionários com acesso de
+Administrador."). Conta de quem já estava inativo antes desta regra foi desativada pela migration V14.
 
 No `PUT`, a comissão que já estava gravada continua aceita mesmo acima do teto, se o admin baixou o
 teto depois (o cadastro não fica preso); só um valor **novo** acima do teto recebe o `422`. O dígito
@@ -251,7 +265,9 @@ senha é guardada como **hash BCrypt** (nunca texto puro). Corpo `{email, senha,
 `admin` só pode ser atribuído por um usuário autenticado como administrador.
 
 Erros: `404` "Funcionário não encontrado." · `409` "Este funcionário já possui acesso ao
-sistema." · `409` `campos.email` "Este e-mail já está sendo utilizado por outro usuário." ·
+sistema." · `409` `campos.email` "Este e-mail é o e-mail cadastral de outro funcionário." · `409` `campos.ativo`
+"Este funcionário está inativo. Reative o funcionário antes de ativar o acesso." (para funcionário inativo só se cria
+a conta com `ativo: false`) · `409` `campos.email` "Este e-mail já está sendo utilizado por outro usuário." ·
 `422` `campos.email` "Informe o e-mail de acesso." · `422` `campos.senha` "A senha inicial deve
 ter pelo menos 6 caracteres." · `403` "Somente administradores podem criar contas com perfil de
 Administrador." quando um gerente tenta atribuir o perfil `admin`.
@@ -282,7 +298,9 @@ Quem pode o quê:
 
 Demais erros: `404` "Funcionário não encontrado." · `404` "Este funcionário ainda não possui
 acesso ao sistema." (use o `POST` para criar) · `409` `campos.email` "Este e-mail já está sendo
-utilizado por outro usuário." · `422` `campos.email` "Informe o e-mail de acesso." / "E-mail em
+utilizado por outro usuário." · `409` `campos.email` "Este e-mail é o e-mail cadastral de outro funcionário." (o e-mail
+cadastral do próprio funcionário pode ser o de acesso) · `409` `campos.ativo` "Este funcionário está inativo. Reative o
+funcionário antes de ativar o acesso." · `422` `campos.email` "Informe o e-mail de acesso." / "E-mail em
 formato inválido" · `422` `campos.perfil` "Informe o perfil de acesso." (ou valor fora da lista,
 ver "Valores de enum") · `422` `campos.ativo` "Informe se o acesso está ativo.".
 
@@ -586,7 +604,8 @@ Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, ve
 `financiamento`, `outros`; saída: `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`,
 `marketing`, `impostos`, `outros`) — senão `422` `campos.categoria`. `forma` obrigatória quando
 pago (`422` `campos.forma` "Informe como foi pago.") e gravada nula quando pendente.
-`422`: `campos.descricao` "Descreva o lançamento." · `campos.valor` "Informe o valor." /
+`422`: `campos.descricao` "Descreva o lançamento." / "A descrição deve ter pelo menos uma letra" (não aceita só números ou
+símbolos; "IPVA 2026" passa) · `campos.valor` "Informe o valor." /
 "O valor deve ser maior que zero." · `campos.data` "Informe a data.". `status=atrasado` é
 derivado: pendente com `data` (= vencimento) anterior a hoje.
 
@@ -701,8 +720,8 @@ teto do embutido é o **menor** entre o do grupo e `consorcio.lance_embutido_max
 | `tipo_lance` | `valor_lance` | `credito_liquido` |
 |---|---|---|
 | `sem_lance` | Sempre `null` (o que vier no corpo é descartado) | = `valor_carta` |
-| `livre` | Obrigatório, maior que zero; pago com recursos próprios, sem teto do grupo | = `valor_carta` |
-| `fixo` | **Calculado pelo servidor**: `valor_carta` × `lance_fixo_percentual` (do grupo, preso à faixa das Configurações; 2 casas). O que vier no corpo é ignorado, como acontece com total e parcela | = `valor_carta` |
+| `livre` | Obrigatório, maior que zero e **no máximo o `valor_carta`** (acima → `422` `campos.valor_lance` "O lance livre não pode ser maior que o valor da carta (R$ 100.000,00)."); pago com recursos próprios, sem teto do grupo | = `valor_carta` |
+| `fixo` | **Calculado pelo servidor** a partir de um **percentual**: o `percentual_lance` do corpo, que precisa estar na faixa das Configurações (fora dela → `422` `campos.percentual_lance` "O lance fixo deve ficar entre 20,00% e 30,00% da carta."), ou, se ele não vier, o `lance_fixo_percentual` do grupo (preso à mesma faixa). `valor_lance` = `valor_carta` × percentual (2 casas); o `valor_lance` do corpo é ignorado, como acontece com total e parcela. A resposta devolve `percentual_lance` | = `valor_carta` |
 | `embutido` | Obrigatório, maior que zero e no máximo `valor_carta` × `lance_embutido_maximo` (menor teto entre grupo e Configurações). Acima disso → `422` `campos.valor_lance` "O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)." | `valor_carta` − `valor_lance` |
 
 O lance embutido sai da própria carta, então reduz o crédito que sobra para a compra:
@@ -716,7 +735,8 @@ embutidos, `credito_liquido` = R$ 90.000.
   "administradora": "AutoSystem Consórcios", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
   "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
   "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04", "status": "ativo",
-  "tipo_lance": "sem_lance", "valor_lance": null, "credito_liquido": 120000.00, "veiculo_id": null,
+  "tipo_lance": "sem_lance", "valor_lance": null, "percentual_lance": null, "credito_liquido": 120000.00,
+  "veiculo_id": null,
   "cliente": { "id": 5, "nome": "Letícia Barbosa Faria" } }
 ```
 

@@ -39,10 +39,10 @@ de implementar: a venda gera **uma** entrada paga, ou um plano de recebimento?
 
 | Campo | Regra | Mensagem |
 |---|---|---|
-| Marca | Obrigatória, até 50 caracteres | "Informe a marca." |
-| Modelo | Obrigatório, até 50 | "Informe o modelo." |
+| Marca | Obrigatória, até 50 caracteres, com **ao menos uma letra** | "Informe a marca." / "A marca deve ter pelo menos uma letra" |
+| Modelo | Obrigatório, até 50, com **ao menos uma letra** (pode ter números: "320i", "Onix 1.0") | "Informe o modelo." / "O modelo deve ter pelo menos uma letra" |
 | Ano | Obrigatório, inteiro, entre 1950 e ano atual + 1 | "O ano deve estar entre 1950 e 2027." |
-| Cor | Obrigatória, até 30 | "Informe a cor." |
+| Cor | Obrigatória, até 30, **só letras, espaço e hífen** | "Informe a cor." / "A cor deve ter apenas letras e espaços" |
 | Quilometragem | Obrigatória, inteiro ≥ 0 | "A quilometragem deve ser um número inteiro igual ou maior que zero." |
 | Preço | Obrigatório, > 0 | "O preço deve ser maior que zero." |
 | Placa | Opcional; se preenchida, `^[A-Z]{3}\d[A-Z0-9]\d{2}$` e única | "Use o formato ABC1D23 ou ABC1234." / "Já existe um veículo cadastrado com esta placa." |
@@ -77,11 +77,28 @@ por módulo 11). Máscaras de CPF e telefone em `cliente-form.tsx:15` e `:23`.
 
 | Campo | Regra |
 |---|---|
-| Descrição | Obrigatória |
+| Descrição | Obrigatória, até 200 caracteres, com **ao menos uma letra** (não aceita só números ou símbolos) |
 | Valor | Obrigatório, > 0 |
 | Data | Obrigatória |
 | Forma | **Obrigatória quando a situação é "pago"** |
 | Categoria | Restrita ao conjunto do tipo escolhido |
+
+### Funcionário e acesso (back-end)
+
+| Regra | Efeito |
+|---|---|
+| Inativar o funcionário | Desativa o acesso de login dele (sessão aberta cai; login `403`) |
+| Reativar o funcionário | **Não** reativa o acesso: quem gerencia o acesso o reativa (ADR 14) |
+| Ativar o acesso de funcionário inativo | Recusado (`409`): reative o funcionário antes |
+| E-mail de acesso × e-mail cadastral | O e-mail de login não pode ser o cadastral de **outro** funcionário, e o cadastral não pode ser o login de outra conta (`409` em `campos.email`) |
+
+### Consórcio: lance (back-end)
+
+| Tipo | Regra |
+|---|---|
+| Livre | Valor em R$ maior que zero e **no máximo o valor da carta** |
+| Fixo | Informado em **percentual da carta**, dentro da faixa das Configurações (inicial 20% a 30%); o servidor calcula o valor em R$. Sem percentual, vale o do grupo, preso à faixa |
+| Embutido | Valor em R$ até o menor teto entre o do grupo e o das Configurações (inicial 30% da carta); sai da própria carta e reduz o crédito liquido |
 
 ### Simulador de financiamento (`simulador-dialog.tsx:82`)
 

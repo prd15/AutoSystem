@@ -334,4 +334,96 @@ class ConsorcioContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.valor_lance").value(nullValue()))
                 .andExpect(jsonPath("$.credito_liquido").value(120000.00));
     }
+
+    // ---- lance fixo informado em percentual e lance livre limitado a carta ----
+
+    private String comPercentual(String carta, String percentual) {
+        return """
+                {"cliente_id":%d,"vendedor":"Beatriz Ramos","administradora":"AutoSystem Consórcios",
+                 "grupo":"GRP-2026-02","valor_carta":%s,"parcelas":80,"data_adesao":"%s","status":"ativo",
+                 "tipo_lance":"fixo","valor_lance":null,"percentual_lance":%s}
+                """.formatted(cliente, carta, HOJE, percentual);
+    }
+
+    @Test
+    void post_lanceFixoComPercentualNaFaixa_calculaOValorEDevolveOPercentual() throws Exception {
+        criar(comPercentual("120000.00", "22.50"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipo_lance").value("fixo"))
+                .andExpect(jsonPath("$.valor_lance").value(27000.00))
+                .andExpect(jsonPath("$.percentual_lance").value(22.50))
+                .andExpect(jsonPath("$.credito_liquido").value(120000.00));
+    }
+
+    @Test
+    void post_lanceFixoComPercentualNosExtremosDaFaixa_201() throws Exception {
+        criar(comPercentual("100000.00", "20.00")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valor_lance").value(20000.00));
+        criar(comPercentual("100000.00", "30.00")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valor_lance").value(30000.00));
+    }
+
+    @Test
+    void post_lanceFixoComPercentualForaDaFaixa_422NoCampoPercentualLance() throws Exception {
+        criar(comPercentual("100000.00", "19.99"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.percentual_lance")
+                        .value("O lance fixo deve ficar entre 20,00% e 30,00% da carta."));
+        criar(comPercentual("100000.00", "30.01"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.percentual_lance").exists());
+    }
+
+    @Test
+    void post_lanceFixoSemPercentual_usaOPercentualDoGrupo_eDevolveOPercentual() throws Exception {
+        criar(comLance("100000.00", "fixo", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valor_lance").value(25000.00))
+                .andExpect(jsonPath("$.percentual_lance").value(25.00));
+    }
+
+    @Test
+    void percentualLance_soValeParaLanceFixo_naoApareceNosDemaisTipos() throws Exception {
+        criar(comLance("120000.00", "livre", "10000.00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
+        criar(padrao("ativo"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
+    }
+
+    @Test
+    void put_trocaOPercentualDoLanceFixo_recalculaOValor() throws Exception {
+        long id = idDe(criar(comPercentual("100000.00", "20.00")));
+
+        atualizar(id, comPercentual("100000.00", "28.00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valor_lance").value(28000.00))
+                .andExpect(jsonPath("$.percentual_lance").value(28.00));
+    }
+
+    @Test
+    void post_lanceLivreAteOValorDaCarta_201() throws Exception {
+        criar(comLance("100000.00", "livre", "100000.00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valor_lance").value(100000.00))
+                .andExpect(jsonPath("$.credito_liquido").value(100000.00));
+    }
+
+    @Test
+    void post_lanceLivreMaiorQueACarta_422NoCampoValorLance() throws Exception {
+        criar(comLance("100000.00", "livre", "100000.01"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_lance")
+                        .value("O lance livre não pode ser maior que o valor da carta (R$ 100.000,00)."));
+    }
+
+    @Test
+    void put_cartaMenorDeixaOLanceLivreAcimaDaCarta_422() throws Exception {
+        long id = idDe(criar(comLance("120000.00", "livre", "110000.00")));
+
+        atualizar(id, comLance("100000.00", "livre", "110000.00"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_lance").exists());
+    }
 }

@@ -29,6 +29,7 @@ public record ConsorcioResponse(
         StatusConsorcio status,
         TipoLance tipoLance,
         BigDecimal valorLance,
+        BigDecimal percentualLance,
         BigDecimal creditoLiquido,
         Long veiculoId,
         ClienteBreve cliente
@@ -44,7 +45,16 @@ public record ConsorcioResponse(
                 c.getAdministradora(), c.getGrupo().getCodigo(), c.getValorCarta(),
                 c.getTaxaAdministracao(), c.getFundoReserva(), c.getSeguro(), c.getValorTotalPlano(),
                 c.getParcelas(), c.getValorParcela(), c.getDataAdesao(), c.getStatus(), c.getTipoLance(),
-                c.getValorLance(), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
+                c.getValorLance(), percentualDoLance(c), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
                 new ClienteBreve(cliente.getId(), cliente.getNome()));
+    }
+
+    // Lance fixo em % da carta (o que a tela mostra de volta); nos demais tipos nao ha percentual.
+    private static BigDecimal percentualDoLance(Consorcio c) {
+        if (c.getTipoLance() != TipoLance.FIXO || c.getValorLance() == null || c.getValorCarta().signum() <= 0) {
+            return null;
+        }
+        return c.getValorLance().multiply(BigDecimal.valueOf(100))
+                .divide(c.getValorCarta(), 2, java.math.RoundingMode.HALF_UP);
     }
 }
