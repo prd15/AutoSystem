@@ -4,10 +4,14 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 // Tipo de lance da cota (TipoLanceConsorcio do front). Minusculo no banco/JSON.
+//   - livre: o cliente oferta o valor que quiser, pago com recursos proprios;
+//   - fixo: percentual da carta definido pelo grupo (o servidor calcula o valor);
+//   - embutido: sai da propria carta, ate o teto do grupo, e reduz o credito disponivel.
 public enum TipoLance {
     SEM_LANCE("sem_lance"),
     LIVRE("livre"),
-    FIXO("fixo");
+    FIXO("fixo"),
+    EMBUTIDO("embutido");
 
     private final String valor;
 

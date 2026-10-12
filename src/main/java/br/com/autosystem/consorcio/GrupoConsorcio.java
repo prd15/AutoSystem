@@ -7,7 +7,8 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 
-// Grupo de consorcio (dado de referencia semeado na V10): limite da carta e taxas em percentual.
+// Grupo de consorcio (dado de referencia semeado na V10): limite da carta, taxas e regras de lance
+// (V12), tudo em percentual.
 // Somente leitura pela API.
 @Entity
 @Table(name = "consorcio_grupos")
@@ -32,6 +33,14 @@ public class GrupoConsorcio {
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal seguro;
 
+    // Lance fixo do grupo: este percentual da carta, nem mais nem menos.
+    @Column(name = "lance_fixo_percentual", nullable = false, precision = 5, scale = 2)
+    private BigDecimal lanceFixoPercentual;
+
+    // Teto do lance embutido: ate este percentual da carta pode ser usado como lance.
+    @Column(name = "lance_embutido_maximo", nullable = false, precision = 5, scale = 2)
+    private BigDecimal lanceEmbutidoMaximo;
+
     public String getCodigo() {
         return codigo;
     }
@@ -54,5 +63,13 @@ public class GrupoConsorcio {
 
     public BigDecimal getSeguro() {
         return seguro;
+    }
+
+    public BigDecimal getLanceFixoPercentual() {
+        return lanceFixoPercentual;
+    }
+
+    public BigDecimal getLanceEmbutidoMaximo() {
+        return lanceEmbutidoMaximo;
     }
 }

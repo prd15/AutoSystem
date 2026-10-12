@@ -280,6 +280,7 @@ SQL fique desatualizada novamente:
 | `V9__financiamentos.sql` | contratos de financiamento (Tabela Price) |
 | `V10__consorcios.sql` | grupos e cotas de consórcio |
 | `V11__vendas_completas.sql` | vendas só com `vendedor_id` (texto migrado e removido), `forma_pagamento`, `financiamento_id` e `consorcio_id` |
+| `V12__consorcio_lance_fixo_embutido.sql` | `consorcio_grupos` ganha `lance_fixo_percentual` e `lance_embutido_maximo` (em %); `consorcios.tipo_lance` passa a aceitar `embutido` |
 
 Os enums são persistidos como `VARCHAR` com `CHECK`, conforme a decisão de stack do documento
 [08](08-decisao-stack-back-end.md).

@@ -19,16 +19,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 
 import static br.com.autosystem.commons.Dinheiro.dinheiro;
+import static br.com.autosystem.commons.Dinheiro.emReais;
 
 // Consórcios (card C4). Regras e mensagens de consorcio-sheet.tsx; taxas sempre do grupo e total/
-// parcela calculados aqui (calcularPlanoConsorcio). Vendedor logado vê, registra e altera só as
-// próprias cotas; excluir é de admin/gerente (matriz do SegurancaConfig).
+// parcela calculados aqui (calcularPlanoConsorcio). O lance fixo e o teto do lance embutido também
+// são do grupo (LanceConsorcio). Vendedor logado vê, registra e altera só as próprias cotas;
+// excluir é de admin/gerente (matriz do SegurancaConfig).
 @Service
 public class ConsorcioService {
 
@@ -128,13 +131,11 @@ public class ConsorcioService {
             throw new ValidacaoException("parcelas", "Selecione uma quantidade de parcelas válida.");
         }
         TipoLance tipoLance = req.tipoLance() != null ? req.tipoLance() : TipoLance.SEM_LANCE;
-        if (tipoLance != TipoLance.SEM_LANCE && (req.valorLance() == null || req.valorLance().signum() <= 0)) {
-            throw new ValidacaoException("valor_lance", "Informe o valor do lance.");
-        }
+        BigDecimal carta = dinheiro(req.valorCarta());
+        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), carta, grupo);
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
-        BigDecimal carta = dinheiro(req.valorCarta());
         PlanoConsorcio plano = PlanoConsorcio.calcular(carta, grupo.getTaxaAdministracao(),
                 grupo.getFundoReserva(), grupo.getSeguro(), req.parcelas());
 
@@ -152,7 +153,37 @@ public class ConsorcioService {
         cota.setDataAdesao(req.dataAdesao());
         cota.setStatus(status);
         cota.setTipoLance(tipoLance);
-        cota.setValorLance(tipoLance == TipoLance.SEM_LANCE ? null : dinheiro(req.valorLance()));
+        cota.setValorLance(valorLance);
+    }
+
+    // sem_lance: sem valor. fixo: quem define e o grupo (percentual da carta); o que vier no corpo e
+    // ignorado, como acontece com taxas, total e parcela. livre e embutido: o valor vem da tela, e o
+    // embutido nao passa do teto do grupo, porque sai da propria carta.
+    private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal carta,
+                                           GrupoConsorcio grupo) {
+        if (tipoLance == TipoLance.SEM_LANCE) {
+            return null;
+        }
+        if (tipoLance == TipoLance.FIXO) {
+            return LanceConsorcio.fixo(carta, grupo.getLanceFixoPercentual());
+        }
+        if (informado == null || informado.signum() <= 0) {
+            throw new ValidacaoException("valor_lance", "Informe o valor do lance.");
+        }
+        BigDecimal lance = dinheiro(informado);
+        if (tipoLance == TipoLance.EMBUTIDO) {
+            BigDecimal teto = LanceConsorcio.maximoEmbutido(carta, grupo.getLanceEmbutidoMaximo());
+            if (lance.compareTo(teto) > 0) {
+                throw new ValidacaoException("valor_lance", "O lance embutido deste grupo é de no máximo "
+                        + percentual(grupo.getLanceEmbutidoMaximo()) + "% da carta (" + emReais(teto) + ").");
+            }
+        }
+        return lance;
+    }
+
+    // Percentual com 2 casas e virgula, como nas demais mensagens da API ("30,00").
+    private static String percentual(BigDecimal valor) {
+        return valor.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
     }
 
     // Vendedor logado: sempre ele mesmo (o corpo é ignorado, como na venda). Admin/gerente: o nome é

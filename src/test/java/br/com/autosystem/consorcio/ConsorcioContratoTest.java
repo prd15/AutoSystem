@@ -201,4 +201,130 @@ class ConsorcioContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$[0].data_adesao").value("2026-09-10"))
                 .andExpect(jsonPath("$[1].data_adesao").value("2026-08-01"));
     }
+
+    // ---- lance fixo e lance embutido ----
+
+    private String comLance(String carta, String tipoLance, String lance) {
+        return corpo("Beatriz Ramos", "GRP-2026-02", carta, 80, "2026-09-05", "ativo", tipoLance, lance);
+    }
+
+    @Test
+    void grupos_trazemOLanceFixoEOTetoDoEmbutido() throws Exception {
+        mockMvc.perform(get("/api/consorcios/grupos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].lance_fixo_percentual").value(25.00))
+                .andExpect(jsonPath("$[0].lance_embutido_maximo").value(30.00))
+                .andExpect(jsonPath("$[4].lance_fixo_percentual").value(25.00))
+                .andExpect(jsonPath("$[4].lance_embutido_maximo").value(30.00));
+    }
+
+    // O lance fixo e do grupo (25% da carta): o valor que vier no corpo nao conta.
+    @Test
+    void post_lanceFixo_valorCalculadoPeloGrupo_ignoraOQueVeioNoCorpo() throws Exception {
+        criar(comLance("120000.00", "fixo", "1.00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipo_lance").value("fixo"))
+                .andExpect(jsonPath("$.valor_lance").value(30000.00))
+                .andExpect(jsonPath("$.credito_liquido").value(120000.00));
+    }
+
+    @Test
+    void post_lanceFixo_semValorNoCorpo_201() throws Exception {
+        criar(comLance("100000.00", "fixo", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valor_lance").value(25000.00));
+    }
+
+    // O lance embutido sai da propria carta: o credito que sobra para a compra diminui.
+    @Test
+    void post_lanceEmbutido_dentroDoTeto_201_eReduzOCreditoLiquido() throws Exception {
+        criar(comLance("120000.00", "embutido", "30000.00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipo_lance").value("embutido"))
+                .andExpect(jsonPath("$.valor_lance").value(30000.00))
+                .andExpect(jsonPath("$.credito_liquido").value(90000.00))
+                // Total e parcela do plano continuam sobre a carta cheia.
+                .andExpect(jsonPath("$.valor_total_plano").value(142800.00))
+                .andExpect(jsonPath("$.valor_parcela").value(1785.00));
+    }
+
+    @Test
+    void post_lanceEmbutido_exatamenteNoTeto_201() throws Exception {
+        criar(comLance("120000.00", "embutido", "36000.00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.credito_liquido").value(84000.00));
+    }
+
+    @Test
+    void post_lanceEmbutido_acimaDoTeto_422ComOLimiteNaMensagem() throws Exception {
+        criar(comLance("120000.00", "embutido", "36000.01"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_lance")
+                        .value("O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)."));
+    }
+
+    @Test
+    void post_lanceEmbutido_semValor_422() throws Exception {
+        criar(comLance("120000.00", "embutido", null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_lance").value("Informe o valor do lance."));
+        criar(comLance("120000.00", "embutido", "0"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_lance").value("Informe o valor do lance."));
+    }
+
+    // Lance livre e pago com recursos proprios: nao tem teto do grupo e nao mexe no credito.
+    @Test
+    void post_lanceLivre_naoTemTetoDoGrupo_eNaoReduzOCredito() throws Exception {
+        criar(comLance("120000.00", "livre", "50000.00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valor_lance").value(50000.00))
+                .andExpect(jsonPath("$.credito_liquido").value(120000.00));
+    }
+
+    @Test
+    void post_semLance_creditoLiquidoEACartaInteira() throws Exception {
+        criar(padrao("ativo"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.credito_liquido").value(120000.00));
+    }
+
+    @Test
+    void post_tipoDeLanceForaDaLista_422ComOsValoresAceitos() throws Exception {
+        criar(comLance("120000.00", "parcelado", "1000.00"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.tipo_lance")
+                        .value("Valor inválido. Valores aceitos: sem_lance, livre, fixo, embutido."));
+    }
+
+    // O PUT recalcula como o POST: mudou a carta, muda o lance fixo; e o embutido e conferido de novo.
+    @Test
+    void put_recalculaOLanceFixoPelaNovaCarta() throws Exception {
+        long id = idDe(criar(comLance("120000.00", "livre", "10000.00")));
+
+        atualizar(id, comLance("100000.00", "fixo", "10000.00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipo_lance").value("fixo"))
+                .andExpect(jsonPath("$.valor_lance").value(25000.00));
+    }
+
+    @Test
+    void put_cartaMenorDeixaOEmbutidoAcimaDoTeto_422() throws Exception {
+        long id = idDe(criar(comLance("120000.00", "embutido", "36000.00")));
+
+        atualizar(id, comLance("100000.00", "embutido", "36000.00"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_lance")
+                        .value("O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 30.000,00)."));
+    }
+
+    @Test
+    void put_trocaEmbutidoPorSemLance_devolveOCreditoInteiro() throws Exception {
+        long id = idDe(criar(comLance("120000.00", "embutido", "30000.00")));
+
+        atualizar(id, comLance("120000.00", "sem_lance", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valor_lance").value(nullValue()))
+                .andExpect(jsonPath("$.credito_liquido").value(120000.00));
+    }
 }
