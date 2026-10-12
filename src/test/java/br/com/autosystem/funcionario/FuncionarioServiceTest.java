@@ -3,9 +3,12 @@ package br.com.autosystem.funcionario;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.configuracao.ConfiguracaoService;
+import br.com.autosystem.configuracao.LimitesDeTeste;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.usuario.UsuarioRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -20,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,8 +35,15 @@ class FuncionarioServiceTest {
     FuncionarioRepository repository;
     @Mock
     UsuarioRepository usuarioRepository;
+    @Mock
+    ConfiguracaoService configuracaoService;
     @InjectMocks
     FuncionarioService service;
+
+    @BeforeEach
+    void limitesPadrao() {
+        lenient().when(configuracaoService.limites()).thenReturn(LimitesDeTeste.PADRAO);
+    }
 
     private FuncionarioRequest req(Cargo cargo, BigDecimal comissao, String cpf) {
         return new FuncionarioRequest("Patrícia Gomes", cpf, "(34) 99999-1001", "patricia@x.com",
