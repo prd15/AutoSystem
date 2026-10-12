@@ -1,5 +1,6 @@
 package br.com.autosystem.financeiro.dto;
 
+import br.com.autosystem.commons.Formatos;
 import br.com.autosystem.financeiro.CategoriaLancamento;
 import br.com.autosystem.financeiro.FormaPagamento;
 import br.com.autosystem.financeiro.StatusLancamento;
@@ -8,6 +9,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -26,6 +28,7 @@ public record LancamentoRequest(
 
         @NotBlank(message = "Descreva o lançamento.")
         @Size(max = 200, message = "A descrição deve ter no máximo 200 caracteres")
+        @Pattern(regexp = Formatos.COM_ALGUMA_LETRA, message = "A descrição deve ter pelo menos uma letra")
         String descricao,
 
         @NotNull(message = "Informe o valor.")
