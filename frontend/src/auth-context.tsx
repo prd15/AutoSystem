@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { ApiError, authApi, type ContaEntrada, type PerfilUsuarioSessao, type UsuarioSessaoDTO } from "@/api"
+import { ApiError, authApi, EVENTO_PERMISSAO_NEGADA, type ContaEntrada, type PerfilUsuarioSessao, type UsuarioSessaoDTO } from "@/api"
 import { geracaoDaSessao, iniciarTransicaoDeSessao, pertenceASessaoAtual } from "@/api/sessao"
 
 export type PerfilUsuario = PerfilUsuarioSessao
@@ -176,6 +176,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } finally { clearTimeout(timer) }
   }, [mudarTransicao])
+
+  useEffect(() => {
+    if (!usuario?.id || restaurandoSessao || transicao !== "livre" || typeof document === "undefined") return
+    let vigente = true, emAndamento = false, ultimaConsulta = 0
+    let agendada: number | undefined
+    let cancelarConsulta: (() => void) | undefined
+
+    const revalidar = async () => {
+      if (!vigente || emAndamento || document.visibilityState !== "visible") return
+      // Agrupa foco, visibilidade e 403; uma consulta por vez, no máximo a cada 5 s.
+      const espera = 5000 - (Date.now() - ultimaConsulta)
+      if (espera > 0) {
+        agendada ??= window.setTimeout(() => { agendada = undefined; void revalidar() }, espera)
+        return
+      }
+      emAndamento = true
+      ultimaConsulta = Date.now()
+      const origem = geracaoDaSessao(), versao = versaoConta.current
+      const controller = new AbortController()
+      let cancelarEspera: () => void = () => {}
+      // Além de cancelar o fetch, encerra a espera mesmo se a operação não reagir ao abort.
+      const cancelada = new Promise<never>((_, reject) => {
+        cancelarEspera = () => reject(new DOMException("Revalidação cancelada", "AbortError"))
+        controller.signal.addEventListener("abort", cancelarEspera, { once: true })
+      })
+      const timeout = window.setTimeout(() => controller.abort(), 10000)
+      cancelarConsulta = () => { window.clearTimeout(timeout); controller.abort() }
+      try {
+        const dados = await Promise.race([authApi.eu(controller.signal), cancelada])
+        if (!vigente || controller.signal.aborted || !pertenceASessaoAtual(origem) || versao !== versaoConta.current) return
+        const atual = dados.ativo ? usuarioDaSessao(dados) : null
+        setUsuario(anterior => JSON.stringify(anterior) === JSON.stringify(atual) ? anterior : atual)
+      } catch (erro) {
+        // Indisponibilidade não encerra uma sessão válida; 401 usa o fluxo de saída existente.
+        if (vigente && !controller.signal.aborted && pertenceASessaoAtual(origem) && erro instanceof ApiError && erro.status === 401) void sair()
+      } finally {
+        window.clearTimeout(timeout)
+        controller.signal.removeEventListener("abort", cancelarEspera)
+        cancelarConsulta = undefined
+        emAndamento = false
+      }
+    }
+    const solicitar = () => { void revalidar() }
+    window.addEventListener(EVENTO_PERMISSAO_NEGADA, solicitar)
+    window.addEventListener("focus", solicitar)
+    document.addEventListener("visibilitychange", solicitar)
+    // Detecta mudanças externas mesmo sem navegação; abas ocultas não consultam.
+    const intervalo = window.setInterval(solicitar, 60000)
+    return () => {
+      vigente = false
+      cancelarConsulta?.()
+      window.clearInterval(intervalo)
+      if (agendada !== undefined) window.clearTimeout(agendada)
+      window.removeEventListener(EVENTO_PERMISSAO_NEGADA, solicitar)
+      window.removeEventListener("focus", solicitar)
+      document.removeEventListener("visibilitychange", solicitar)
+    }
+  }, [usuario?.id, restaurandoSessao, transicao, sair])
 
   const atualizarConta = async (dados: ContaEntrada): Promise<Resultado> => {
     if (!usuario) return operacaoEncerrada()

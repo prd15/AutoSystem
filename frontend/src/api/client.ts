@@ -16,6 +16,7 @@ export type Query = Record<
 >
 
 export const EVENTO_SESSAO_INVALIDA = "autosystem:sessao-invalida"
+export const EVENTO_PERMISSAO_NEGADA = "autosystem:permissao-negada"
 
 const METODOS_COM_CSRF = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
@@ -189,6 +190,16 @@ async function requisicao<T>(
       typeof window !== "undefined"
     ) {
       window.dispatchEvent(new Event(EVENTO_SESSAO_INVALIDA))
+    }
+
+    if (
+      resposta.status === 403 &&
+      !["/auth/login", "/auth/eu", "/auth/logout"].includes(caminho) &&
+      !opcoes.signal?.aborted &&
+      pertenceASessaoAtual(sessaoDeOrigem) &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new Event(EVENTO_PERMISSAO_NEGADA))
     }
 
     throw erro
