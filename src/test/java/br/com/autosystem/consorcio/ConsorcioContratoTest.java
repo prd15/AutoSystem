@@ -1,6 +1,7 @@
 package br.com.autosystem.consorcio;
 
 import br.com.autosystem.IntegracaoTest;
+import br.com.autosystem.commons.Fuso;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+
+import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
@@ -25,6 +28,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // edição e exclusão. Filtro de segurança desligado (escopo/perfis no *EscopoContratoTest).
 @AutoConfigureMockMvc(addFilters = false)
 class ConsorcioContratoTest extends IntegracaoTest {
+
+    // A adesao nao pode ser anterior a hoje no cadastro: as datas dos testes partem do "hoje" do Clock.
+    private static final String HOJE = LocalDate.now(Fuso.PADRAO).toString();
+    private static final String DEPOIS = LocalDate.now(Fuso.PADRAO).plusDays(7).toString();
 
     @Autowired
     MockMvc mockMvc;
@@ -54,7 +61,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
     }
 
     private String padrao(String status) {
-        return corpo("Beatriz Ramos", "GRP-2026-02", "120000.00", 80, "2026-09-05", status, "sem_lance", null);
+        return corpo("Beatriz Ramos", "GRP-2026-02", "120000.00", 80, HOJE, status, "sem_lance", null);
     }
 
     private ResultActions criar(String corpo) throws Exception {
@@ -99,26 +106,26 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     @Test
     void post_semLance_descartaValorDoLance() throws Exception {
-        criar(corpo("Beatriz Ramos", "GRP-2026-02", "120000.00", 80, "2026-09-05", "ativo", "sem_lance", "5000.00"))
+        criar(corpo("Beatriz Ramos", "GRP-2026-02", "120000.00", 80, HOJE, "ativo", "sem_lance", "5000.00"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.valor_lance").value(nullValue()));
     }
 
     @Test
     void post_regrasDaTela_respondem422NoCampo() throws Exception {
-        criar(corpo("Beatriz Ramos", "GRP-2026-01", "90000.00", 80, "2026-09-05", null, "sem_lance", null))
+        criar(corpo("Beatriz Ramos", "GRP-2026-01", "90000.00", 80, HOJE, null, "sem_lance", null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.valor_carta").value("O valor da carta ultrapassa o limite deste grupo."));
-        criar(corpo("Beatriz Ramos", "GRP-XXXX", "90000.00", 80, "2026-09-05", null, "sem_lance", null))
+        criar(corpo("Beatriz Ramos", "GRP-XXXX", "90000.00", 80, HOJE, null, "sem_lance", null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.grupo").value("Selecione um grupo de consórcio."));
-        criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 50, "2026-09-05", null, "sem_lance", null))
+        criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 50, HOJE, null, "sem_lance", null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.parcelas").value("Selecione uma quantidade de parcelas válida."));
-        criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, "2026-09-05", null, "livre", null))
+        criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, HOJE, null, "livre", null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.valor_lance").value("Informe o valor do lance."));
-        criar(corpo(null, "GRP-2026-02", "100000.00", 80, "2026-09-05", null, "sem_lance", null))
+        criar(corpo(null, "GRP-2026-02", "100000.00", 80, HOJE, null, "sem_lance", null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.vendedor").value("Selecione um vendedor."));
         criar(padrao("cancelado"))
@@ -139,7 +146,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
         long id = idDe(criada);
         int numero = JsonPath.read(criada.andReturn().getResponse().getContentAsString(), "$.numero_cota");
 
-        atualizar(id, corpo("Beatriz Ramos", "GRP-2026-03", "150000.00", 100, "2026-09-05", "contemplado", "livre", "30000.00"))
+        atualizar(id, corpo("Beatriz Ramos", "GRP-2026-03", "150000.00", 100, HOJE, "contemplado", "livre", "30000.00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.numero_cota").value(numero))
                 .andExpect(jsonPath("$.taxa_administracao").value(18.00))
@@ -178,7 +185,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
     @Test
     void delete_emAnalise_204_contemplada_409_inexistente_404() throws Exception {
         long emAnalise = idDe(criar(padrao(null)).andExpect(status().isCreated()));
-        long contemplada = idDe(criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, "2026-09-05",
+        long contemplada = idDe(criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, HOJE,
                 "contemplado", "sem_lance", null)).andExpect(status().isCreated()));
 
         mockMvc.perform(delete("/api/consorcios/{id}", emAnalise)).andExpect(status().isNoContent());
@@ -192,20 +199,20 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     @Test
     void get_ordenaPorAdesaoDecrescente() throws Exception {
-        criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, "2026-08-01", null, "sem_lance", null));
-        criar(corpo("Beatriz Ramos", "GRP-2026-02", "110000.00", 80, "2026-09-10", null, "sem_lance", null));
+        criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, HOJE, null, "sem_lance", null));
+        criar(corpo("Beatriz Ramos", "GRP-2026-02", "110000.00", 80, DEPOIS, null, "sem_lance", null));
 
         mockMvc.perform(get("/api/consorcios"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].data_adesao").value("2026-09-10"))
-                .andExpect(jsonPath("$[1].data_adesao").value("2026-08-01"));
+                .andExpect(jsonPath("$[0].data_adesao").value(DEPOIS))
+                .andExpect(jsonPath("$[1].data_adesao").value(HOJE));
     }
 
     // ---- lance fixo e lance embutido ----
 
     private String comLance(String carta, String tipoLance, String lance) {
-        return corpo("Beatriz Ramos", "GRP-2026-02", carta, 80, "2026-09-05", "ativo", tipoLance, lance);
+        return corpo("Beatriz Ramos", "GRP-2026-02", carta, 80, HOJE, "ativo", tipoLance, lance);
     }
 
     @Test

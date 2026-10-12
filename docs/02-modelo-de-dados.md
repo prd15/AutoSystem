@@ -144,7 +144,12 @@ Registro único com as configurações da concessionária, criado na migration `
 | `comissao_padrao` | `NUMERIC(5,2) NOT NULL` | padrão 1,50% |
 | `limite_desconto` | `NUMERIC(5,2) NOT NULL` | padrão 10% |
 | `dia_pagamento_comissao` | `INTEGER NOT NULL` | dia de pagamento |
-| `prazo_primeira_parcela` | `INTEGER NOT NULL` | prazo em dias |
+| `prazo_primeira_parcela` | `INTEGER NOT NULL` | prazo em dias; a primeira parcela do financiamento fica depois de hoje e até este prazo |
+| `comissao_maxima` | `NUMERIC(5,2) NOT NULL` | `V13`: teto da comissão do vendedor, padrão 10% |
+| `venda_dias_retroativos` | `INTEGER NOT NULL` | `V13`: dias atrás que a data da venda pode estar, padrão 30 (0 a 365) |
+| `venda_acrescimo_maximo` | `NUMERIC(5,2) NOT NULL` | `V13`: % que o valor da venda pode passar do preço do veículo, padrão 20% |
+| `lance_fixo_minimo` / `lance_fixo_maximo` | `NUMERIC(5,2) NOT NULL` | `V13`: faixa do lance fixo sobre a carta, padrão 20% a 30%; mínimo ≤ máximo |
+| `lance_embutido_maximo` | `NUMERIC(5,2) NOT NULL` | `V13`: teto do lance embutido sobre a carta, padrão 30% |
 | `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
 | `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
 
@@ -281,6 +286,7 @@ SQL fique desatualizada novamente:
 | `V10__consorcios.sql` | grupos e cotas de consórcio |
 | `V11__vendas_completas.sql` | vendas só com `vendedor_id` (texto migrado e removido), `forma_pagamento`, `financiamento_id` e `consorcio_id` |
 | `V12__consorcio_lance_fixo_embutido.sql` | `consorcio_grupos` ganha `lance_fixo_percentual` e `lance_embutido_maximo` (em %); `consorcios.tipo_lance` passa a aceitar `embutido` |
+| `V13__configuracoes_limites_po.sql` | `configuracoes` ganha os limites da decisão do P.O. (comissão máxima, dias retroativos e acréscimo máximo da venda, faixa do lance fixo, teto do lance embutido); recalcula o `valor_lance` das cotas com lance fixo anterior à V12 |
 
 Os enums são persistidos como `VARCHAR` com `CHECK`, conforme a decisão de stack do documento
 [08](08-decisao-stack-back-end.md).

@@ -4,6 +4,7 @@ import br.com.autosystem.commons.Cpf;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
@@ -28,10 +29,13 @@ public class FuncionarioService {
 
     private final FuncionarioRepository repository;
     private final UsuarioRepository usuarioRepository;
+    private final ConfiguracaoService configuracaoService;
 
-    public FuncionarioService(FuncionarioRepository repository, UsuarioRepository usuarioRepository) {
+    public FuncionarioService(FuncionarioRepository repository, UsuarioRepository usuarioRepository,
+                              ConfiguracaoService configuracaoService) {
         this.repository = repository;
         this.usuarioRepository = usuarioRepository;
+        this.configuracaoService = configuracaoService;
     }
 
     @Transactional(readOnly = true)
@@ -102,7 +106,20 @@ public class FuncionarioService {
         funcionario.setStatus(req.status() == null ? StatusFuncionario.ATIVO : req.status());
         funcionario.setDataAdmissao(req.dataAdmissao());
         // Regra do front (store.criarFuncionario): comissao so vale para vendedor; nos demais e 0.
-        funcionario.setComissao(comissaoDe(req));
+        BigDecimal comissao = comissaoDe(req);
+        exigirComissaoDentroDoTeto(comissao, funcionario.getComissao());
+        funcionario.setComissao(comissao);
+    }
+
+    // Teto vindo das Configuracoes (inicial 10%). Na edicao, a comissao que ja estava gravada continua
+    // aceita mesmo que o admin tenha baixado o teto depois: o cadastro nao fica preso (como no CPF).
+    private void exigirComissaoDentroDoTeto(BigDecimal nova, BigDecimal atual) {
+        BigDecimal teto = configuracaoService.limites().comissaoMaxima();
+        boolean inalterada = atual != null && nova.compareTo(atual) == 0;
+        if (nova.compareTo(teto) > 0 && !inalterada) {
+            throw new ValidacaoException("comissao", "A comissão não pode passar de "
+                    + teto.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',') + "%.");
+        }
     }
 
     private BigDecimal comissaoDe(FuncionarioRequest req) {

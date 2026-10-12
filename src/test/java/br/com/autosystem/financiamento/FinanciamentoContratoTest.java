@@ -1,6 +1,7 @@
 package br.com.autosystem.financiamento;
 
 import br.com.autosystem.IntegracaoTest;
+import br.com.autosystem.commons.Fuso;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -22,6 +25,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // parcelas, status e simulação. Filtro de segurança desligado (escopo/perfis no *EscopoContratoTest).
 @AutoConfigureMockMvc(addFilters = false)
 class FinanciamentoContratoTest extends IntegracaoTest {
+
+    // A primeira parcela fica depois de hoje e dentro do prazo das Configuracoes (30 dias).
+    private static final String INICIO = LocalDate.now(Fuso.PADRAO).plusDays(10).toString();
+    private static final String INICIO_TARDIO = LocalDate.now(Fuso.PADRAO).plusDays(25).toString();
 
     @Autowired
     MockMvc mockMvc;
@@ -51,9 +58,9 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                          String taxa, String status, String vendedor) {
         return """
                 {"cliente_id":%d,"veiculo_id":%d,"vendedor":%s,"banco":"Itaú","valor_veiculo":%s,
-                 "entrada":%s,"valor_financiado":%s,"parcelas":%d,"taxa_mensal":%s,"inicio":"2026-10-05","status":%s}
+                 "entrada":%s,"valor_financiado":%s,"parcelas":%d,"taxa_mensal":%s,"inicio":"%s","status":%s}
                 """.formatted(cliente, veiculoId, vendedor == null ? "null" : "\"" + vendedor + "\"",
-                valor, entrada, financiado, parcelas, taxa, status == null ? "null" : "\"" + status + "\"");
+                valor, entrada, financiado, parcelas, taxa, INICIO, status == null ? "null" : "\"" + status + "\"");
     }
 
     private ResultActions criar(String corpo) throws Exception {
@@ -153,14 +160,14 @@ class FinanciamentoContratoTest extends IntegracaoTest {
         criarNivus("ativo");
         criar("""
                 {"cliente_id":%d,"veiculo_id":%d,"banco":"BB","valor_veiculo":101900.00,"entrada":30000.00,
-                 "valor_financiado":71900.00,"parcelas":36,"taxa_mensal":0.0175,"inicio":"2026-12-10"}
-                """.formatted(cliente, kicks)).andExpect(status().isCreated());
+                 "valor_financiado":71900.00,"parcelas":36,"taxa_mensal":0.0175,"inicio":"%s"}
+                """.formatted(cliente, kicks, INICIO_TARDIO)).andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/financiamentos"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].veiculo.placa").value("HJK2Q45"))   // início 2026-12-10
-                .andExpect(jsonPath("$[1].veiculo.placa").value("SDF4J77"));  // início 2026-10-05
+                .andExpect(jsonPath("$[0].veiculo.placa").value("HJK2Q45"))   // início mais tarde
+                .andExpect(jsonPath("$[1].veiculo.placa").value("SDF4J77"));  // início mais cedo
     }
 
     @Test

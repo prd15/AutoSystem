@@ -1,5 +1,6 @@
 package br.com.autosystem.venda;
 
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.IntegracaoTest;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
@@ -15,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDate;
 import java.math.BigDecimal;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -72,8 +74,8 @@ class VendaDescontoContratoTest extends IntegracaoTest {
     private String corpo(Long veiculoId, Long clienteId, String valorVenda, String forma) {
         return """
                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Alan Ferreira",\
-                "valor_venda":%s,"data_venda":"2026-09-10","forma_pagamento":"%s"}"""
-                .formatted(veiculoId, clienteId, valorVenda, forma);
+                "valor_venda":%s,"data_venda":"%s","forma_pagamento":"%s"}"""
+                .formatted(veiculoId, clienteId, valorVenda, LocalDate.now(Fuso.PADRAO), forma);
     }
 
     @Test
@@ -109,7 +111,7 @@ class VendaDescontoContratoTest extends IntegracaoTest {
                         .content(corpo(veiculoId, clienteId, "95000.00", "avista")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.venda.valor_venda").exists())
-                .andExpect(jsonPath("$.venda.data_venda").value("2026-09-10"));
+                .andExpect(jsonPath("$.venda.data_venda").value(LocalDate.now(Fuso.PADRAO).toString()));
     }
 
     // Ponta a ponta do card #107: o teto da venda vem de configuracoes.comercial.limite_desconto.

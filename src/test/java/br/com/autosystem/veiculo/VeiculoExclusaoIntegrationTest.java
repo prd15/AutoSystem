@@ -24,6 +24,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
 
+    private static final LocalDate DATA_VENDA = LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).minusDays(7);
+
     @Autowired
     MockMvc mockMvc;
     @Autowired
@@ -40,13 +42,14 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
         Long clienteId = novoCliente();
         vendaService.registrar(new VendaRequest(
                 veiculoId, clienteId, null, "Alan Ferreira", new BigDecimal("95000.00"),
-                LocalDate.of(2026, 9, 3), FormaPagamentoVenda.AVISTA, null, null));
+                DATA_VENDA, FormaPagamentoVenda.AVISTA, null, null));
 
         mockMvc.perform(delete("/api/veiculos/{id}", veiculoId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Este veículo possui uma venda registrada em 03/09/2026."))
+                .andExpect(jsonPath("$.erro").value("Este veículo possui uma venda registrada em "
+                        + DATA_VENDA.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + "."))
                 .andExpect(jsonPath("$.venda.id").isNumber())
-                .andExpect(jsonPath("$.venda.data_venda").value("2026-09-03"))
+                .andExpect(jsonPath("$.venda.data_venda").value(DATA_VENDA.toString()))
                 .andExpect(jsonPath("$.venda.valor_venda").exists())
                 .andExpect(jsonPath("$.venda.cliente").value("Ana Souza"));
 

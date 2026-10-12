@@ -75,8 +75,8 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
     private String corpo(String vendedor) {
         return """
                 {"cliente_id":%d,"vendedor":"%s","administradora":"AutoSystem Consórcios","grupo":"GRP-2026-02",
-                 "valor_carta":100000.00,"parcelas":80,"data_adesao":"2026-09-05","tipo_lance":"sem_lance"}
-                """.formatted(cliente, vendedor);
+                 "valor_carta":100000.00,"parcelas":80,"data_adesao":"%s","tipo_lance":"sem_lance"}
+                """.formatted(cliente, vendedor, java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO));
     }
 
     private MockHttpSession login(String email) throws Exception {

@@ -4,9 +4,11 @@ import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
 import br.com.autosystem.cliente.ClienteService;
 import br.com.autosystem.cliente.dto.ClienteRequest;
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.configuracao.LimitesDeTeste;
 import br.com.autosystem.consorcio.ConsorcioRepository;
 import br.com.autosystem.financeiro.FormaPagamento;
 import br.com.autosystem.financeiro.LancamentoService;
@@ -30,9 +32,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -74,6 +79,9 @@ class VendaServiceTest {
     LancamentoService lancamentoService;
     @Mock
     IndicadorService indicadorService;
+    // "Hoje" do servico: 12/09/2026, dois dias depois da data das vendas dos testes.
+    @Spy
+    Clock clock = Clock.fixed(Instant.parse("2026-09-12T15:00:00Z"), Fuso.PADRAO);
     @InjectMocks
     VendaService service;
 
@@ -91,6 +99,7 @@ class VendaServiceTest {
                         .findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO))
                 .thenReturn(List.of(alan));
         lenient().when(configuracaoService.limiteDesconto()).thenReturn(new BigDecimal("10.00"));
+        lenient().when(configuracaoService.limites()).thenReturn(LimitesDeTeste.PADRAO);
     }
 
     private Veiculo veiculo(StatusVeiculo status) {

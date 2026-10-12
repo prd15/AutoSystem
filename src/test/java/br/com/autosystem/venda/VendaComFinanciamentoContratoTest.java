@@ -1,6 +1,7 @@
 package br.com.autosystem.venda;
 
 import br.com.autosystem.IntegracaoTest;
+import br.com.autosystem.commons.Fuso;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +11,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,16 +45,19 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
                 RETURNING id""", Long.class);
     }
 
+    private static final LocalDate HOJE = LocalDate.now(Fuso.PADRAO);
+    private static final LocalDate INICIO = HOJE.plusDays(10);
+
     private static final String CLIENTE_NOVO =
             "\"cliente\":{\"nome\":\"Bruno Cardoso\",\"cpf\":\"16899535009\",\"telefone\":\"11991432280\"}";
 
     private String corpo(String cliente, String valorVenda, String valorVeiculo, String entrada, int parcelas,
                          String taxa, String banco) {
         return """
-                {"veiculo_id":%d,%s,"vendedor":"Alan Ferreira","valor_venda":%s,"data_venda":"2026-09-10",
+                {"veiculo_id":%d,%s,"vendedor":"Alan Ferreira","valor_venda":%s,"data_venda":"%s",
                  "financiamento":{"banco":"%s","valor_veiculo":%s,"entrada":%s,"parcelas":%d,
-                                  "taxa_mensal":%s,"inicio":"2026-10-05"}}
-                """.formatted(nivus, cliente, valorVenda, banco, valorVeiculo, entrada, parcelas, taxa);
+                                  "taxa_mensal":%s,"inicio":"%s"}}
+                """.formatted(nivus, cliente, valorVenda, HOJE, banco, valorVeiculo, entrada, parcelas, taxa, INICIO);
     }
 
     private String corpoValido() {
@@ -179,7 +184,7 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void semInicio_422() throws Exception {
-        vender(corpoValido().replace("\"inicio\":\"2026-10-05\"", "\"inicio\":null"))
+        vender(corpoValido().replace("\"inicio\":\"" + INICIO + "\"", "\"inicio\":null"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.inicio']").value("Informe a data da primeira parcela."));
     }
@@ -188,7 +193,7 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
     void semFinanciamento_422() throws Exception {
         vender("""
                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Alan Ferreira","valor_venda":112000.00,
-                 "data_venda":"2026-09-10"}""".formatted(nivus, marina))
+                 "data_venda":"%s"}""".formatted(nivus, marina, HOJE))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.financiamento").value("Informe os dados do financiamento."));
     }
