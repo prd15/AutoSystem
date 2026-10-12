@@ -247,8 +247,9 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                         .content("""
                                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Beatriz Ramos","valor_venda":100000.00,
                                  "data_venda":"%s","financiamento":{"banco":"Itaú","valor_veiculo":100000.00,
-                                 "entrada":20000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"2026-10-05"}}"""
-                                .formatted(veiculoId, cliente.getId(), LocalDate.now(clock))))
+                                 "entrada":20000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}}"""
+                                .formatted(veiculoId, cliente.getId(), LocalDate.now(clock),
+                                        LocalDate.now(clock).plusDays(10))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"))
                 .andExpect(jsonPath("$.venda.financiamento.vendedor").value("Alan Ferreira"));

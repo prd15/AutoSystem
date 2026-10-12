@@ -41,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -76,6 +77,7 @@ public class VendaService {
     private final LancamentoService lancamentoService;
     private final IndicadorService indicadorService;
     private final ConfiguracaoService configuracaoService;
+    private final Clock clock;
 
     public VendaService(VendaRepository vendaRepository,
                         VeiculoRepository veiculoRepository,
@@ -87,7 +89,8 @@ public class VendaService {
                         ConsorcioRepository consorcioRepository,
                         LancamentoService lancamentoService,
                         IndicadorService indicadorService,
-                        ConfiguracaoService configuracaoService) {
+                        ConfiguracaoService configuracaoService,
+                        Clock clock) {
         this.vendaRepository = vendaRepository;
         this.veiculoRepository = veiculoRepository;
         this.clienteRepository = clienteRepository;
@@ -99,6 +102,7 @@ public class VendaService {
         this.lancamentoService = lancamentoService;
         this.indicadorService = indicadorService;
         this.configuracaoService = configuracaoService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -173,6 +177,7 @@ public class VendaService {
         Veiculo veiculo = veiculoVendavel(req.veiculoId());
         BigDecimal valorVenda = dinheiro(req.valorVenda());
         validarDesconto(veiculo.getPreco(), valorVenda, forma);
+        validarAcrescimoEData(veiculo.getPreco(), valorVenda, req.dataVenda());
         Funcionario vendedor = vendedorDaVenda(req.vendedor(), alvo);
         Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
 
@@ -213,6 +218,7 @@ public class VendaService {
         Veiculo veiculo = veiculoVendavel(req.veiculoId());
         BigDecimal valorVenda = dinheiro(req.valorVenda());
         validarDesconto(veiculo.getPreco(), valorVenda, FormaPagamentoVenda.FINANCIAMENTO);
+        validarAcrescimoEData(veiculo.getPreco(), valorVenda, req.dataVenda());
         Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
         Funcionario vendedor = vendedorDaVenda(req.vendedor(), alvo);
 
@@ -375,6 +381,28 @@ public class VendaService {
             case CONSORCIO -> FormaPagamento.CONSORCIO;
             case AVISTA -> FormaPagamento.PIX;
         };
+    }
+
+    // Limites das Configuracoes (decisao do P.O.): o valor negociado pode passar do preco de tabela em
+    // no maximo venda_acrescimo_maximo % (agio), e a data da venda pode estar no maximo
+    // venda_dias_retroativos dias no passado. Erros 422 em valor_venda e data_venda.
+    private void validarAcrescimoEData(BigDecimal preco, BigDecimal valorVenda, LocalDate dataVenda) {
+        var limites = configuracaoService.limites();
+        if (preco != null && preco.signum() > 0) {
+            BigDecimal maximo = dinheiro(preco.multiply(BigDecimal.valueOf(100).add(limites.vendaAcrescimoMaximo()))
+                    .divide(BigDecimal.valueOf(100)));
+            if (valorVenda.compareTo(maximo) > 0) {
+                throw new ValidacaoException("valor_venda", "O valor da venda pode ser no máximo "
+                        + formatarPercentual(limites.vendaAcrescimoMaximo()) + "% acima do preço do veículo ("
+                        + emReais(maximo) + ").");
+            }
+        }
+        LocalDate maisAntiga = LocalDate.now(clock).minusDays(limites.vendaDiasRetroativos());
+        if (dataVenda.isBefore(maisAntiga)) {
+            throw new ValidacaoException("data_venda", "A data da venda pode ser de no máximo "
+                    + limites.vendaDiasRetroativos() + " dias atrás (a partir de "
+                    + maisAntiga.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ").");
+        }
     }
 
     // Desconto = preco de tabela menos o valor negociado (so quando ha desconto de fato;

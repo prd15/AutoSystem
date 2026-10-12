@@ -53,8 +53,8 @@ class DataFormatoContratoTest extends IntegracaoTest {
 
         String corpo = """
                 {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Alan Ferreira",
-                 "valor_venda":115000.00,"data_venda":"2025-01-02","forma_pagamento":"avista"}
-                """.formatted(veiculoId, clienteId);
+                 "valor_venda":115000.00,"data_venda":"%s","forma_pagamento":"avista"}
+                """.formatted(veiculoId, clienteId, java.time.LocalDate.now(Fuso.PADRAO));
 
         mockMvc.perform(post("/api/vendas").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isCreated())

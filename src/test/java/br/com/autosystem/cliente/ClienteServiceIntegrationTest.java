@@ -1,5 +1,6 @@
 package br.com.autosystem.cliente;
 
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.IntegracaoTest;
 import br.com.autosystem.cliente.dto.ClienteRequest;
 import br.com.autosystem.cliente.dto.ClienteResponse;
@@ -67,15 +68,15 @@ class ClienteServiceIntegrationTest extends IntegracaoTest {
         vendedorAtivo("Alan Ferreira");
         var cliente = service.cadastrar(new ClienteRequest("Ana Souza", "482.113.900-27", "(34) 99999-0000", null));
         vendaService.registrar(new VendaRequest(veiculo("100000.00"), cliente.id(), null, "Alan Ferreira",
-                new BigDecimal("95000.00"), LocalDate.of(2026, 9, 3), FormaPagamentoVenda.AVISTA, null, null));
+                new BigDecimal("95000.00"), LocalDate.now(Fuso.PADRAO).minusDays(7), FormaPagamentoVenda.AVISTA, null, null));
         vendaService.registrar(new VendaRequest(veiculo("80000.00"), cliente.id(), null, "Alan Ferreira",
-                new BigDecimal("78000.00"), LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null));
+                new BigDecimal("78000.00"), LocalDate.now(Fuso.PADRAO), FormaPagamentoVenda.AVISTA, null, null));
 
         ClienteResponse resp = service.buscarPorId(cliente.id());
 
         assertThat(resp.compras()).isEqualTo(2);
         assertThat(resp.totalGasto()).isEqualByComparingTo("173000.00");
-        assertThat(resp.ultimaCompra()).isEqualTo(LocalDate.of(2026, 9, 10));
+        assertThat(resp.ultimaCompra()).isEqualTo(LocalDate.now(Fuso.PADRAO));
 
         // e aparece na listagem inteira com os mesmos derivados
         List<ClienteResponse> lista = service.listar(null);

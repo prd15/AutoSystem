@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 
@@ -30,7 +31,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 class VendaCompletaContratoTest extends IntegracaoTest {
 
-    private static final String DATA = "2026-09-10";
+    // A data da venda parte do "hoje" do Clock: o limite de dias retroativos vem das Configuracoes.
+    private static final LocalDate HOJE = LocalDate.now(Fuso.PADRAO);
+    private static final String DATA = HOJE.toString();
 
     @Autowired
     MockMvc mockMvc;
@@ -168,7 +171,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
                 .containsEntry("status", "pendente").containsEntry("venda_id", vendaId)
                 .containsEntry("veiculo_id", nivus).containsEntry("vendedor_id", alan);
         assertThat((BigDecimal) comissao.get("valor")).isEqualByComparingTo("1500.00"); // 99999,99 × 1,5% = 1499,99985
-        assertThat(comissao.get("vencimento").toString()).isEqualTo("2026-09-30");
+        assertThat(comissao.get("vencimento").toString()).isEqualTo(YearMonth.from(HOJE).atEndOfMonth().toString());
         assertThat(comissao.get("pago_em")).isNull();
         assertThat(comissao.get("forma")).isNull();
     }
@@ -178,7 +181,8 @@ class VendaCompletaContratoTest extends IntegracaoTest {
     void comissaoGerada_apareceEmComissoesDoVendedor() throws Exception {
         venderAVista(nivus, clienteId(marina)).andExpect(status().isCreated());
 
-        mockMvc.perform(get("/api/comissoes").param("de", "2026-09-01").param("ate", "2026-09-30"))
+        mockMvc.perform(get("/api/comissoes").param("de", HOJE.withDayOfMonth(1).toString())
+                        .param("ate", YearMonth.from(HOJE).atEndOfMonth().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].vendedor").value("Alan Ferreira"))
                 .andExpect(jsonPath("$[0].vendas").value(1))
