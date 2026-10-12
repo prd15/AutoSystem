@@ -45,6 +45,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static br.com.autosystem.commons.Dinheiro.dinheiro;
+import static br.com.autosystem.commons.Dinheiro.emReais;
 
 @Service
 public class VendaService {
@@ -317,8 +318,13 @@ public class VendaService {
         if (c.getVeiculo() != null && !c.getVeiculo().getId().equals(req.veiculoId())) {
             throw new ValidacaoException("consorcio_id", "Esta cota já está vinculada a outro veículo.");
         }
-        if (c.getValorCarta().compareTo(valorVenda) < 0) {
-            throw new ValidacaoException("consorcio_id", "O valor da carta de crédito é menor que o valor desta venda.");
+        // O lance embutido saiu da propria carta: o que paga o veiculo e o credito que sobrou.
+        BigDecimal credito = c.getCreditoLiquido();
+        if (credito.compareTo(valorVenda) < 0) {
+            throw new ValidacaoException("consorcio_id", credito.compareTo(c.getValorCarta()) < 0
+                    ? "O crédito disponível da carta (" + emReais(credito)
+                            + ", já descontado o lance embutido) é menor que o valor desta venda."
+                    : "O valor da carta de crédito é menor que o valor desta venda.");
         }
         if (req.financiamentoId() != null) {
             throw new ValidacaoException("financiamento_id",

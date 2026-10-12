@@ -490,6 +490,46 @@ class VendaCompletaContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.campos.consorcio_id").value("Esta cota já está vinculada a outro veículo."));
     }
 
+    // Lance embutido saiu da propria carta: o que paga o veiculo e o credito que sobrou.
+    private Long consorcioComLanceEmbutido(Long clienteId, String carta, String lance) {
+        Long cota = consorcio(clienteId, carta, "contemplado", null);
+        jdbc.update("UPDATE consorcios SET tipo_lance = 'embutido', valor_lance = ? WHERE id = ?",
+                new BigDecimal(lance), cota);
+        return cota;
+    }
+
+    @Test
+    void consorcio_lanceEmbutido_creditoLiquidoMenorQueOValor_422() throws Exception {
+        // Carta de 120 mil cobriria os 100 mil do carro; com 30 mil de lance embutido sobram 90 mil.
+        Long cota = consorcioComLanceEmbutido(marina, "120000.00", "30000.00");
+
+        vender(corpo(nivus, clienteId(marina), "100000.00", "consorcio", null, cota))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.consorcio_id").value(
+                        "O crédito disponível da carta (R$ 90.000,00, já descontado o lance embutido) é menor que o valor desta venda."));
+    }
+
+    @Test
+    void consorcio_lanceEmbutido_creditoLiquidoCobreOValor_201() throws Exception {
+        Long cota = consorcioComLanceEmbutido(marina, "140000.00", "40000.00");
+
+        vender(corpo(nivus, clienteId(marina), "100000.00", "consorcio", null, cota))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.venda.consorcio.tipo_lance").value("embutido"))
+                .andExpect(jsonPath("$.venda.consorcio.credito_liquido").value(100000.00))
+                .andExpect(jsonPath("$.venda.consorcio.status").value("encerrado"));
+    }
+
+    // Lance livre e pago por fora: a carta continua inteira para a compra.
+    @Test
+    void consorcio_lanceLivre_naoReduzOCredito_201() throws Exception {
+        Long cota = consorcio(marina, "100000.00", "contemplado", null);
+        jdbc.update("UPDATE consorcios SET tipo_lance = 'livre', valor_lance = 30000.00 WHERE id = ?", cota);
+
+        vender(corpo(nivus, clienteId(marina), "100000.00", "consorcio", null, cota))
+                .andExpect(status().isCreated());
+    }
+
     @Test
     void consorcio_cartaMenorQueOValor_422() throws Exception {
         Long cota = consorcio(marina, "99999.99", "contemplado", null);
