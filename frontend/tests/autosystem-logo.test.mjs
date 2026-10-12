@@ -14,6 +14,7 @@ const originais = {
   "brand/wordmark-dark.svg": [2, "c2b816aaea5589d091cb821329eb9a96f98cd0856faf1441424b864f2455a014"],
   "brand/symbol.svg": [3, "f8076d66689d2a8c8b78f5aaff6a6dba86a7434af95ba37420cddaddaf6c77ee"],
   "favicon.svg": [3, "9b38112f93a50d658e30c65b017549a20cf3e58c76554f6a88c514d456d0f0ac"],
+  "brand/logo-login.svg": [5, "fd65be7f8945fa24b7ab906e569902335c08161ad8df5e5424edca75965e8883"],
 }
 
 for (const [arquivo, [quantidade, hash]] of Object.entries(originais)) {
@@ -33,6 +34,7 @@ test("componente real oferece variantes proporcionais e nome acessível único o
   for (const [props, arquivo] of [
     [{ background: "light" }, "logo-light"], [{ background: "dark" }, "logo-dark"],
     [{ variant: "symbol" }, "symbol"], [{ variant: "wordmark", background: "dark" }, "wordmark-dark"],
+    [{ variant: "login" }, "logo-login"],
   ]) {
     const img = AutoSystemLogo(props)
     assert.equal(img.type, "img")
@@ -94,7 +96,7 @@ test("sidebar real alterna logo completa/símbolo e acompanha o fundo nos dois t
   runtime.unmount()
 })
 
-test("login real usa marca decorativa e título semântico único visualmente oculto nos dois temas", () => {
+test("login Fluxo real mantém assinatura decorativa fixa, hierarquia, campos e formulário", () => {
   for (const temaResolvido of ["light", "dark"]) {
     const runtime = hooks()
     const { LoginPage } = carregar("features/auth/login-page.tsx", {
@@ -107,17 +109,17 @@ test("login real usa marca decorativa e título semântico único visualmente oc
     const tree = runtime.render(LoginPage)
     const marca = arvore(tree).find(no => no.type === AutoSystemLogo)
     const img = marca.type(marca.props)
-    assert.equal(img.props.src, `/brand/logo-${temaResolvido}.svg`)
+    assert.equal(img.props.src, "/brand/logo-login.svg")
     assert.equal(img.props.alt, "")
     assert.equal(img.props["aria-hidden"], true)
     const titulos = arvore(tree).filter(no => no.type === "h1")
     assert.equal(titulos.length, 1)
-    assert.equal(titulos[0].props.children, "AutoSystem")
-    assert.equal(titulos[0].props.className, "sr-only")
+    assert.match(titulos[0].props.children.filter(item => typeof item === "string").join(""), /Sua operação automotiva,.*em um só lugar\./)
+    assert.match(titulos[0].props.className, /sr-only lg:not-sr-only/)
     assert.equal(titulos[0].props["aria-hidden"], undefined)
     assert.equal(titulos[0].props.hidden, undefined)
-    assert.ok(arvore(tree).some(no => no.type === "p" && no.props.children === "Gestão de concessionárias"))
-    assert.ok(arvore(tree).some(no => no.type === "h2" && no.props.children === "Acessar sistema"))
+    assert.ok(arvore(tree).some(no => no.type === "p" && no.props.children === "Estoque, vendas e gestão trabalhando juntos."))
+    assert.ok(arvore(tree).some(no => no.type === "h2" && no.props.children === "Bem-vindo de volta"))
     assert.ok(arvore(tree).some(no => no.type === "form" && typeof no.props.onSubmit === "function"))
     runtime.unmount()
   }
