@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -129,6 +130,7 @@ class AcessoServiceTest {
     private void funcionarioComConta(Usuario conta) {
         when(funcionarioRepository.existsById(1L)).thenReturn(true);
         when(usuarioRepository.findByFuncionarioId(1L)).thenReturn(Optional.of(conta));
+        lenient().when(funcionarioRepository.findById(1L)).thenReturn(Optional.of(funcionario()));
     }
 
     @Test

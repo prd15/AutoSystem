@@ -35,6 +35,15 @@ auditoria.
    continuam sem chave estrangeira nesta etapa para não impedir exclusões e recriações usadas nos
    testes e na carga de desenvolvimento.
 
+9. **Funcionário inativo não tem acesso ativo.** Inativar o funcionário desativa a conta de login dele na mesma
+   operação; a sessão aberta cai na próxima chamada e o login passa a responder `403`. **Reativar o
+   funcionário não reativa o acesso sozinho**: a pessoa que gerencia o acesso decide se o login volta, por
+   `PUT /api/funcionarios/{id}/acesso`. Ativar o acesso de funcionário inativo é recusado (`409`), e quem
+   edita não inativa o próprio funcionário.
+10. **O e-mail de acesso e o e-mail cadastral não se cruzam entre pessoas.** O e-mail de login não pode ser o
+    e-mail cadastral de outro funcionário, e o e-mail cadastral não pode ser o login de outra conta (`409` em
+    `campos.email`). O funcionário pode usar o mesmo e-mail nos dois campos.
+
 ## Consequências
 
 - Desativar uma credencial não apaga a pessoa funcionária nem o histórico comercial.
