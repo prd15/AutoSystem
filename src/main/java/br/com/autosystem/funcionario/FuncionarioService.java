@@ -3,11 +3,14 @@ package br.com.autosystem.funcionario;
 import br.com.autosystem.commons.Cpf;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.PermissaoNegadaException;
+import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
+import br.com.autosystem.usuario.Perfil;
 import br.com.autosystem.usuario.Usuario;
 import br.com.autosystem.usuario.UsuarioRepository;
 import br.com.autosystem.usuario.dto.AcessoResponse;
@@ -67,14 +70,20 @@ public class FuncionarioService {
         String cpf = soDigitos(req.cpf());
         exigirCpfValido(cpf);
         validarCpfDisponivel(cpf, null, "Já existe um funcionário cadastrado com este CPF.");
+        validarEmailLivreDeAcesso(normalizarEmail(req.email()), null);
 
         Funcionario funcionario = new Funcionario();
         aplicar(req, funcionario, cpf);
         return FuncionarioResponse.from(repository.save(funcionario));
     }
 
-    @Transactional
     public FuncionarioResponse atualizar(Long id, FuncionarioRequest req) {
+        return atualizar(id, req, null);
+    }
+
+    // principal: quem edita (null = chamada interna, sem as regras sobre a propria conta).
+    @Transactional
+    public FuncionarioResponse atualizar(Long id, FuncionarioRequest req, UsuarioPrincipal principal) {
         Funcionario funcionario = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Funcionário não encontrado."));
         String cpf = soDigitos(req.cpf());
@@ -84,14 +93,47 @@ public class FuncionarioService {
             exigirCpfValido(cpf);
         }
         validarCpfDisponivel(cpf, id, "Já existe outro funcionário cadastrado com este CPF.");
+        validarEmailLivreDeAcesso(normalizarEmail(req.email()), id);
 
+        Usuario conta = usuarioRepository.findByFuncionarioId(id).orElse(null);
         aplicar(req, funcionario, cpf);
+        // Inativar o funcionario bloqueia o login dele (FUN-04). Reativar NAO reativa o acesso: quem
+        // decide e quem gerencia o acesso (docs/14).
+        if (funcionario.getStatus() == StatusFuncionario.INATIVO && conta != null && Boolean.TRUE.equals(conta.getAtivo())) {
+            bloquearAcesso(conta, principal);
+        }
         Funcionario salvo = repository.save(funcionario);
         // Ao editar, o funcionario pode ja ter conta de login; devolve o 'acesso' atual (ou null).
-        AcessoResponse acesso = usuarioRepository.findByFuncionarioId(salvo.getId())
-                .map(AcessoResponse::from)
-                .orElse(null);
+        AcessoResponse acesso = conta == null ? null : AcessoResponse.from(conta);
         return FuncionarioResponse.from(salvo, acesso);
+    }
+
+    private void bloquearAcesso(Usuario conta, UsuarioPrincipal principal) {
+        if (principal != null) {
+            if (conta.getId().equals(principal.getId())) {
+                String msg = "Você não pode inativar o próprio funcionário: isso bloquearia o seu acesso.";
+                throw new BusinessException(msg, "status", msg);
+            }
+            if (conta.getPerfil() == Perfil.ADMIN && principal.getPerfil() != Perfil.ADMIN) {
+                throw new PermissaoNegadaException(
+                        "Somente administradores podem inativar funcionários com acesso de Administrador.");
+            }
+        }
+        conta.setAtivo(false);
+        usuarioRepository.save(conta);
+    }
+
+    // O e-mail cadastral nao pode ser o e-mail de acesso (login) de outra pessoa (FUN-03).
+    private void validarEmailLivreDeAcesso(String email, Long funcionarioId) {
+        if (email == null) {
+            return;
+        }
+        usuarioRepository.findByEmail(email)
+                .filter(conta -> funcionarioId == null || !funcionarioId.equals(conta.getFuncionarioId()))
+                .ifPresent(conta -> {
+                    String msg = "Este e-mail já é o acesso de outra pessoa.";
+                    throw new BusinessException(msg, "email", msg);
+                });
     }
 
     private void aplicar(FuncionarioRequest req, Funcionario funcionario, String cpf) {

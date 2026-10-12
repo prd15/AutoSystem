@@ -1,5 +1,6 @@
 package br.com.autosystem.veiculo.dto;
 
+import br.com.autosystem.commons.Formatos;
 import br.com.autosystem.veiculo.Cambio;
 import br.com.autosystem.veiculo.Combustivel;
 import br.com.autosystem.veiculo.StatusVeiculo;
@@ -18,10 +19,12 @@ public record VeiculoRequest(
 
         @NotBlank(message = "A marca é obrigatória")
         @Size(max = 50, message = "A marca deve ter no máximo 50 caracteres")
+        @Pattern(regexp = Formatos.COM_ALGUMA_LETRA, message = "A marca deve ter pelo menos uma letra")
         String marca,
 
         @NotBlank(message = "O modelo é obrigatório")
         @Size(max = 50, message = "O modelo deve ter no máximo 50 caracteres")
+        @Pattern(regexp = Formatos.COM_ALGUMA_LETRA, message = "O modelo deve ter pelo menos uma letra")
         String modelo,
 
         @NotNull(message = "O ano é obrigatório")
@@ -29,6 +32,7 @@ public record VeiculoRequest(
 
         @NotBlank(message = "A cor é obrigatória")
         @Size(max = 30, message = "A cor deve ter no máximo 30 caracteres")
+        @Pattern(regexp = Formatos.COR, message = "A cor deve ter apenas letras e espaços")
         String cor,
 
         @NotNull(message = "A quilometragem é obrigatória")

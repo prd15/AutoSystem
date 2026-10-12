@@ -92,4 +92,47 @@ class VeiculoRequestValidationTest {
         var req = base(2021, new BigDecimal("100000.00"), 9_999_999, "ABC1D23", "Honda");
         assertThat(validator.validate(req)).isEmpty();
     }
+
+    private VeiculoRequest comTextos(String marca, String modelo, String cor) {
+        return new VeiculoRequest(marca, modelo, 2021, cor, 1000, new BigDecimal("100000.00"), null, null, null, null,
+                null);
+    }
+
+    @Test
+    void cor_soComLetrasEEspacos() {
+        assertThat(validator.validate(comTextos("Honda", "Civic", "Prata"))).isEmpty();
+        assertThat(validator.validate(comTextos("Honda", "Civic", "Cinza chumbo"))).isEmpty();
+        assertThat(validator.validate(comTextos("Honda", "Civic", "Azul-marinho"))).isEmpty();
+        assertThat(validator.validate(comTextos("Honda", "Civic", "Preto 2"))).anyMatch(
+                v -> v.getPropertyPath().toString().equals("cor")
+                        && v.getMessage().equals("A cor deve ter apenas letras e espaços"));
+        assertThat(validator.validate(comTextos("Honda", "Civic", "123"))).anyMatch(
+                v -> v.getPropertyPath().toString().equals("cor"));
+        assertThat(validator.validate(comTextos("Honda", "Civic", "Pr@ta"))).anyMatch(
+                v -> v.getPropertyPath().toString().equals("cor"));
+    }
+
+    @Test
+    void marcaEModelo_precisamDeAoMenosUmaLetra_modeloPodeTerNumeros() {
+        assertThat(validator.validate(comTextos("Honda", "320i", "Prata"))).isEmpty();
+        assertThat(validator.validate(comTextos("Chevrolet", "Onix 1.0", "Prata"))).isEmpty();
+        assertThat(validator.validate(comTextos("123", "Civic", "Prata"))).anyMatch(
+                v -> v.getPropertyPath().toString().equals("marca")
+                        && v.getMessage().equals("A marca deve ter pelo menos uma letra"));
+        assertThat(validator.validate(comTextos("Honda", "1234", "Prata"))).anyMatch(
+                v -> v.getPropertyPath().toString().equals("modelo")
+                        && v.getMessage().equals("O modelo deve ter pelo menos uma letra"));
+    }
+
+    @Test
+    void campoVazio_geraSoAMensagemDeObrigatorio() {
+        assertThat(validator.validate(comTextos("  ", "Civic", "Prata")))
+                .filteredOn(v -> v.getPropertyPath().toString().equals("marca"))
+                .hasSize(1)
+                .allMatch(v -> v.getMessage().equals("A marca é obrigatória"));
+        assertThat(validator.validate(comTextos("Honda", "Civic", "")))
+                .filteredOn(v -> v.getPropertyPath().toString().equals("cor"))
+                .hasSize(1)
+                .allMatch(v -> v.getMessage().equals("A cor é obrigatória"));
+    }
 }

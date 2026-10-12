@@ -77,4 +77,31 @@ class LancamentoRequestValidationTest {
                 .anyMatch(v -> v.getPropertyPath().toString().equals("tipo"))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("categoria"));
     }
+
+    private LancamentoRequest comDescricao(String descricao) {
+        return new LancamentoRequest(TipoLancamento.SAIDA, CategoriaLancamento.MARKETING, descricao,
+                new BigDecimal("10.00"), LocalDate.of(2026, 9, 10), StatusLancamento.PENDENTE, null, null);
+    }
+
+    @Test
+    void descricaoSoComNumerosOuSimbolos_geraViolacao() {
+        assertThat(validator.validate(comDescricao("12345")))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("descricao")
+                        && v.getMessage().equals("A descrição deve ter pelo menos uma letra"));
+        assertThat(validator.validate(comDescricao("---")))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("descricao"));
+    }
+
+    @Test
+    void descricaoComLetraENumeros_passa() {
+        assertThat(validator.validate(comDescricao("Parcela 3 da loja"))).isEmpty();
+        assertThat(validator.validate(comDescricao("IPVA 2026"))).isEmpty();
+    }
+
+    @Test
+    void descricaoVazia_geraSoAMensagemDeObrigatorio() {
+        assertThat(validator.validate(comDescricao("  ")))
+                .filteredOn(v -> v.getPropertyPath().toString().equals("descricao"))
+                .hasSize(1);
+    }
 }

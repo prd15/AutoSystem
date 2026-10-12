@@ -55,8 +55,9 @@ public class FuncionarioController {
     }
 
     @PutMapping("/{id}")
-    public FuncionarioResponse atualizar(@PathVariable("id") Long id, @Valid @RequestBody FuncionarioRequest request) {
-        return service.atualizar(id, request);
+    public FuncionarioResponse atualizar(@PathVariable("id") Long id, @Valid @RequestBody FuncionarioRequest request,
+                                         @AuthenticationPrincipal UsuarioPrincipal principal) {
+        return service.atualizar(id, request, principal);
     }
 
     // Cria a conta de login do funcionario. A rota aceita admin/gerente, mas somente admin

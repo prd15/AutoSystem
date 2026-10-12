@@ -6,6 +6,7 @@ import br.com.autosystem.commons.exception.PermissaoNegadaException;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
+import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.usuario.dto.AcessoAtualizacaoRequest;
 import br.com.autosystem.usuario.dto.AcessoRequest;
 import br.com.autosystem.usuario.dto.AcessoResponse;
@@ -42,6 +43,8 @@ public class AcessoService {
 
         Funcionario funcionario = funcionarioRepository.findById(funcionarioId)
                 .orElseThrow(() -> new EntityNotFoundException("Funcionário não encontrado."));
+        boolean ativo = req.ativo() != null ? req.ativo() : Boolean.TRUE;
+        exigirFuncionarioAtivoParaAtivar(funcionario, ativo);
 
         usuarioRepository.findByFuncionarioId(funcionarioId).ifPresent(u -> {
             throw new BusinessException("Este funcionário já possui acesso ao sistema.");
@@ -52,13 +55,14 @@ public class AcessoService {
             String msg = "Este e-mail já está sendo utilizado por outro usuário.";
             throw new BusinessException(msg, "email", msg);
         });
+        exigirEmailLivreDeCadastro(email, funcionarioId);
 
         Usuario usuario = new Usuario();
         usuario.setNome(funcionario.getNome());               // nome da conta = nome do funcionario
         usuario.setEmail(email);
         usuario.setSenha(passwordEncoder.encode(req.senha())); // BCrypt — nunca texto puro
         usuario.setPerfil(req.perfil() != null ? req.perfil() : Perfil.VENDEDOR);
-        usuario.setAtivo(req.ativo() != null ? req.ativo() : Boolean.TRUE);
+        usuario.setAtivo(ativo);
         usuario.setFuncionarioId(funcionarioId);
 
         return AcessoResponse.from(usuarioRepository.save(usuario));
@@ -70,6 +74,7 @@ public class AcessoService {
     public AcessoResponse atualizarAcesso(Long funcionarioId, AcessoAtualizacaoRequest req, UsuarioPrincipal principal) {
         Usuario usuario = contaDoFuncionario(funcionarioId);
         exigirPermissaoSobre(usuario, principal);
+        exigirFuncionarioAtivoParaAtivar(funcionarioRepository.findById(funcionarioId).orElseThrow(), req.ativo());
         if (req.perfil() == Perfil.ADMIN && !ehAdmin(principal)) {
             throw new PermissaoNegadaException(
                     "Somente administradores podem atribuir o perfil de Administrador.");
@@ -93,6 +98,7 @@ public class AcessoService {
                     String msg = "Este e-mail já está sendo utilizado por outro usuário.";
                     throw new BusinessException(msg, "email", msg);
                 });
+        exigirEmailLivreDeCadastro(email, funcionarioId);
 
         usuario.setEmail(email);
         usuario.setPerfil(req.perfil());
@@ -111,6 +117,22 @@ public class AcessoService {
         }
         usuario.setSenha(passwordEncoder.encode(req.novaSenha())); // BCrypt — nunca texto puro
         usuarioRepository.save(usuario);
+    }
+
+    // O acesso nao fica ativo para funcionario inativo (FUN-04): reative o funcionario primeiro.
+    private static void exigirFuncionarioAtivoParaAtivar(Funcionario funcionario, boolean ativo) {
+        if (ativo && funcionario.getStatus() == StatusFuncionario.INATIVO) {
+            String msg = "Este funcionário está inativo. Reative o funcionário antes de ativar o acesso.";
+            throw new BusinessException(msg, "ativo", msg);
+        }
+    }
+
+    // O e-mail de acesso nao pode ser o e-mail cadastral de outro funcionario (FUN-03).
+    private void exigirEmailLivreDeCadastro(String email, Long funcionarioId) {
+        if (funcionarioRepository.existsByEmailAndIdNot(email, funcionarioId)) {
+            String msg = "Este e-mail é o e-mail cadastral de outro funcionário.";
+            throw new BusinessException(msg, "email", msg);
+        }
     }
 
     private Usuario contaDoFuncionario(Long funcionarioId) {

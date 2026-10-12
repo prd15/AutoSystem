@@ -152,7 +152,7 @@ public class ConsorcioService {
         }
         TipoLance tipoLance = req.tipoLance() != null ? req.tipoLance() : TipoLance.SEM_LANCE;
         BigDecimal carta = dinheiro(req.valorCarta());
-        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), carta, grupo,
+        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), req.percentualLance(), carta, grupo,
                 configuracaoService.limites());
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
@@ -181,10 +181,19 @@ public class ConsorcioService {
     // vier no corpo e ignorado, como acontece com taxas, total e parcela. livre e embutido: o valor vem
     // da tela, e o embutido nao passa do menor teto entre o do grupo e o das Configuracoes, porque sai
     // da propria carta.
-    private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal carta,
-                                           GrupoConsorcio grupo, Limites limites) {
+    private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal percentualInformado,
+                                           BigDecimal carta, GrupoConsorcio grupo, Limites limites) {
         if (tipoLance == TipoLance.SEM_LANCE) {
             return null;
+        }
+        if (tipoLance == TipoLance.FIXO && percentualInformado != null) {
+            if (percentualInformado.compareTo(limites.lanceFixoMinimo()) < 0
+                    || percentualInformado.compareTo(limites.lanceFixoMaximo()) > 0) {
+                throw new ValidacaoException("percentual_lance", "O lance fixo deve ficar entre "
+                        + percentual(limites.lanceFixoMinimo()) + "% e " + percentual(limites.lanceFixoMaximo())
+                        + "% da carta.");
+            }
+            return LanceConsorcio.fixoInformado(carta, percentualInformado);
         }
         if (tipoLance == TipoLance.FIXO) {
             return LanceConsorcio.fixo(carta, grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(),
@@ -194,6 +203,10 @@ public class ConsorcioService {
             throw new ValidacaoException("valor_lance", "Informe o valor do lance.");
         }
         BigDecimal lance = dinheiro(informado);
+        if (tipoLance == TipoLance.LIVRE && lance.compareTo(carta) > 0) {
+            throw new ValidacaoException("valor_lance", "O lance livre não pode ser maior que o valor da carta ("
+                    + emReais(carta) + ").");
+        }
         if (tipoLance == TipoLance.EMBUTIDO) {
             BigDecimal percentualTeto = LanceConsorcio.percentualMaximoEmbutido(grupo.getLanceEmbutidoMaximo(),
                     limites.lanceEmbutidoMaximo());
