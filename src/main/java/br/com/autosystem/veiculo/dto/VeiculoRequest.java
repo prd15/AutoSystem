@@ -5,6 +5,7 @@ import br.com.autosystem.veiculo.Combustivel;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -32,6 +33,7 @@ public record VeiculoRequest(
 
         @NotNull(message = "A quilometragem é obrigatória")
         @PositiveOrZero(message = "A quilometragem deve ser igual ou maior que zero")
+        @Max(value = 9_999_999, message = "A quilometragem deve ser de no máximo 9.999.999 km")
         Integer quilometragem,
 
         @NotNull(message = "O preço é obrigatório")
