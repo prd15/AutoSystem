@@ -17,9 +17,12 @@ public record GrupoConsorcioResponse(
         BigDecimal lanceFixoPercentual,
         BigDecimal lanceEmbutidoMaximo
 ) {
-    public static GrupoConsorcioResponse from(GrupoConsorcio g) {
+    // Os dois percentuais de lance chegam ja efetivos: o do grupo ajustado as Configuracoes, que e o
+    // que o servidor aplica ao salvar.
+    public static GrupoConsorcioResponse from(GrupoConsorcio g, BigDecimal lanceFixoPercentual,
+                                              BigDecimal lanceEmbutidoMaximo) {
         return new GrupoConsorcioResponse(g.getCodigo(), g.getDescricao(), g.getLimiteCarta(),
                 g.getTaxaAdministracao(), g.getFundoReserva(), g.getSeguro(),
-                g.getLanceFixoPercentual(), g.getLanceEmbutidoMaximo());
+                lanceFixoPercentual, lanceEmbutidoMaximo);
     }
 }

@@ -14,16 +14,33 @@ class LanceConsorcioTest {
 
     @Test
     void lanceFixo_ehOPercentualDoGrupoSobreACarta() {
-        assertThat(LanceConsorcio.fixo(bd("120000.00"), bd("25.00"))).isEqualByComparingTo("30000.00");
-        assertThat(LanceConsorcio.fixo(bd("80000.00"), bd("20.00"))).isEqualByComparingTo("16000.00");
+        assertThat(LanceConsorcio.fixo(bd("120000.00"), bd("25.00"), bd("1.00"), bd("100.00"))).isEqualByComparingTo("30000.00");
+        assertThat(LanceConsorcio.fixo(bd("80000.00"), bd("20.00"), bd("1.00"), bd("100.00"))).isEqualByComparingTo("16000.00");
     }
 
     @Test
     void lanceFixo_arredondaParaDuasCasas() {
         // 99.999,99 × 25% = 24.999,9975
-        assertThat(LanceConsorcio.fixo(bd("99999.99"), bd("25.00"))).isEqualTo(bd("25000.00"));
+        assertThat(LanceConsorcio.fixo(bd("99999.99"), bd("25.00"), bd("1.00"), bd("100.00"))).isEqualTo(bd("25000.00"));
         // 1.000,10 × 12,5% = 125,0125
-        assertThat(LanceConsorcio.fixo(bd("1000.10"), bd("12.50"))).isEqualTo(bd("125.01"));
+        assertThat(LanceConsorcio.fixo(bd("1000.10"), bd("12.50"), bd("1.00"), bd("100.00"))).isEqualTo(bd("125.01"));
+    }
+
+    // Decisao do P.O.: faixa de 20% a 30% sobre a carta, nas Configuracoes. O percentual do grupo vale
+    // dentro da faixa; fora dela, a faixa limita.
+    @Test
+    void lanceFixo_ficaPresoAFaixaDasConfiguracoes() {
+        BigDecimal carta = bd("100000.00");
+
+        assertThat(LanceConsorcio.fixo(carta, bd("25.00"), bd("20.00"), bd("30.00"))).isEqualByComparingTo("25000.00");
+        assertThat(LanceConsorcio.fixo(carta, bd("10.00"), bd("20.00"), bd("30.00"))).isEqualByComparingTo("20000.00");
+        assertThat(LanceConsorcio.fixo(carta, bd("45.00"), bd("20.00"), bd("30.00"))).isEqualByComparingTo("30000.00");
+    }
+
+    @Test
+    void tetoDoEmbutido_eOMenorEntreOGrupoEAsConfiguracoes() {
+        assertThat(LanceConsorcio.percentualMaximoEmbutido(bd("30.00"), bd("25.00"))).isEqualByComparingTo("25.00");
+        assertThat(LanceConsorcio.percentualMaximoEmbutido(bd("20.00"), bd("30.00"))).isEqualByComparingTo("20.00");
     }
 
     @Test

@@ -7,6 +7,8 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.configuracao.ConfiguracaoService;
+import br.com.autosystem.configuracao.ConfiguracaoService.Limites;
 import br.com.autosystem.consorcio.dto.ConsorcioRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioResponse;
 import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
@@ -20,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -43,18 +47,30 @@ public class ConsorcioService {
     private final GrupoConsorcioRepository grupoRepository;
     private final ClienteRepository clienteRepository;
     private final FuncionarioRepository funcionarioRepository;
+    private final ConfiguracaoService configuracaoService;
+    private final Clock clock;
 
     public ConsorcioService(ConsorcioRepository repository, GrupoConsorcioRepository grupoRepository,
-                            ClienteRepository clienteRepository, FuncionarioRepository funcionarioRepository) {
+                            ClienteRepository clienteRepository, FuncionarioRepository funcionarioRepository,
+                            ConfiguracaoService configuracaoService, Clock clock) {
         this.repository = repository;
         this.grupoRepository = grupoRepository;
         this.clienteRepository = clienteRepository;
         this.funcionarioRepository = funcionarioRepository;
+        this.configuracaoService = configuracaoService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public List<GrupoConsorcioResponse> grupos() {
-        return grupoRepository.findAllByOrderByLimiteCartaAsc().stream().map(GrupoConsorcioResponse::from).toList();
+        Limites limites = configuracaoService.limites();
+        return grupoRepository.findAllByOrderByLimiteCartaAsc().stream()
+                .map(g -> GrupoConsorcioResponse.from(g,
+                        LanceConsorcio.percentualFixo(g.getLanceFixoPercentual(), limites.lanceFixoMinimo(),
+                                limites.lanceFixoMaximo()),
+                        LanceConsorcio.percentualMaximoEmbutido(g.getLanceEmbutidoMaximo(),
+                                limites.lanceEmbutidoMaximo())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +96,10 @@ public class ConsorcioService {
         StatusConsorcio status = req.status() != null ? req.status() : StatusConsorcio.EM_ANALISE;
         if (!StatusConsorcio.INICIAIS.contains(status)) {
             throw new ValidacaoException("status", "A situação inicial deve ser em análise, ativo ou contemplado.");
+        }
+        // So no cadastro: cota antiga (adesao no passado) continua editavel.
+        if (req.dataAdesao().isBefore(LocalDate.now(clock))) {
+            throw new ValidacaoException("data_adesao", "A data de adesão não pode ser anterior a hoje.");
         }
 
         Consorcio cota = new Consorcio();
@@ -132,7 +152,8 @@ public class ConsorcioService {
         }
         TipoLance tipoLance = req.tipoLance() != null ? req.tipoLance() : TipoLance.SEM_LANCE;
         BigDecimal carta = dinheiro(req.valorCarta());
-        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), carta, grupo);
+        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), carta, grupo,
+                configuracaoService.limites());
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
@@ -156,26 +177,30 @@ public class ConsorcioService {
         cota.setValorLance(valorLance);
     }
 
-    // sem_lance: sem valor. fixo: quem define e o grupo (percentual da carta); o que vier no corpo e
-    // ignorado, como acontece com taxas, total e parcela. livre e embutido: o valor vem da tela, e o
-    // embutido nao passa do teto do grupo, porque sai da propria carta.
+    // sem_lance: sem valor. fixo: o percentual e o do grupo, limitado a faixa das Configuracoes; o que
+    // vier no corpo e ignorado, como acontece com taxas, total e parcela. livre e embutido: o valor vem
+    // da tela, e o embutido nao passa do menor teto entre o do grupo e o das Configuracoes, porque sai
+    // da propria carta.
     private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal carta,
-                                           GrupoConsorcio grupo) {
+                                           GrupoConsorcio grupo, Limites limites) {
         if (tipoLance == TipoLance.SEM_LANCE) {
             return null;
         }
         if (tipoLance == TipoLance.FIXO) {
-            return LanceConsorcio.fixo(carta, grupo.getLanceFixoPercentual());
+            return LanceConsorcio.fixo(carta, grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(),
+                    limites.lanceFixoMaximo());
         }
         if (informado == null || informado.signum() <= 0) {
             throw new ValidacaoException("valor_lance", "Informe o valor do lance.");
         }
         BigDecimal lance = dinheiro(informado);
         if (tipoLance == TipoLance.EMBUTIDO) {
-            BigDecimal teto = LanceConsorcio.maximoEmbutido(carta, grupo.getLanceEmbutidoMaximo());
+            BigDecimal percentualTeto = LanceConsorcio.percentualMaximoEmbutido(grupo.getLanceEmbutidoMaximo(),
+                    limites.lanceEmbutidoMaximo());
+            BigDecimal teto = LanceConsorcio.maximoEmbutido(carta, percentualTeto);
             if (lance.compareTo(teto) > 0) {
                 throw new ValidacaoException("valor_lance", "O lance embutido deste grupo é de no máximo "
-                        + percentual(grupo.getLanceEmbutidoMaximo()) + "% da carta (" + emReais(teto) + ").");
+                        + percentual(percentualTeto) + "% da carta (" + emReais(teto) + ").");
             }
         }
         return lance;
