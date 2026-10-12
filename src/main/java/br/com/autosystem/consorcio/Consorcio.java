@@ -214,6 +214,11 @@ public class Consorcio extends BaseEntity {
         return valorLance;
     }
 
+    // Quanto da carta sobra para comprar o veiculo (o lance embutido sai da propria carta).
+    public BigDecimal getCreditoLiquido() {
+        return LanceConsorcio.creditoLiquido(valorCarta, tipoLance, valorLance);
+    }
+
     public void setValorLance(BigDecimal valorLance) {
         this.valorLance = valorLance;
     }

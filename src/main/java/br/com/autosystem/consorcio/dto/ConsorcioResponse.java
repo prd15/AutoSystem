@@ -10,6 +10,7 @@ import java.time.LocalDate;
 
 // Saída em snake_case, com os campos do tipo Consorcio do front (store.ts) e o cliente embutido
 // (para listar sem segunda chamada). "vendedor" é o nome do funcionário vinculado; "grupo", o código.
+// "credito_liquido" é o que sobra da carta para a compra: carta − lance, quando o lance é embutido.
 public record ConsorcioResponse(
         Long id,
         int numeroCota,
@@ -28,6 +29,7 @@ public record ConsorcioResponse(
         StatusConsorcio status,
         TipoLance tipoLance,
         BigDecimal valorLance,
+        BigDecimal creditoLiquido,
         Long veiculoId,
         ClienteBreve cliente
 ) {
@@ -42,7 +44,7 @@ public record ConsorcioResponse(
                 c.getAdministradora(), c.getGrupo().getCodigo(), c.getValorCarta(),
                 c.getTaxaAdministracao(), c.getFundoReserva(), c.getSeguro(), c.getValorTotalPlano(),
                 c.getParcelas(), c.getValorParcela(), c.getDataAdesao(), c.getStatus(), c.getTipoLance(),
-                c.getValorLance(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
+                c.getValorLance(), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
                 new ClienteBreve(cliente.getId(), cliente.getNome()));
     }
 }
