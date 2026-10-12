@@ -325,6 +325,7 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | Cota não contemplada | `422` `campos.consorcio_id` "Somente uma cota contemplada pode ser utilizada na venda." |
 | Cota ligada a outro veículo | `422` `campos.consorcio_id` "Esta cota já está vinculada a outro veículo." |
 | Carta menor que a venda | `422` `campos.consorcio_id` "O valor da carta de crédito é menor que o valor desta venda." |
+| Cota com lance embutido e crédito líquido menor que a venda | `422` `campos.consorcio_id` "O crédito disponível da carta (R$ 90.000,00, já descontado o lance embutido) é menor que o valor desta venda." O que paga o veículo é o `credito_liquido` da cota (carta − lance embutido) |
 | Consórcio + financiamento | `422` `campos.financiamento_id` "Uma venda por consórcio não pode usar financiamento ao mesmo tempo." |
 
 Com cliente novo, qualquer financiamento ou cota existente é "de outro cliente". `valor_venda` > 0
@@ -559,28 +560,44 @@ total / parcelas (2 casas) — `calcularPlanoConsorcio` do front.
 
 | Método | Rota | Quem | Notas |
 |---|---|---|---|
-| `GET` | `/api/consorcios/grupos` | todos | `{codigo, descricao, limite_carta, taxa_administracao, fundo_reserva, seguro}` (taxas em %), do menor limite ao maior |
+| `GET` | `/api/consorcios/grupos` | todos | `{codigo, descricao, limite_carta, taxa_administracao, fundo_reserva, seguro, lance_fixo_percentual, lance_embutido_maximo}` (taxas e regras de lance em %), do menor limite ao maior |
 | `GET` | `/api/consorcios` | todos, *filtra vendedor* | `data_adesao` desc, id desc. Vendedor vê só as cotas dele |
-| `POST` | `/api/consorcios` | todos, *força vendedor* | `201`. `numero_cota` sorteado (5 dígitos, único); `valor_lance` nulo quando `sem_lance`; `veiculo_id` nulo |
-| `PUT` | `/api/consorcios/{id}` | todos, *força vendedor* | Mesmo corpo e regras; recalcula taxas/total/parcela; `numero_cota` e `veiculo_id` não mudam. Vendedor alterando cota de outro → `403`. Encerrada → `409` "Consórcios encerrados não podem ser alterados." |
+| `POST` | `/api/consorcios` | todos, *força vendedor* | `201`. `numero_cota` sorteado (5 dígitos, único); `valor_lance` conforme o tipo de lance (ver "Lance", abaixo); `veiculo_id` nulo |
+| `PUT` | `/api/consorcios/{id}` | todos, *força vendedor* | Mesmo corpo e regras; recalcula taxas/total/parcela e o lance; `numero_cota` e `veiculo_id` não mudam. Vendedor alterando cota de outro → `403`. Encerrada → `409` "Consórcios encerrados não podem ser alterados." |
 | `DELETE` | `/api/consorcios/{id}` | admin, gerente | `204` · `404` "Consórcio não encontrado." · `409` "Consórcios contemplados ou encerrados não podem ser excluídos." |
 
 Corpo: `{cliente_id, vendedor, administradora, grupo, valor_carta, parcelas, data_adesao, status,
 tipo_lance, valor_lance}`. `status` inicial ∈ (`em_analise`\|`ativo`\|`contemplado`), padrão
 `em_analise`; no `PUT` aceita também `cancelado` (`encerrado` não se escolhe). `tipo_lance` ∈
-(`sem_lance`\|`livre`\|`fixo`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
+(`sem_lance`\|`livre`\|`fixo`\|`embutido`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
 `vendedor`: nome de um vendedor ativo (admin/gerente; obrigatório) — o vendedor logado é sempre ele
 mesmo. Regras (`422` no campo, mensagens da tela): "Selecione um cliente." · "Selecione um
 vendedor." · "Informe a administradora." · "Selecione um grupo de consórcio." · "Informe o valor da
 carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a quantidade de parcelas." ·
 "Informe a data de adesão." · "Informe o valor do lance.". `404` cliente.
 
+**Lance.** O lance fixo e o teto do lance embutido são regras **do grupo** (`lance_fixo_percentual`
+e `lance_embutido_maximo`, em `GET /api/consorcios/grupos`), como as taxas:
+
+| `tipo_lance` | `valor_lance` | `credito_liquido` |
+|---|---|---|
+| `sem_lance` | Sempre `null` (o que vier no corpo é descartado) | = `valor_carta` |
+| `livre` | Obrigatório, maior que zero; pago com recursos próprios, sem teto do grupo | = `valor_carta` |
+| `fixo` | **Calculado pelo servidor**: `valor_carta` × `lance_fixo_percentual` do grupo (2 casas). O que vier no corpo é ignorado, como acontece com total e parcela | = `valor_carta` |
+| `embutido` | Obrigatório, maior que zero e no máximo `valor_carta` × `lance_embutido_maximo` do grupo. Acima disso → `422` `campos.valor_lance` "O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)." | `valor_carta` − `valor_lance` |
+
+O lance embutido sai da própria carta, então reduz o crédito que sobra para a compra:
+`credito_liquido` é o valor que a venda por consórcio confere contra o valor do veículo. Total e
+parcela do plano continuam calculados sobre a carta cheia. Exemplo (grupo com fixo de 25% e teto de
+30%, carta de R$ 120.000): lance fixo = R$ 30.000; lance embutido de até R$ 36.000; com R$ 30.000
+embutidos, `credito_liquido` = R$ 90.000.
+
 ```json
 { "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor": "Beatriz Ramos",
   "administradora": "AutoSystem Consórcios", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
   "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
   "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04", "status": "ativo",
-  "tipo_lance": "sem_lance", "valor_lance": null, "veiculo_id": null,
+  "tipo_lance": "sem_lance", "valor_lance": null, "credito_liquido": 120000.00, "veiculo_id": null,
   "cliente": { "id": 5, "nome": "Letícia Barbosa Faria" } }
 ```
 
