@@ -76,4 +76,20 @@ class VeiculoRequestValidationTest {
         var req = base(2021, new BigDecimal("100000.999"), 1000, "ABC1D23", "Honda");
         assertThat(validator.validate(req)).anyMatch(v -> v.getPropertyPath().toString().equals("preco"));
     }
+
+    // ---- validacoes de cadastro sugeridas pelo QA ----
+
+    @Test
+    void quilometragemAcimaDoTeto_geraViolacao() {
+        var req = base(2021, new BigDecimal("100000.00"), 10_000_000, "ABC1D23", "Honda");
+        assertThat(validator.validate(req))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("quilometragem")
+                        && v.getMessage().equals("A quilometragem deve ser de no máximo 9.999.999 km"));
+    }
+
+    @Test
+    void quilometragemNoTeto_ehValida() {
+        var req = base(2021, new BigDecimal("100000.00"), 9_999_999, "ABC1D23", "Honda");
+        assertThat(validator.validate(req)).isEmpty();
+    }
 }

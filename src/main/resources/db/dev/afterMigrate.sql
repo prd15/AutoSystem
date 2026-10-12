@@ -37,15 +37,16 @@ BEGIN
 
     END IF;
 
-    -- Funcionarios (card B1): 4 vendedores + 1 gerente, iguais ao seed do front (store.ts).
+    -- Funcionarios (card B1): 4 vendedores + 1 gerente, iguais ao seed do front (store.ts), mas com
+    -- CPFs de digito verificador valido (o cadastro passou a conferir o digito).
     IF NOT EXISTS (SELECT 1 FROM funcionarios) THEN
 
         INSERT INTO funcionarios (nome, cpf, telefone, email, cargo, comissao, status, data_admissao) VALUES
-            ('Patrícia Gomes',    '12345678910', '(34) 99999-1001', 'patricia@autosystem.com.br', 'vendedor', 1.50, 'ativo', DATE '2025-02-10'),
-            ('Alan Ferreira',     '23456789021', '(34) 99999-1002', 'alan@autosystem.com.br',     'vendedor', 1.80, 'ativo', DATE '2025-05-15'),
-            ('Beatriz Ramos',     '34567890132', '(34) 99999-1003', 'beatriz@autosystem.com.br',  'vendedor', 2.00, 'ativo', DATE '2026-01-08'),
-            ('Caio Monteiro',     '45678901243', '(34) 99999-1004', 'caio@autosystem.com.br',     'vendedor', 1.50, 'ativo', DATE '2026-03-20'),
-            ('Gerente AutoSystem','56789012354', '(34) 99999-1005', 'gerente@autosystem.com.br',  'gerente',  0.00, 'ativo', DATE '2025-01-06');
+            ('Patrícia Gomes',    '24681357928', '(34) 99999-1001', 'patricia@autosystem.com.br', 'vendedor', 1.50, 'ativo', DATE '2025-02-10'),
+            ('Alan Ferreira',     '23456789092', '(34) 99999-1002', 'alan@autosystem.com.br',     'vendedor', 1.80, 'ativo', DATE '2025-05-15'),
+            ('Beatriz Ramos',     '34567890175', '(34) 99999-1003', 'beatriz@autosystem.com.br',  'vendedor', 2.00, 'ativo', DATE '2026-01-08'),
+            ('Caio Monteiro',     '45678901249', '(34) 99999-1004', 'caio@autosystem.com.br',     'vendedor', 1.50, 'ativo', DATE '2026-03-20'),
+            ('Gerente AutoSystem','56789012303', '(34) 99999-1005', 'gerente@autosystem.com.br',  'gerente',  0.00, 'ativo', DATE '2025-01-06');
 
     END IF;
 

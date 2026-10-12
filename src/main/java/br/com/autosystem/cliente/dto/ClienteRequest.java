@@ -1,5 +1,6 @@
 package br.com.autosystem.cliente.dto;
 
+import br.com.autosystem.commons.Formatos;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -11,6 +12,7 @@ public record ClienteRequest(
 
         @NotBlank(message = "O nome é obrigatório")
         @Size(max = 100, message = "O nome deve ter no máximo 100 caracteres")
+        @Pattern(regexp = Formatos.NOME_DE_PESSOA, message = "O nome não pode conter números nem símbolos")
         String nome,
 
         @NotBlank(message = "O CPF é obrigatório")

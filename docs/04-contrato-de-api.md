@@ -131,6 +131,8 @@ Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status e (opcionais
 `versao` (até 50 caracteres), `combustivel` (`gasolina` \| `etanol` \| `flex` \| `diesel` \| `hibrido` \| `eletrico`)
 e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`).
 `preco` aceita no máximo 2 casas decimais (o servidor arredonda o que grava para 2 casas; formato inválido → `422`).
+`quilometragem` vai de `0` a `9.999.999`: acima disso → `422` `campos.quilometragem` "A quilometragem deve ser de
+no máximo 9.999.999 km" (protege de erro de digitação; vale também no `PUT`).
 Respostas: `201` com o veículo criado (inclui os três campos, também no envelope de `GET /api/veiculos`) ·
 `422` com erros por campo · `409` se a placa já existe.
 
@@ -172,7 +174,7 @@ Pode ser `GET /api/veiculos?vendavel=true` — decisão de estilo.
 |---|---|---|
 | `GET` | `/api/clientes?busca=` | Busca por nome, e-mail ou CPF; o termo do CPF é normalizado (só dígitos), então acha mesmo digitado com máscara (`482.113.900-27`) |
 | `GET` | `/api/clientes/{id}` | |
-| `POST` | `/api/clientes` | Aceita CPF com ou sem máscara (`@CPF` valida o dígito; guarda só dígitos). `telefone` exige DDD e 10 ou 11 dígitos (máscara é aceita). `409` com `campos.cpf` "Já existe um cliente com este CPF." quando o CPF já existe; `422` com erros por campo |
+| `POST` | `/api/clientes` | Aceita CPF com ou sem máscara (`@CPF` valida o dígito; guarda só dígitos). `telefone` exige DDD e 10 ou 11 dígitos (máscara é aceita). `nome` é [nome de pessoa](#nome-de-pessoa): com número ou símbolo → `422` `campos.nome` "O nome não pode conter números nem símbolos" (vale no `PUT` e no cliente embutido da venda, em `campos["cliente.nome"]`). `409` com `campos.cpf` "Já existe um cliente com este CPF." quando o CPF já existe; `422` com erros por campo |
 
 Toda resposta de cliente (listagem, `GET /{id}`, `POST`, `PUT`) traz os campos derivados
 (`clientes-page.tsx:29`):
@@ -204,12 +206,32 @@ Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, da
 `cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
 `status` ∈ (`ativo` \| `inativo`), padrão `ativo`. `nome`, `cpf`, `telefone`, `cargo` e
 `data_admissao` são obrigatórios; `cpf` aceita máscara e é guardado só com os 11 dígitos
-(unicidade comparada pelos dígitos); `comissao ≥ 0` e, se `cargo ≠ vendedor`, é gravada como `0`.
+(unicidade comparada pelos dígitos); se `cargo ≠ vendedor`, a `comissao` é gravada como `0`.
 `409` com `campos.cpf` "Já existe um funcionário cadastrado com este CPF." (no `PUT`, "…outro
 funcionário…"). Valor de `cargo`/`status` fora da lista → `422` (ver "Valores de enum" acima).
 
+Validações por campo (todas `422`, com a mensagem em `campos.<campo>`):
+
+| Campo | Regra | Mensagem |
+|---|---|---|
+| `nome` | [Nome de pessoa](#nome-de-pessoa), até 100 caracteres | "O nome não pode conter números nem símbolos" |
+| `cpf` | 11 dígitos **e dígito verificador correto** | "O CPF deve ter 11 dígitos" · "CPF inválido" |
+| `telefone` | DDD + 10 (fixo) ou 11 (celular) dígitos; máscara aceita | "O telefone deve ter DDD e 10 ou 11 dígitos" |
+| `comissao` | De `0` a `100` (percentual) | "A comissão não pode ser negativa" · "A comissão não pode passar de 100%" |
+| `data_admissao` | De 01/01/1950 até hoje (fuso da aplicação) | "A data de admissão deve ser a partir de 01/01/1950." · "A data de admissão não pode ser futura" |
+
+No `PUT`, o dígito verificador do CPF só é conferido **quando o CPF muda**: funcionário cadastrado
+antes desta regra, com CPF inválido gravado, continua podendo ser editado e inativado (a tela reenvia
+o CPF que já estava lá). Trocar para outro CPF inválido é recusado.
+
+#### Nome de pessoa
+
+Regra única para o `nome` de cliente e de funcionário: começa por letra e só tem letras (com
+acento), espaço, apóstrofo, hífen e ponto. Passam "João D'Ávila", "Ana-Maria" e "José Silva Jr.";
+não passam "Vendedor 2", "Ana_Souza" nem "Ana@Souza". Um nome só (sem sobrenome) é aceito.
+
 ```json
-{ "id": 1, "nome": "Patrícia Gomes", "cpf": "12345678910", "telefone": "(34) 99999-1001",
+{ "id": 1, "nome": "Patrícia Gomes", "cpf": "24681357928", "telefone": "(34) 99999-1001",
   "email": "patricia@autosystem.com.br", "cargo": "vendedor", "comissao": 1.50,
   "status": "ativo", "data_admissao": "2025-02-10",
   "acesso": { "email": "patricia@autosystem.com.br", "perfil": "vendedor", "ativo": true } }
