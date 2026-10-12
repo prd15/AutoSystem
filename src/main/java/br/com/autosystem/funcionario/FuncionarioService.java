@@ -1,7 +1,9 @@
 package br.com.autosystem.funcionario;
 
+import br.com.autosystem.commons.Cpf;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
@@ -13,12 +15,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
 public class FuncionarioService {
+
+    // Protege de erro de digitacao no ano (0202, 1025): ninguem em atividade foi admitido antes disso.
+    private static final LocalDate ADMISSAO_MINIMA = LocalDate.of(1950, 1, 1);
 
     private final FuncionarioRepository repository;
     private final UsuarioRepository usuarioRepository;
@@ -55,6 +61,7 @@ public class FuncionarioService {
     @Transactional
     public FuncionarioResponse criar(FuncionarioRequest req) {
         String cpf = soDigitos(req.cpf());
+        exigirCpfValido(cpf);
         validarCpfDisponivel(cpf, null, "Já existe um funcionário cadastrado com este CPF.");
 
         Funcionario funcionario = new Funcionario();
@@ -67,6 +74,11 @@ public class FuncionarioService {
         Funcionario funcionario = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Funcionário não encontrado."));
         String cpf = soDigitos(req.cpf());
+        // So confere o digito quando o CPF muda: cadastro anterior a esta regra, com CPF invalido,
+        // continua podendo ser editado e inativado (a tela reenvia o CPF que ja estava gravado).
+        if (!cpf.equals(funcionario.getCpf())) {
+            exigirCpfValido(cpf);
+        }
         validarCpfDisponivel(cpf, id, "Já existe outro funcionário cadastrado com este CPF.");
 
         aplicar(req, funcionario, cpf);
@@ -79,6 +91,9 @@ public class FuncionarioService {
     }
 
     private void aplicar(FuncionarioRequest req, Funcionario funcionario, String cpf) {
+        if (req.dataAdmissao().isBefore(ADMISSAO_MINIMA)) {
+            throw new ValidacaoException("data_admissao", "A data de admissão deve ser a partir de 01/01/1950.");
+        }
         funcionario.setNome(req.nome().trim());
         funcionario.setCpf(cpf);
         funcionario.setTelefone(req.telefone().trim());
@@ -95,6 +110,12 @@ public class FuncionarioService {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
         return req.comissao().setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void exigirCpfValido(String cpf) {
+        if (!Cpf.valido(cpf)) {
+            throw new ValidacaoException("cpf", "CPF inválido");
+        }
     }
 
     private void validarCpfDisponivel(String cpf, Long idAtual, String mensagem) {

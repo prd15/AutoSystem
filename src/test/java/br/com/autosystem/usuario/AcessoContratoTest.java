@@ -39,7 +39,7 @@ class AcessoContratoTest extends IntegracaoTest {
 
     @Test
     void post_criaAcesso_retorna201SemSenha_eComPerfilMinusculo() throws Exception {
-        long id = criarFuncionario("Ana Souza", "123.456.789-10");
+        long id = criarFuncionario("Ana Souza", "123.456.789-09");
 
         mockMvc.perform(post("/api/funcionarios/{id}/acesso", id).contentType(MediaType.APPLICATION_JSON)
                         .content(acesso("ana@autosystem.com.br", "123456", "vendedor")))
@@ -52,7 +52,7 @@ class AcessoContratoTest extends IntegracaoTest {
 
     @Test
     void get_funcionarios_aposCriarAcesso_populaOBloco() throws Exception {
-        long id = criarFuncionario("Ana Souza", "123.456.789-10");
+        long id = criarFuncionario("Ana Souza", "123.456.789-09");
         mockMvc.perform(post("/api/funcionarios/{id}/acesso", id).contentType(MediaType.APPLICATION_JSON)
                 .content(acesso("ana@autosystem.com.br", "123456", "vendedor")));
 
@@ -72,7 +72,7 @@ class AcessoContratoTest extends IntegracaoTest {
 
     @Test
     void post_segundoAcessoParaOMesmoFuncionario_retorna409() throws Exception {
-        long id = criarFuncionario("Ana Souza", "123.456.789-10");
+        long id = criarFuncionario("Ana Souza", "123.456.789-09");
         mockMvc.perform(post("/api/funcionarios/{id}/acesso", id).contentType(MediaType.APPLICATION_JSON)
                 .content(acesso("ana@autosystem.com.br", "123456", "vendedor")));
 
@@ -84,7 +84,7 @@ class AcessoContratoTest extends IntegracaoTest {
 
     @Test
     void post_emailJaUsado_retorna409ComCampoEmail() throws Exception {
-        long a = criarFuncionario("Ana Souza", "123.456.789-10");
+        long a = criarFuncionario("Ana Souza", "123.456.789-09");
         long b = criarFuncionario("Bruno Lima", "111.444.777-35");
         mockMvc.perform(post("/api/funcionarios/{id}/acesso", a).contentType(MediaType.APPLICATION_JSON)
                 .content(acesso("dup@autosystem.com.br", "123456", "vendedor")));
@@ -97,7 +97,7 @@ class AcessoContratoTest extends IntegracaoTest {
 
     @Test
     void post_senhaCurta_retorna422ComCampoSenha() throws Exception {
-        long id = criarFuncionario("Ana Souza", "123.456.789-10");
+        long id = criarFuncionario("Ana Souza", "123.456.789-09");
         mockMvc.perform(post("/api/funcionarios/{id}/acesso", id).contentType(MediaType.APPLICATION_JSON)
                         .content(acesso("ana@autosystem.com.br", "123", "vendedor")))
                 .andExpect(status().isUnprocessableEntity())
@@ -106,7 +106,7 @@ class AcessoContratoTest extends IntegracaoTest {
 
     @Test
     void post_semEmail_retorna422ComCampoEmail() throws Exception {
-        long id = criarFuncionario("Ana Souza", "123.456.789-10");
+        long id = criarFuncionario("Ana Souza", "123.456.789-09");
         mockMvc.perform(post("/api/funcionarios/{id}/acesso", id).contentType(MediaType.APPLICATION_JSON)
                         .content(acesso("", "123456", "vendedor")))
                 .andExpect(status().isUnprocessableEntity())
