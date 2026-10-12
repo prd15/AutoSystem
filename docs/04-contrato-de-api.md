@@ -217,10 +217,12 @@ Validações por campo (todas `422`, com a mensagem em `campos.<campo>`):
 | `nome` | [Nome de pessoa](#nome-de-pessoa), até 100 caracteres | "O nome não pode conter números nem símbolos" |
 | `cpf` | 11 dígitos **e dígito verificador correto** | "O CPF deve ter 11 dígitos" · "CPF inválido" |
 | `telefone` | DDD + 10 (fixo) ou 11 (celular) dígitos; máscara aceita | "O telefone deve ter DDD e 10 ou 11 dígitos" |
-| `comissao` | De `0` a `100` (percentual) | "A comissão não pode ser negativa" · "A comissão não pode passar de 100%" |
+| `comissao` | De `0` ao **teto de comissão** das [Configurações](#configurações) (`comercial.comissao_maxima`, inicial **10%**); só vale para vendedor | "A comissão não pode ser negativa" · "A comissão não pode passar de 10,00%." (o teto vigente) |
 | `data_admissao` | De 01/01/1950 até hoje (fuso da aplicação) | "A data de admissão deve ser a partir de 01/01/1950." · "A data de admissão não pode ser futura" |
 
-No `PUT`, o dígito verificador do CPF só é conferido **quando o CPF muda**: funcionário cadastrado
+No `PUT`, a comissão que já estava gravada continua aceita mesmo acima do teto, se o admin baixou o
+teto depois (o cadastro não fica preso); só um valor **novo** acima do teto recebe o `422`. O dígito
+verificador do CPF só é conferido **quando o CPF muda**: funcionário cadastrado
 antes desta regra, com CPF inválido gravado, continua podendo ser editado e inativado (a tela reenvia
 o CPF que já estava lá). Trocar para outro CPF inválido é recusado.
 
@@ -412,6 +414,14 @@ com no máximo 2 casas (o servidor arredonda para 2 casas antes de validar e gra
 não futura são validados com os demais campos (`422`). "Futura" é em relação ao dia de hoje no fuso
 da aplicação (`America/Sao_Paulo`), qualquer que seja o fuso do servidor.
 
+**Limites da venda** (decisão do P.O., lidos das [Configurações](#configurações) a cada venda; valem
+também em `POST /api/vendas/com-financiamento`), logo depois da regra de desconto:
+
+| Regra | Configuração (inicial) | Erro |
+|---|---|---|
+| Valor da venda no máximo X % **acima** do preço do veículo | `comercial.venda_acrescimo_maximo` (**20%**) | `422` `campos.valor_venda` "O valor da venda pode ser no máximo 20,00% acima do preço do veículo (R$ 120.000,00)." |
+| Data da venda de no máximo N dias **atrás** | `comercial.venda_dias_retroativos` (**30**) | `422` `campos.data_venda` "A data da venda pode ser de no máximo 30 dias atrás (a partir de dd/MM/aaaa)." |
+
 **Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
 nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
 transferir a comissão; se ele foi desligado, recebe o `422` de vendedor. Admin e gerente escolhem o
@@ -464,7 +474,8 @@ venda financiada não aceita desconto (`422` `campos.valor_venda`) · "Cliente n
 · "Selecione o banco do financiamento." · "Informe um valor de veículo válido." · "O valor do veículo
 no financiamento deve ser igual ao valor negociado na venda." (tolerância R$ 0,01) · "A entrada deve
 ser menor que o valor do veículo." · "Selecione uma quantidade de parcelas válida." (12, 24, 36, 48,
-60 ou 72) · "A taxa mensal não pode ser negativa." · "Informe a data da primeira parcela." · `409`
+60 ou 72) · "A taxa mensal não pode ser negativa." · "Informe a data da primeira parcela." · a
+primeira parcela segue a [regra do contrato](#financiamentos), em `campos["financiamento.inicio"]` · `409`
 "Este veículo já possui um financiamento ativo.".
 
 ## Indicadores e séries
@@ -525,18 +536,34 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 | Método | Rota | Notas |
 |---|---|---|
 | `GET` | `/api/configuracoes` | Todos os perfis logados |
-| `PUT` | `/api/configuracoes` | **Só admin** (403 p/ gerente e vendedor); corpo completo; `200` com o salvo; `422` por campo. `comercial.limite_desconto` aceita no máximo **10,00** — acima disso `422` "O limite de desconto não pode passar de 10%" |
+| `PUT` | `/api/configuracoes` | **Só admin** (403 p/ gerente e vendedor); corpo completo (os limites novos e o bloco `consorcio` são opcionais: ausentes, mantêm o valor atual); `200` com o salvo; `422` por campo. `comercial.limite_desconto` aceita no máximo **10,00** — acima disso `422` "O limite de desconto não pode passar de 10%". `comercial.comissao_padrao` não passa de `comercial.comissao_maxima` e `consorcio.lance_fixo_minimo` não passa do máximo (`422`) |
 
 ```json
 {
   "concessionaria": { "nome": "Concessionária Central", "cnpj": null, "telefone": null, "email": null, "cidade": null, "uf": null },
-  "comercial": { "comissao_padrao": 1.50, "limite_desconto": 10.00 },
-  "financeiro": { "dia_pagamento_comissao": 30, "prazo_primeira_parcela": 30 }
+  "comercial": { "comissao_padrao": 1.50, "limite_desconto": 10.00, "comissao_maxima": 10.00,
+                 "venda_dias_retroativos": 30, "venda_acrescimo_maximo": 20.00 },
+  "financeiro": { "dia_pagamento_comissao": 30, "prazo_primeira_parcela": 30 },
+  "consorcio": { "lance_fixo_minimo": 20.00, "lance_fixo_maximo": 30.00, "lance_embutido_maximo": 30.00 }
 }
 ```
 
 `comissao_padrao`/`limite_desconto` em % (número, 2 casas). `limite_desconto` é o teto usado pelo
 `POST /api/vendas` (card D1). Semente inicial com esses valores.
+
+**Limites das decisões do P.O.** (migration `V13`, valores iniciais da decisão; o admin muda pelo `PUT`):
+
+| Campo | Inicial | Onde vale |
+|---|---|---|
+| `comercial.comissao_maxima` (%) | 10,00 | Teto da `comissao` do funcionário vendedor |
+| `comercial.venda_dias_retroativos` (dias, 0–365) | 30 | Quantos dias atrás a `data_venda` pode estar |
+| `comercial.venda_acrescimo_maximo` (%) | 20,00 | Quanto o `valor_venda` pode passar do preço do veículo |
+| `financeiro.prazo_primeira_parcela` (dias, 0–365) | 30 | Primeira parcela do financiamento: depois de hoje e até este prazo |
+| `consorcio.lance_fixo_minimo` / `lance_fixo_maximo` (%) | 20,00 / 30,00 | Faixa que limita o percentual de lance fixo do grupo |
+| `consorcio.lance_embutido_maximo` (%) | 30,00 | Teto do lance embutido (vale o menor entre este e o do grupo) |
+
+A admissão mínima (01/01/1950) e a quilometragem máxima (9.999.999 km) continuam fixas no código: são
+proteção contra erro de digitação, não regra de negócio, e não foram para as Configurações.
 
 ## Financeiro (Gestão Financeira)
 
@@ -610,6 +637,11 @@ ao valor do veículo menos a entrada." (tolerância 0,01) · "Selecione uma quan
 válida." (12, 24, 36, 48, 60, 72) · "A taxa mensal não pode ser negativa.". `404` cliente/veículo ·
 `409` "Este veículo já possui um financiamento ativo." (existe contrato não cancelado do veículo).
 
+**Primeira parcela** (`inicio`): depois de hoje e até o prazo das [Configurações](#configurações)
+(`financeiro.prazo_primeira_parcela`, inicial **30 dias**), no `POST` do contrato e no contrato criado
+com a venda → `422` `campos.inicio` "A data da primeira parcela deve ser depois de hoje." ou "A primeira
+parcela deve ser em até 30 dias (até dd/MM/aaaa).".
+
 ```json
 { "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor": "Patrícia Gomes", "banco": "Itaú",
   "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
@@ -655,15 +687,23 @@ vendedor." · "Informe a administradora." · "Selecione um grupo de consórcio."
 carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a quantidade de parcelas." ·
 "Informe a data de adesão." · "Informe o valor do lance.". `404` cliente.
 
-**Lance.** O lance fixo e o teto do lance embutido são regras **do grupo** (`lance_fixo_percentual`
-e `lance_embutido_maximo`, em `GET /api/consorcios/grupos`), como as taxas:
+**Adesão.** No cadastro (`POST`), `data_adesao` não pode ser anterior a hoje (fuso da aplicação) →
+`422` `campos.data_adesao` "A data de adesão não pode ser anterior a hoje.". Na edição (`PUT`) a regra
+não vale: cota antiga continua editável.
+
+**Lance.** O percentual do lance fixo e o teto do lance embutido são regras **do grupo**
+(`lance_fixo_percentual` e `lance_embutido_maximo`), como as taxas, **ajustadas pelas
+[Configurações](#configurações)** (decisão do P.O.): o percentual do grupo vale dentro da faixa
+`consorcio.lance_fixo_minimo`–`lance_fixo_maximo` (inicial **20% a 30%**; fora dela, a faixa limita), e o
+teto do embutido é o **menor** entre o do grupo e `consorcio.lance_embutido_maximo` (inicial **30%**).
+`GET /api/consorcios/grupos` já devolve os dois percentuais ajustados, que são os que o servidor aplica:
 
 | `tipo_lance` | `valor_lance` | `credito_liquido` |
 |---|---|---|
 | `sem_lance` | Sempre `null` (o que vier no corpo é descartado) | = `valor_carta` |
 | `livre` | Obrigatório, maior que zero; pago com recursos próprios, sem teto do grupo | = `valor_carta` |
-| `fixo` | **Calculado pelo servidor**: `valor_carta` × `lance_fixo_percentual` do grupo (2 casas). O que vier no corpo é ignorado, como acontece com total e parcela | = `valor_carta` |
-| `embutido` | Obrigatório, maior que zero e no máximo `valor_carta` × `lance_embutido_maximo` do grupo. Acima disso → `422` `campos.valor_lance` "O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)." | `valor_carta` − `valor_lance` |
+| `fixo` | **Calculado pelo servidor**: `valor_carta` × `lance_fixo_percentual` (do grupo, preso à faixa das Configurações; 2 casas). O que vier no corpo é ignorado, como acontece com total e parcela | = `valor_carta` |
+| `embutido` | Obrigatório, maior que zero e no máximo `valor_carta` × `lance_embutido_maximo` (menor teto entre grupo e Configurações). Acima disso → `422` `campos.valor_lance` "O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)." | `valor_carta` − `valor_lance` |
 
 O lance embutido sai da própria carta, então reduz o crédito que sobra para a compra:
 `credito_liquido` é o valor que a venda por consórcio confere contra o valor do veículo. Total e
