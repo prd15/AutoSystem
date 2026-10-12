@@ -50,6 +50,24 @@ public class Configuracao extends BaseEntity {
     @Column(name = "prazo_primeira_parcela", nullable = false)
     private Integer prazoPrimeiraParcela;
 
+    @Column(name = "comissao_maxima", nullable = false, precision = 5, scale = 2)
+    private BigDecimal comissaoMaxima;
+
+    @Column(name = "venda_dias_retroativos", nullable = false)
+    private Integer vendaDiasRetroativos;
+
+    @Column(name = "venda_acrescimo_maximo", nullable = false, precision = 5, scale = 2)
+    private BigDecimal vendaAcrescimoMaximo;
+
+    @Column(name = "lance_fixo_minimo", nullable = false, precision = 5, scale = 2)
+    private BigDecimal lanceFixoMinimo;
+
+    @Column(name = "lance_fixo_maximo", nullable = false, precision = 5, scale = 2)
+    private BigDecimal lanceFixoMaximo;
+
+    @Column(name = "lance_embutido_maximo", nullable = false, precision = 5, scale = 2)
+    private BigDecimal lanceEmbutidoMaximo;
+
     public Long getId() {
         return id;
     }
@@ -132,5 +150,53 @@ public class Configuracao extends BaseEntity {
 
     public void setPrazoPrimeiraParcela(Integer prazoPrimeiraParcela) {
         this.prazoPrimeiraParcela = prazoPrimeiraParcela;
+    }
+
+    public BigDecimal getComissaoMaxima() {
+        return comissaoMaxima;
+    }
+
+    public void setComissaoMaxima(BigDecimal comissaoMaxima) {
+        this.comissaoMaxima = comissaoMaxima;
+    }
+
+    public Integer getVendaDiasRetroativos() {
+        return vendaDiasRetroativos;
+    }
+
+    public void setVendaDiasRetroativos(Integer vendaDiasRetroativos) {
+        this.vendaDiasRetroativos = vendaDiasRetroativos;
+    }
+
+    public BigDecimal getVendaAcrescimoMaximo() {
+        return vendaAcrescimoMaximo;
+    }
+
+    public void setVendaAcrescimoMaximo(BigDecimal vendaAcrescimoMaximo) {
+        this.vendaAcrescimoMaximo = vendaAcrescimoMaximo;
+    }
+
+    public BigDecimal getLanceFixoMinimo() {
+        return lanceFixoMinimo;
+    }
+
+    public void setLanceFixoMinimo(BigDecimal lanceFixoMinimo) {
+        this.lanceFixoMinimo = lanceFixoMinimo;
+    }
+
+    public BigDecimal getLanceFixoMaximo() {
+        return lanceFixoMaximo;
+    }
+
+    public void setLanceFixoMaximo(BigDecimal lanceFixoMaximo) {
+        this.lanceFixoMaximo = lanceFixoMaximo;
+    }
+
+    public BigDecimal getLanceEmbutidoMaximo() {
+        return lanceEmbutidoMaximo;
+    }
+
+    public void setLanceEmbutidoMaximo(BigDecimal lanceEmbutidoMaximo) {
+        this.lanceEmbutidoMaximo = lanceEmbutidoMaximo;
     }
 }

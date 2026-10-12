@@ -1,6 +1,7 @@
 package br.com.autosystem.configuracao;
 
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.configuracao.dto.ConfiguracaoRequest;
 import br.com.autosystem.configuracao.dto.ConfiguracaoResponse;
 import org.springframework.stereotype.Service;
@@ -35,13 +36,49 @@ public class ConfiguracaoService {
         c.setCidade(vazioParaNull(dados.cidade()));
         c.setUf(vazioParaNull(dados.uf()) == null ? null : dados.uf().trim().toUpperCase());
 
-        c.setComissaoPadrao(req.comercial().comissaoPadrao().setScale(2, RoundingMode.HALF_UP));
-        c.setLimiteDesconto(req.comercial().limiteDesconto().setScale(2, RoundingMode.HALF_UP));
+        var comercial = req.comercial();
+        c.setComissaoPadrao(comercial.comissaoPadrao().setScale(2, RoundingMode.HALF_UP));
+        c.setLimiteDesconto(comercial.limiteDesconto().setScale(2, RoundingMode.HALF_UP));
+        // Os limites novos sao opcionais no PUT: ausente = mantem o atual.
+        if (comercial.comissaoMaxima() != null) {
+            c.setComissaoMaxima(comercial.comissaoMaxima().setScale(2, RoundingMode.HALF_UP));
+        }
+        if (comercial.vendaDiasRetroativos() != null) {
+            c.setVendaDiasRetroativos(comercial.vendaDiasRetroativos());
+        }
+        if (comercial.vendaAcrescimoMaximo() != null) {
+            c.setVendaAcrescimoMaximo(comercial.vendaAcrescimoMaximo().setScale(2, RoundingMode.HALF_UP));
+        }
+        if (c.getComissaoPadrao().compareTo(c.getComissaoMaxima()) > 0) {
+            throw new ValidacaoException("comercial.comissao_padrao",
+                    "A comissão padrão não pode passar do teto de comissão (" + percentual(c.getComissaoMaxima()) + "%).");
+        }
 
         c.setDiaPagamentoComissao(req.financeiro().diaPagamentoComissao());
         c.setPrazoPrimeiraParcela(req.financeiro().prazoPrimeiraParcela());
 
+        var consorcio = req.consorcio();
+        if (consorcio != null) {
+            if (consorcio.lanceFixoMinimo() != null) {
+                c.setLanceFixoMinimo(consorcio.lanceFixoMinimo().setScale(2, RoundingMode.HALF_UP));
+            }
+            if (consorcio.lanceFixoMaximo() != null) {
+                c.setLanceFixoMaximo(consorcio.lanceFixoMaximo().setScale(2, RoundingMode.HALF_UP));
+            }
+            if (consorcio.lanceEmbutidoMaximo() != null) {
+                c.setLanceEmbutidoMaximo(consorcio.lanceEmbutidoMaximo().setScale(2, RoundingMode.HALF_UP));
+            }
+        }
+        if (c.getLanceFixoMinimo().compareTo(c.getLanceFixoMaximo()) > 0) {
+            throw new ValidacaoException("consorcio.lance_fixo_minimo",
+                    "O lance fixo mínimo não pode ser maior que o máximo.");
+        }
+
         return ConfiguracaoResponse.from(repository.save(c));
+    }
+
+    private static String percentual(BigDecimal valor) {
+        return valor.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
     }
 
     // Registro unico (seed da migration). Se sumir, e erro de estado — nao deveria acontecer.
@@ -58,5 +95,19 @@ public class ConfiguracaoService {
     @Transactional(readOnly = true)
     public BigDecimal limiteDesconto() {
         return carregar().getLimiteDesconto();
+    }
+
+    // Limites das decisoes do P.O., lidos a cada operacao (so o admin os altera, em PUT /api/configuracoes).
+    @Transactional(readOnly = true)
+    public Limites limites() {
+        Configuracao c = carregar();
+        return new Limites(c.getComissaoMaxima(), c.getVendaDiasRetroativos(), c.getVendaAcrescimoMaximo(),
+                c.getPrazoPrimeiraParcela(), c.getLanceFixoMinimo(), c.getLanceFixoMaximo(),
+                c.getLanceEmbutidoMaximo());
+    }
+
+    public record Limites(BigDecimal comissaoMaxima, int vendaDiasRetroativos, BigDecimal vendaAcrescimoMaximo,
+                          int prazoPrimeiraParcela, BigDecimal lanceFixoMinimo, BigDecimal lanceFixoMaximo,
+                          BigDecimal lanceEmbutidoMaximo) {
     }
 }
