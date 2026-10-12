@@ -54,7 +54,7 @@ public class AuthService {
     }
 
     @Transactional
-    public void alterarSenha(Long usuarioId, SenhaRequest req) {
+    public Usuario alterarSenha(Long usuarioId, SenhaRequest req) {
         Usuario usuario = carregar(usuarioId);
 
         if (!passwordEncoder.matches(req.senhaAtual(), usuario.getSenha())) {
@@ -65,7 +65,7 @@ public class AuthService {
         }
 
         usuario.setSenha(passwordEncoder.encode(req.novaSenha())); // BCrypt — nunca texto puro
-        usuarioRepository.save(usuario);
+        return usuarioRepository.save(usuario);
     }
 
     private Usuario carregar(Long usuarioId) {

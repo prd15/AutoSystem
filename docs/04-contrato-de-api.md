@@ -20,7 +20,7 @@ em toda escrita (`POST`/`PUT`/`PATCH`/`DELETE`). O `POST /api/auth/login` é ise
 | `POST` `/api/auth/logout` | público | Encerra a sessão. `204` |
 | `GET` `/api/auth/eu` | logado | Usuário da sessão; `401` sem sessão |
 | `PUT` `/api/auth/conta` | logado | Corpo `{nome, email}`. `422` `campos.nome`/`campos.email` · `409` `campos.email` "Este e-mail já está sendo utilizado." · `200` |
-| `PUT` `/api/auth/senha` | logado | Corpo `{senha_atual, nova_senha}`. `422` `campos.senha_atual` "A senha atual está incorreta." · `422` `campos.nova_senha` (mín. 6 / diferente da atual) · `204` |
+| `PUT` `/api/auth/senha` | logado | Corpo `{senha_atual, nova_senha}`. `422` `campos.senha_atual` "A senha atual está incorreta." · `422` `campos.nova_senha` (mín. 6 / diferente da atual) · `204`. A sessão que fez a troca continua; as outras do mesmo usuário são encerradas |
 
 Usuário logado (retorno de `login` e `eu`):
 
@@ -44,6 +44,19 @@ em minúsculo (`admin` \| `gerente` \| `vendedor`).
 | `POST`/`PUT`/`DELETE` `/api/veiculos` | ✔ | ✔ | 403 (só lê) |
 | `PUT /api/configuracoes` | ✔ | 403 | 403 |
 | demais rotas de `/api/**` | ✔ | ✔ | ✔ |
+
+**A sessão acompanha a conta.** A cada requisição o servidor confere a sessão com o cadastro do
+usuário, então o que se muda em [gerenciar o acesso](#gerenciar-o-acesso-put-apifuncionariosidacesso)
+vale na hora, sem esperar a sessão expirar:
+
+| O que mudou na conta | Efeito na sessão já aberta |
+|---|---|
+| Conta desativada (ou removida) | Encerrada: a próxima chamada responde `401`; novo login responde `403` "Este usuário está inativo." |
+| Senha redefinida ou trocada | Encerrada (`401`); só entra de novo com a senha nova. Quem trocou a própria senha segue na sessão em que fez a troca |
+| Perfil alterado | Continua aberta, já com as permissões do perfil novo (`GET /api/auth/eu` devolve o perfil atual) |
+| E-mail alterado | Continua aberta; `GET /api/auth/eu` devolve o e-mail novo |
+
+O front trata esse `401` como qualquer sessão expirada (volta para o login).
 
 Sem sessão em rota protegida → `401 { "erro": "Autenticação necessária." }`. Logado sem
 permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Swagger
@@ -184,6 +197,8 @@ mudar o `status` para `inativo`.
 | `POST` | `/api/funcionarios` | admin, gerente | `201` com o funcionário; `409` `campos.cpf`; `422` por campo |
 | `PUT` | `/api/funcionarios/{id}` | admin, gerente | `200` · `404` · `409` `campos.cpf` · `422` |
 | `POST` | `/api/funcionarios/{id}/acesso` | admin, gerente | Cria a conta de login do funcionário (ver abaixo) |
+| `PUT` | `/api/funcionarios/{id}/acesso` | admin, gerente | Edita a conta que o funcionário já tem: e-mail, perfil e situação (ver abaixo) |
+| `PUT` | `/api/funcionarios/{id}/acesso/senha` | admin, gerente | Define uma senha nova para a conta do funcionário (ver abaixo) |
 
 Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, data_admissao}`.
 `cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
@@ -216,6 +231,48 @@ sistema." · `409` `campos.email` "Este e-mail já está sendo utilizado por out
 `422` `campos.email` "Informe o e-mail de acesso." · `422` `campos.senha` "A senha inicial deve
 ter pelo menos 6 caracteres." · `403` "Somente administradores podem criar contas com perfil de
 Administrador." quando um gerente tenta atribuir o perfil `admin`.
+
+### Gerenciar o acesso: `PUT /api/funcionarios/{id}/acesso`
+
+Edita a conta de login que o funcionário **já tem**. Corpo `{email, perfil, ativo}`, os três
+obrigatórios (o `PUT` substitui tudo o que é editável; a senha tem rota própria, abaixo). `200`
+com `{email, perfil, ativo}`. O e-mail é gravado em minúsculas.
+
+```json
+{ "email": "patricia@autosystem.com.br", "perfil": "gerente", "ativo": false }
+```
+
+`ativo: false` desativa o acesso sem apagar a conta nem o funcionário (o histórico de vendas e
+comissões continua ligado a ele); `ativo: true` reativa. O efeito sobre quem está logado com a
+conta está em [A sessão acompanha a conta](#autenticação-e-controle-de-acesso).
+
+Quem pode o quê:
+
+- **Conta com perfil `admin`** só é gerenciada por administrador. Gerente recebe `403` "Somente
+  administradores podem gerenciar contas com perfil de Administrador." (vale também para a senha).
+- **Atribuir o perfil `admin`** só por administrador: `403` "Somente administradores podem
+  atribuir o perfil de Administrador.". Gerente atribui `gerente` e `vendedor`, como na criação.
+- **A própria conta**: ninguém desativa o próprio acesso (`409` `campos.ativo` "Você não pode
+  desativar o próprio acesso.") nem troca o próprio perfil (`409` `campos.perfil` "Você não pode
+  alterar o próprio perfil."). Trocar o próprio e-mail por esta rota é permitido.
+
+Demais erros: `404` "Funcionário não encontrado." · `404` "Este funcionário ainda não possui
+acesso ao sistema." (use o `POST` para criar) · `409` `campos.email` "Este e-mail já está sendo
+utilizado por outro usuário." · `422` `campos.email` "Informe o e-mail de acesso." / "E-mail em
+formato inválido" · `422` `campos.perfil` "Informe o perfil de acesso." (ou valor fora da lista,
+ver "Valores de enum") · `422` `campos.ativo` "Informe se o acesso está ativo.".
+
+### Redefinir a senha: `PUT /api/funcionarios/{id}/acesso/senha`
+
+Para quando o funcionário esqueceu a senha: admin ou gerente define uma nova, sem precisar da
+atual. Corpo `{nova_senha}` (6 a 72 caracteres). `204` sem corpo; a senha é guardada como hash
+BCrypt e as sessões abertas com a senha antiga são encerradas.
+
+Erros: `404` (funcionário inexistente ou sem acesso, mesmas mensagens acima) · `403` em conta de
+administrador quando quem pede é gerente · `422` `campos.nova_senha` "A nova senha deve ter pelo
+menos 6 caracteres." · `409` "Para trocar a própria senha, use a opção de alterar senha da sua
+conta." quando o alvo é a conta de quem está logado (a própria senha se troca em
+`PUT /api/auth/senha`, que confere a senha atual).
 
 ## Vendas
 

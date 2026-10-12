@@ -1,6 +1,9 @@
 package br.com.autosystem.commons.config;
 
+import br.com.autosystem.commons.security.ContextoDeSessao;
 import br.com.autosystem.commons.security.CsrfCookieFilter;
+import br.com.autosystem.commons.security.RevalidacaoDeSessaoFilter;
+import br.com.autosystem.usuario.UsuarioRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +17,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -27,7 +31,9 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 public class SegurancaConfig {
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, SecurityContextRepository contextRepository) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, SecurityContextRepository contextRepository,
+                                           UsuarioRepository usuarioRepository,
+                                           ContextoDeSessao contextoDeSessao) throws Exception {
         CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
 
         http
@@ -37,6 +43,9 @@ public class SegurancaConfig {
                         // O login e o unico POST sem sessao previa (sem cookie CSRF ainda).
                         .ignoringRequestMatchers("/api/auth/login"))
                 .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
+                // Antes da autorizacao: conta desativada ou com a senha trocada perde a sessao aqui.
+                .addFilterBefore(new RevalidacaoDeSessaoFilter(usuarioRepository, contextoDeSessao),
+                        AnonymousAuthenticationFilter.class)
                 .securityContext(sc -> sc.securityContextRepository(contextRepository))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .formLogin(AbstractHttpConfigurer::disable)

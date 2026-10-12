@@ -8,6 +8,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 // Principal autenticado guardado na sessao. Alem do contrato do Spring (UserDetails), carrega o
 // id, o perfil e o funcionario vinculado, para os controllers lerem o usuario logado sem ir ao banco.
@@ -39,6 +40,19 @@ public class UsuarioPrincipal implements UserDetails {
 
     public Long getFuncionarioId() {
         return funcionarioId;
+    }
+
+    // A conta continua ativa e com a mesma senha de quando este retrato foi tirado? Se nao, a
+    // sessao que o guarda deixa de valer (RevalidacaoDeSessaoFilter).
+    public boolean mesmaCredencial(Usuario usuario) {
+        return Boolean.TRUE.equals(usuario.getAtivo()) && senhaHash.equals(usuario.getSenha());
+    }
+
+    // Os dados que o retrato carrega continuam os mesmos na conta? Se nao, ele e refeito.
+    public boolean mesmosDados(Usuario usuario) {
+        return email.equals(usuario.getEmail())
+                && perfil == usuario.getPerfil()
+                && Objects.equals(funcionarioId, usuario.getFuncionarioId());
     }
 
     @Override
