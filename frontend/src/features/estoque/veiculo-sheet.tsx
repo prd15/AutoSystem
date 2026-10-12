@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -229,6 +229,11 @@ export function VeiculoSheet({
   const [erros, setErros] = useState<Erros>({})
   const [tocado, setTocado] = useState(false)
   const [salvando, setSalvando] = useState(false)
+  const tentativa = useRef(0)
+  useLayoutEffect(() => {
+    tentativa.current++
+    return () => { tentativa.current++ }
+  }, [aberto, veiculo])
 
   useEffect(() => {
     if (aberto) {
@@ -257,7 +262,7 @@ export function VeiculoSheet({
         }
 
         if (tocado) {
-          setErros(validar(novo))
+          setErros(atuais => ({ ...atuais, [k]: validar(novo)[k] }))
         }
 
         return novo
@@ -267,11 +272,13 @@ export function VeiculoSheet({
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (salvando) return
+    if (!aberto || salvando) return
+    const numeroTentativa = ++tentativa.current
+    const vigente = () => tentativa.current === numeroTentativa
 
     const encontrados = validar(form)
 
-    setErros(encontrados)
+    setErros(atuais => ({ ...atuais, ...encontrados }))
     setTocado(true)
 
     if (Object.keys(encontrados).length > 0) {
@@ -307,12 +314,14 @@ export function VeiculoSheet({
     try {
       if (editando) {
         await veiculosApi.atualizar(veiculo.id, dados)
+        if (!vigente()) return
 
         toast.success("Veículo atualizado", {
           description: `${dados.marca} ${dados.modelo}`,
         })
       } else {
         await veiculosApi.criar(dados)
+        if (!vigente()) return
 
         toast.success("Veículo cadastrado", {
           description: `${dados.marca} ${dados.modelo} foi adicionado ao estoque.`,
@@ -322,6 +331,7 @@ export function VeiculoSheet({
       onOpenChange(false)
       await onSalvo()
     } catch (erro) {
+      if (!vigente()) return
       if (erro instanceof ApiError) {
         const errosCampos = errosDaApi(erro.campos)
 
@@ -347,7 +357,7 @@ export function VeiculoSheet({
         })
       }
     } finally {
-      setSalvando(false)
+      if (vigente()) setSalvando(false)
     }
   }
 

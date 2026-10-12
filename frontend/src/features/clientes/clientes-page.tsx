@@ -62,11 +62,10 @@ export function ClientesPage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    setCarregando(true)
+    setErroCarregamento(null)
 
     const carregar = async () => {
-      setCarregando(true)
-      setErroCarregamento(null)
-
       try {
         const resposta = await clientesApi.listar(
           busca.trim() || undefined,
@@ -91,9 +90,12 @@ export function ClientesPage() {
       }
     }
 
-    void carregar()
+    const timer = window.setTimeout(() => { void carregar() }, busca.trim() ? 300 : 0)
 
-    return () => controller.abort()
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
   }, [busca, versaoDados])
 
   const totalGasto = useMemo(

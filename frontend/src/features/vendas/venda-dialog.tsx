@@ -155,7 +155,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
     if (!data) faltas.data = "Informe a data da venda."
     if (existente && (novoCliente || !financiamentoSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e um financiamento da API."
     if (formaPagamento === "consorcio" && (novoCliente || !consorcioSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e uma cota da API."
-    setErros(faltas); setErrosCliente({}); setErroGeral(null)
+    setErros(atuais => ({ ...atuais, ...faltas })); setErroGeral(null)
     if (Object.keys(faltas).length) return
     trava.current = true
     setSalvando(true)
@@ -185,13 +185,13 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
         const campos = errosDaVenda(erro.campos, novoCliente, cpfDuplicado)
         const errosC: Erros = {}
         for (const [chave, mensagem] of Object.entries(campos)) if (chave.startsWith("cliente.")) errosC[chave.slice(8)] = mensagem
-        setErrosCliente(errosC)
+        setErrosCliente(atuais => ({ ...atuais, ...errosC }))
         if (erro.status === 404 || (erro.status === 409 && erro.message === "Este veículo já foi vendido.")) {
           if (erro.status === 409) invalidarLeituras()
           base.recarregar(); contratos.recarregar(); cotas.recarregar(); leituraClientes.recarregar()
           if (erro.message === "Este veículo já foi vendido." || erro.message === "Veículo não encontrado.") { setVeiculoId(null); setFinanciamentoId(null); setConsorcioId(null); campos.veiculo = mensagem }
         }
-        setErros(campos)
+        setErros(atuais => ({ ...atuais, ...campos }))
       }
       toast.error(cpfDuplicado ? "Não foi possível cadastrar o cliente" : "Não foi possível registrar a venda", { description: mensagem })
     } finally { trava.current = false; if (montado.current) setSalvando(false) }

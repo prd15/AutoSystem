@@ -10,11 +10,12 @@ export function hooks() {
     useState(inicial) {
       const i = indice++
       slots[i] ??= { valor: typeof inicial === "function" ? inicial() : inicial }
-      return [slots[i].valor, valor => {
+      slots[i].setter ??= valor => {
         if (!montado) return
         slots[i].valor = typeof valor === "function" ? valor(slots[i].valor) : valor
         sujo = true
-      }]
+      }
+      return [slots[i].valor, slots[i].setter]
     },
     useRef(valor) { const i = indice++; slots[i] ??= { current: valor }; return slots[i] },
     useCallback(fn, deps) { const i = indice++; if (!igual(slots[i]?.deps, deps)) slots[i] = { deps, fn }; return slots[i].fn },
@@ -26,6 +27,7 @@ export function hooks() {
         efeitos.push(() => { slots[i].limpar = fn() })
       }
     },
+    useLayoutEffect(fn, deps) { return react.useEffect(fn, deps) },
     useSyncExternalStore(assinar, snapshot) { return snapshot() },
     createContext: valor => ({ valor, Provider: "Provider" }),
     useContext: contexto => contexto.valor,
@@ -49,6 +51,7 @@ export function carregar(arquivo, mocks = {}, globais = {}) {
   const exports = {}
   const require = nome => {
     if (Object.hasOwn(mocks, nome)) return mocks[nome]
+    if (nome === "@/components/use-erros-formulario") return carregar("components/use-erros-formulario.ts", { react: mocks.react })
     if (nome === "react/jsx-runtime") return { jsx, jsxs: jsx }
     if (nome.startsWith("@/components/") || nome.startsWith("@/features/") || nome === "lucide-react") return new Proxy({}, { get: (_, prop) => prop })
     throw new Error(`Import sem mock: ${nome}`)

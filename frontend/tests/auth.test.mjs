@@ -62,7 +62,7 @@ test("restauração preserva hash permitido; somente login novo confirmado inici
   app.unmount()
   const saida = estado.sair(); await saida; estado = await f.estado()
   const entrada = estado.entrar("nova@api", "senha")
-  assert.equal(window.location.hash, "#/estoque")
+  assert.equal(window.location.hash, "#/login")
   login.resolve(conta(2, "vendedor")); await entrada
   assert.equal((await f.estado()).usuario.id, 2)
   assert.equal(window.location.hash, "/visao-geral")

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -7,6 +7,7 @@ import {
   type ClienteDTO,
 } from "@/api"
 import { Button } from "@/components/ui/button"
+import { useErrosFormulario } from "@/components/use-erros-formulario"
 import {
   Dialog,
   DialogContent,
@@ -36,11 +37,32 @@ export function ClienteDialog({
   onSalvo: () => void
 }) {
   const [dados, setDados] = useState<ClienteFormDados>(clienteVazio)
-  const [erros, setErros] = useState<
-    Partial<Record<keyof ClienteFormDados, string>>
-  >({})
+  const [erros, setErros] = useErrosFormulario(dados)
   const [salvando, setSalvando] = useState(false)
+  const tentativa = useRef(0)
+  const ativo = useRef(false)
+  const dadosAtuais = useRef(dados)
+  const revisoes = useRef<Record<string, number>>({})
   const editando = cliente !== null
+
+  useLayoutEffect(() => {
+    ativo.current = aberto
+    tentativa.current++
+    setSalvando(false)
+    return () => { ativo.current = false; tentativa.current++ }
+  }, [aberto, cliente])
+
+  useLayoutEffect(() => { dadosAtuais.current = dados }, [dados])
+
+  function alterarDados(proximos: ClienteFormDados) {
+    for (const campo of Object.keys(proximos) as (keyof ClienteFormDados)[]) {
+      if (!Object.is(proximos[campo], dadosAtuais.current[campo])) {
+        revisoes.current[campo] = (revisoes.current[campo] ?? 0) + 1
+      }
+    }
+    dadosAtuais.current = proximos
+    setDados(proximos)
+  }
 
   useEffect(() => {
     if (!aberto) return
@@ -61,10 +83,14 @@ export function ClienteDialog({
       telefone: mascaraTelefone(cliente.telefone),
       email: cliente.email ?? "",
     })
-  }, [aberto, cliente])
+  }, [aberto, cliente, setErros])
 
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!ativo.current) return
+    const numeroTentativa = ++tentativa.current
+    const revisoesEnviadas = { ...revisoes.current }
+    const vigente = () => ativo.current && tentativa.current === numeroTentativa
 
     const encontrados = validarCliente(
       dados,
@@ -72,9 +98,12 @@ export function ClienteDialog({
       cliente?.cpf
     )
 
-    setErros(encontrados)
+    setErros(atuais => ({ ...atuais, ...encontrados }))
 
-    if (Object.keys(encontrados).length > 0) return
+    if (Object.keys(encontrados).length > 0) {
+      setSalvando(false)
+      return
+    }
 
     const nomeCompleto = `${dados.nome.trim()} ${dados.sobrenome?.trim() ?? ""}`.trim()
     const payload = {
@@ -93,6 +122,8 @@ export function ClienteDialog({
         await clientesApi.criar(payload)
       }
 
+      if (!vigente()) return
+
       toast.success(
         cliente !== null ? "Cliente atualizado" : "Cliente cadastrado",
         { description: nomeCompleto }
@@ -100,6 +131,7 @@ export function ClienteDialog({
       onOpenChange(false)
       onSalvo()
     } catch (erro) {
+      if (!vigente()) return
       if (erro instanceof ApiError) {
         const errosServidor: Partial<
           Record<keyof ClienteFormDados, string>
@@ -111,6 +143,14 @@ export function ClienteDialog({
           errosServidor.telefone = erro.campos.telefone
         }
         if (erro.campos.email) errosServidor.email = erro.campos.email
+
+        // A API recebe nome completo; alterações no sobrenome também invalidam seu erro.
+        for (const campo of Object.keys(errosServidor)) {
+          const dependencias = campo === "nome" ? ["nome", "sobrenome"] : [campo]
+          if (dependencias.some(chave => (revisoes.current[chave] ?? 0) !== (revisoesEnviadas[chave] ?? 0))) {
+            delete errosServidor[campo as keyof ClienteFormDados]
+          }
+        }
 
         if (Object.keys(errosServidor).length > 0) {
           setErros((atuais) => ({
@@ -134,7 +174,7 @@ export function ClienteDialog({
         )
       }
     } finally {
-      setSalvando(false)
+      if (vigente()) setSalvando(false)
     }
   }
 
@@ -161,7 +201,7 @@ export function ClienteDialog({
           <div className="px-6 py-5">
             <ClienteForm
               dados={dados}
-              onChange={setDados}
+              onChange={alterarDados}
               erros={erros}
             />
           </div>

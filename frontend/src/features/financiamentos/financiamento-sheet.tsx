@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Plus, UserPlus, X } from "lucide-react"
 import { toast } from "sonner"
 
@@ -10,6 +10,7 @@ import {
   type ClienteFormDados,
 } from "@/features/clientes/cliente-form"
 import { Button } from "@/components/ui/button"
+import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Input } from "@/components/ui/input"
 import {
   Sheet,
@@ -68,8 +69,14 @@ export function FinanciamentoSheet({
   const [salvando, setSalvando] = useState(false)
   const [salvandoCliente, setSalvandoCliente] = useState(false)
   const trava = useRef(false)
+  const tentativaContrato = useRef(0)
+  useLayoutEffect(() => {
+    tentativaContrato.current++
+    trava.current = false
+    setSalvando(false)
+    return () => { tentativaContrato.current++ }
+  }, [aberto])
   const travaCliente = useRef(false)
-  const [erros, setErros] = useState<Record<string, string>>({})
   const [clienteId, setClienteId] =
     useState("")
   const [veiculoId, setVeiculoId] =
@@ -103,17 +110,20 @@ export function FinanciamentoSheet({
       clienteVazio
     )
 
-  const [
-    errosCliente,
-    setErrosCliente,
-  ] = useState<
-    Partial<
-      Record<
-        keyof ClienteFormDados,
-        string
-      >
-    >
-  >({})
+  const [errosCliente, setErrosCliente] = useErrosFormulario(novoCliente)
+  const clienteAtual = useRef(novoCliente)
+  const tentativaCliente = useRef(0)
+  useLayoutEffect(() => { clienteAtual.current = novoCliente }, [novoCliente])
+  useLayoutEffect(() => {
+    tentativaCliente.current++
+    travaCliente.current = false
+    setSalvandoCliente(false)
+    return () => { tentativaCliente.current++ }
+  }, [aberto, cadastroRapido])
+  const [erros, setErros] = useErrosFormulario({
+    cliente_id: clienteId, veiculo_id: veiculoId, vendedor: vendedorId, banco,
+    valor_veiculo: valorVeiculo, entrada, parcelas, taxa_mensal: taxaMensal, inicio, status,
+  })
 
   const valorVeiculoNumero =
     valorDaMascaraMoeda(valorVeiculo)
@@ -151,7 +161,7 @@ export function FinanciamentoSheet({
     setCadastroRapido(false)
     setNovoCliente(clienteVazio)
     setErrosCliente({})
-  }, [aberto, vendedorAutenticado])
+  }, [aberto, vendedorAutenticado, setErros, setErrosCliente])
 
   function escolherVeiculo(id: string) {
     setVeiculoId(id)
@@ -160,36 +170,47 @@ export function FinanciamentoSheet({
   }
 
   async function salvarClienteRapido() {
-    if (travaCliente.current) return
+    if (!aberto || !cadastroRapido || travaCliente.current) return
+    const tentativa = ++tentativaCliente.current
+    const enviado = novoCliente
+    const vigente = () => tentativaCliente.current === tentativa
     travaCliente.current = true
     setSalvandoCliente(true)
-    setErrosCliente({})
     try {
       const cliente = await clientesApi.criar({
         nome: `${novoCliente.nome.trim()} ${novoCliente.sobrenome?.trim() ?? ""}`.trim(),
         cpf: novoCliente.cpf.trim(), telefone: novoCliente.telefone.trim(), email: novoCliente.email.trim() || null,
       })
+      if (!vigente()) return
       adicionarCliente(cliente)
       setClienteId(String(cliente.id))
       setCadastroRapido(false)
       setNovoCliente(clienteVazio)
       toast.success("Cliente cadastrado", { description: `${cliente.nome} foi selecionado no financiamento.` })
     } catch (e) {
-      if (e instanceof ApiError) setErrosCliente(e.campos)
+      if (!vigente()) return
+      if (e instanceof ApiError) {
+        const campos = Object.fromEntries(Object.entries(e.campos).filter(([campo]) => {
+          const dependencias = campo === "nome" ? ["nome", "sobrenome"] : [campo]
+          return dependencias.every(chave => clienteAtual.current[chave as keyof ClienteFormDados] === enviado[chave as keyof ClienteFormDados])
+        }))
+        setErrosCliente(atuais => ({ ...atuais, ...campos }))
+      }
       toast.error(mensagemErro(e))
-    } finally { travaCliente.current = false; setSalvandoCliente(false) }
+    } finally { if (vigente()) { travaCliente.current = false; setSalvandoCliente(false) } }
   }
 
   async function salvar() {
-    if (trava.current || travaCliente.current || !simulacao) return
+    if (!aberto || trava.current || travaCliente.current || !simulacao) return
+    const tentativa = ++tentativaContrato.current
+    const vigente = () => tentativaContrato.current === tentativa
     const selecao: Record<string, string> = {}
     if (!clienteId) selecao.cliente_id = "Selecione um cliente."
     if (!veiculoId) selecao.veiculo_id = "Selecione um veículo."
     if (!inicio) selecao.inicio = "Informe a data da primeira parcela."
-    if (Object.keys(selecao).length) { setErros(selecao); return }
+    if (Object.keys(selecao).length) { setErros(atuais => ({ ...atuais, ...selecao })); return }
     trava.current = true
     setSalvando(true)
-    setErros({})
     try {
       const resultado = await financeiroApi.financiamentos.criar({
         cliente_id: Number(clienteId), veiculo_id: Number(veiculoId),
@@ -198,13 +219,15 @@ export function FinanciamentoSheet({
         valor_financiado: simulacao.financiado, parcelas: parcelasNumero,
         taxa_mensal: taxaMensalDecimal, inicio, status,
       })
+      if (!vigente()) return
       atualizarFinanciamentos()
       toast.success("Financiamento cadastrado", { description: `Contrato #${String(resultado.id).padStart(4, "0")} · ${resultado.parcelas}× de ${moeda(resultado.valor_parcela)}` })
       onOpenChange(false)
     } catch (e) {
-      if (e instanceof ApiError) setErros(e.campos)
+      if (!vigente()) return
+      if (e instanceof ApiError) setErros(atuais => ({ ...atuais, ...e.campos }))
       toast.error(mensagemErro(e))
-    } finally { trava.current = false; setSalvando(false) }
+    } finally { if (vigente()) { trava.current = false; setSalvando(false) } }
   }
 
   return (
@@ -416,7 +439,6 @@ export function FinanciamentoSheet({
                   dados={novoCliente}
                   onChange={(dados) => {
                     setNovoCliente(dados)
-                    setErrosCliente({})
                   }}
                   erros={errosCliente}
                   compacto

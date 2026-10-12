@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["node_modules/", "dist/", "dist-ssr/", "coverage/", ".vite/"],
   "plugins": ["react", "typescript", "oxc"],
   "rules": {
     "no-restricted-imports": ["error", {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react"
 import { toast } from "sonner"
 
@@ -15,6 +15,7 @@ import {
   type VeiculoDTO,
 } from "@/api"
 import { Field } from "@/components/field"
+import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Segmented } from "@/components/segmented"
 import { Button } from "@/components/ui/button"
 import {
@@ -33,7 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { hojeISO, moeda, moedaCampo, paraNumero } from "@/lib/format"
+import { hojeISO, mascaraMoeda, moeda, moedaCampo, paraNumero } from "@/lib/format"
 
 type Form = {
   tipo: TipoLancamento
@@ -117,8 +118,14 @@ export function LancamentoDialog({
   const editando = lancamento !== null
   const automatico = lancamento?.venda_id !== null && lancamento?.venda_id !== undefined
   const [form, setForm] = useState<Form>(vazio)
-  const [erros, setErros] = useState<Erros>({})
+  const [erros, setErros] = useErrosFormulario(form)
   const [salvando, setSalvando] = useState(false)
+  const tentativa = useRef(0)
+  useLayoutEffect(() => {
+    tentativa.current++
+    setSalvando(false)
+    return () => { tentativa.current++ }
+  }, [aberto, lancamento])
   const [estadoVeiculos, setEstadoVeiculos] = useState<EstadoVeiculos>({ situacao: "loading" })
   const [tentativaVeiculos, setTentativaVeiculos] = useState(0)
 
@@ -140,7 +147,7 @@ export function LancamentoDialog({
       )
       setErros({})
     }
-  }, [aberto, lancamento])
+  }, [aberto, lancamento, setErros])
 
   useLayoutEffect(() => {
     if (!aberto) return
@@ -171,10 +178,12 @@ export function LancamentoDialog({
 
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (salvando) return
+    if (!aberto || salvando) return
+    const numeroTentativa = ++tentativa.current
+    const vigente = () => tentativa.current === numeroTentativa
 
     const encontrados = validar(form)
-    setErros(encontrados)
+    setErros(atuais => ({ ...atuais, ...encontrados }))
     if (Object.keys(encontrados).length > 0) return
 
     const dados: LancamentoEntrada = {
@@ -193,9 +202,11 @@ export function LancamentoDialog({
     try {
       if (lancamento) {
         await financeiroApi.lancamentos.atualizar(lancamento.id, dados)
+        if (!vigente()) return
         toast.success("Lançamento atualizado", { description: dados.descricao })
       } else {
         await financeiroApi.lancamentos.criar(dados)
+        if (!vigente()) return
         toast.success(dados.tipo === "entrada" ? "Entrada lançada" : "Saída lançada", {
           description: `${dados.descricao} · ${moeda(dados.valor)}`,
         })
@@ -204,6 +215,7 @@ export function LancamentoDialog({
       onSalvo()
       onOpenChange(false)
     } catch (erro) {
+      if (!vigente()) return
       if (erro instanceof ApiError) {
         const errosServidor: Erros = {}
         const campos = erro.campos
@@ -238,7 +250,7 @@ export function LancamentoDialog({
         )
       }
     } finally {
-      setSalvando(false)
+      if (vigente()) setSalvando(false)
     }
   }
 
@@ -315,14 +327,10 @@ export function LancamentoDialog({
                     <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]">R$</span>
                     <Input
                       {...p}
-                      inputMode="decimal"
+                      inputMode="numeric"
                       className="bg-card tabular h-10 pl-9"
                       value={form.valor}
-                      onChange={(e) => set("valor", e.target.value)}
-                      onBlur={() => {
-                        const n = paraNumero(form.valor)
-                        if (n !== null) set("valor", moedaCampo(n))
-                      }}
+                      onChange={(e) => set("valor", mascaraMoeda(e.target.value))}
                       placeholder="0,00"
                       disabled={automatico || salvando}
                     />
