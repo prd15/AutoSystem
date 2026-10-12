@@ -5,8 +5,10 @@ import br.com.autosystem.funcionario.dto.FuncionarioRequest;
 import br.com.autosystem.funcionario.dto.FuncionarioResponse;
 import br.com.autosystem.funcionario.dto.VendedorAtivoResponse;
 import br.com.autosystem.usuario.AcessoService;
+import br.com.autosystem.usuario.dto.AcessoAtualizacaoRequest;
 import br.com.autosystem.usuario.dto.AcessoRequest;
 import br.com.autosystem.usuario.dto.AcessoResponse;
+import br.com.autosystem.usuario.dto.SenhaAcessoRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -63,5 +66,22 @@ public class FuncionarioController {
                                                       @Valid @RequestBody AcessoRequest request,
                                                       @AuthenticationPrincipal UsuarioPrincipal principal) {
         return ResponseEntity.status(HttpStatus.CREATED).body(acessoService.criarAcesso(id, request, principal));
+    }
+
+    // Edita a conta que o funcionario ja tem: e-mail, perfil e situacao (ativo/inativo).
+    @PutMapping("/{id}/acesso")
+    public AcessoResponse atualizarAcesso(@PathVariable("id") Long id,
+                                          @Valid @RequestBody AcessoAtualizacaoRequest request,
+                                          @AuthenticationPrincipal UsuarioPrincipal principal) {
+        return acessoService.atualizarAcesso(id, request, principal);
+    }
+
+    // Define uma senha nova para a conta do funcionario (quem esqueceu a senha pede a admin/gerente).
+    @PutMapping("/{id}/acesso/senha")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void redefinirSenha(@PathVariable("id") Long id,
+                               @Valid @RequestBody SenhaAcessoRequest request,
+                               @AuthenticationPrincipal UsuarioPrincipal principal) {
+        acessoService.redefinirSenha(id, request, principal);
     }
 }
