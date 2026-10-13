@@ -17,7 +17,8 @@ export function RedefinirSenhaDialog({ funcionario, onFechar, onSalvo, onAtualiz
   const operacao = useOperacaoAcesso({ nova_senha: senha, confirmacao }, onAtualizar)
   const propria = usuario?.funcionarioId === funcionario.id
   const permitido = !propria && podeGerenciarAcesso(usuario?.perfil, funcionario)
-  const fechar = () => { setSenha(""); setConfirmacao(""); onFechar() }
+  // Fechar durante o envio desmontaria o diálogo antes de onSalvo, deixando a tela desatualizada.
+  const fechar = () => { if (operacao.salvando) return; setSenha(""); setConfirmacao(""); onFechar() }
   async function salvar(event: React.FormEvent) {
     event.preventDefault()
     if (!permitido || operacao.salvando) return
@@ -43,7 +44,7 @@ export function RedefinirSenhaDialog({ funcionario, onFechar, onSalvo, onAtualiz
         </fieldset>
         {confirmando && <p role="alert">Confirmar redefinição de senha? A senha anterior deixará de funcionar. Esta ação não ativa uma conta inativa.</p>}
         {operacao.mensagem && <p role="alert" className="text-destructive text-sm">{operacao.mensagem}</p>}
-        <DialogFooter><Button type="button" variant="outline" onClick={fechar}>Cancelar</Button>{confirmando && <Button type="button" variant="outline" disabled={operacao.salvando} onClick={() => setConfirmando(false)}>Voltar</Button>}<Button type="submit" disabled={!permitido || operacao.salvando}>{operacao.salvando ? "Redefinindo..." : confirmando ? "Confirmar redefinição" : "Redefinir senha"}</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="outline" disabled={operacao.salvando} onClick={fechar}>Cancelar</Button>{confirmando && <Button type="button" variant="outline" disabled={operacao.salvando} onClick={() => setConfirmando(false)}>Voltar</Button>}<Button type="submit" disabled={!permitido || operacao.salvando}>{operacao.salvando ? "Redefinindo..." : confirmando ? "Confirmar redefinição" : "Redefinir senha"}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>

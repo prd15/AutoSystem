@@ -22,6 +22,9 @@ export function GerenciarAcessoDialog({ funcionario, onFechar, onSalvo, onAtuali
   const campo = (nome: string) => ({ id: `acesso-${nome}`, "aria-invalid": !!operacao.erros[nome], "aria-describedby": operacao.erros[nome] ? `acesso-erro-${nome}` : undefined })
   const erro = (nome: string) => operacao.erros[nome] && <p role="alert" id={`acesso-erro-${nome}`} className="text-destructive text-sm">{operacao.erros[nome]}</p>
 
+  // Fechar durante o envio desmontaria o diálogo antes de onSalvo, deixando a tela com o acesso antigo.
+  const fechar = () => { if (!operacao.salvando) onFechar() }
+
   async function salvar(event: React.FormEvent) {
     event.preventDefault()
     if (operacao.salvando || !permitido) return
@@ -37,7 +40,7 @@ export function GerenciarAcessoDialog({ funcionario, onFechar, onSalvo, onAtuali
     await operacao.executar(() => funcionariosApi.atualizarAcesso(funcionario.id, { email: email.trim(), perfil, ativo }), onSalvo)
   }
 
-  return <Dialog open onOpenChange={aberto => { if (!aberto) onFechar() }}>
+  return <Dialog open onOpenChange={aberto => { if (!aberto) fechar() }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
       const botao = document.getElementById(`gerenciar-acesso-${funcionario.id}`)
       if (botao) { event.preventDefault(); botao.focus() }
@@ -58,7 +61,7 @@ export function GerenciarAcessoDialog({ funcionario, onFechar, onSalvo, onAtuali
         {funcionario.status === "inativo" && <p className="text-muted-foreground text-sm">Funcionário inativo. Reativar o cadastro não reativa automaticamente o acesso.</p>}
         {confirmando && <p role="alert" className="text-sm">Confirme a alteração para o perfil {perfil === "admin" ? "Administrador" : perfil === "gerente" ? "Gerente" : "Vendedor"} e acesso {ativo ? "ativo" : "inativo"}. Desativar bloqueia novos logins e a sessão existente perde acesso na próxima requisição. A mudança de perfil altera as permissões vigentes.</p>}
         {operacao.mensagem && <p role="alert" className="text-destructive text-sm">{operacao.mensagem}</p>}
-        <DialogFooter><Button type="button" variant="outline" onClick={onFechar}>Cancelar</Button>{confirmando && <Button type="button" variant="outline" disabled={operacao.salvando} onClick={() => setConfirmando(false)}>Voltar</Button>}<Button type="submit" disabled={operacao.salvando || !permitido}>{operacao.salvando ? "Salvando..." : confirmando ? "Confirmar alterações" : "Salvar acesso"}</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="outline" disabled={operacao.salvando} onClick={fechar}>Cancelar</Button>{confirmando && <Button type="button" variant="outline" disabled={operacao.salvando} onClick={() => setConfirmando(false)}>Voltar</Button>}<Button type="submit" disabled={operacao.salvando || !permitido}>{operacao.salvando ? "Salvando..." : confirmando ? "Confirmar alterações" : "Salvar acesso"}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>
