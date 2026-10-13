@@ -55,6 +55,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { mascaraCPF, mascaraTelefone } from "@/lib/format"
+import { GerenciarAcessoDialog } from "./gerenciar-acesso-dialog"
+import { RedefinirSenhaDialog } from "./redefinir-senha-dialog"
+import { podeGerenciarAcesso } from "./use-operacao-acesso"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 const ROTULO_CARGO: Record<CargoFuncionario, string> = {
   gerente: "Gerente",
@@ -211,6 +215,8 @@ export function FuncionariosPage() {
     useState<FuncionarioDTO | null>(null)
 
   const [editando, setEditando] = useState(false)
+  const [gerenciamento, setGerenciamento] = useState<"acesso" | "senha" | null>(null)
+  const [confirmarStatus, setConfirmarStatus] = useState(false)
 
   const [nomeEdicao, setNomeEdicao] = useState("")
   const [sobrenomeEdicao, setSobrenomeEdicao] = useState("")
@@ -560,6 +566,8 @@ export function FuncionariosPage() {
   }
 
   const fecharFuncionario = () => {
+    setGerenciamento(null)
+    setConfirmarStatus(false)
     setFuncionarioSelecionado(null)
     setEditando(false)
   }
@@ -676,11 +684,11 @@ export function FuncionariosPage() {
 
       if (novoStatus === "ativo") {
         toast.success("Funcionário ativado", {
-          description: `${funcionario.nome} está ativo novamente.`,
+          description: `${funcionario.nome} está ativo novamente. O acesso não foi reativado automaticamente.`,
         })
       } else {
         toast.success("Funcionário inativado", {
-          description: `${funcionario.nome} não aparecerá em novas vendas enquanto estiver inativo.`,
+          description: `${funcionario.nome} não aparecerá em novas vendas. Sua conta de login também foi desativada.`,
         })
       }
 
@@ -1965,6 +1973,11 @@ export function FuncionariosPage() {
                                     ? "Acesso ativo"
                                     : "Acesso inativo"}
                               </p>
+                              <p className="text-muted-foreground">Inativar o funcionário bloqueia o login. Reativar o cadastro não reativa automaticamente o acesso.</p>
+                              {podeGerenciarAcesso(usuario?.perfil, funcionarioSelecionado) && <div className="flex flex-wrap gap-2 pt-2">
+                                <Button id={`gerenciar-acesso-${funcionarioSelecionado.id}`} type="button" variant="outline" size="sm" onClick={() => setGerenciamento("acesso")}>Gerenciar acesso</Button>
+                                {usuario?.funcionarioId !== funcionarioSelecionado.id ? <Button id={`redefinir-senha-${funcionarioSelecionado.id}`} type="button" variant="outline" size="sm" onClick={() => setGerenciamento("senha")}>Redefinir senha</Button> : <p>Para alterar sua senha, use Configurações, na seção da sua conta.</p>}
+                              </div>}
                             </div>
                           ) : (
                             <div className="mt-2 space-y-3">
@@ -2013,8 +2026,8 @@ export function FuncionariosPage() {
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={alternarStatus}
-                          disabled={alterandoStatus}
+                          onClick={() => setConfirmarStatus(true)}
+                          disabled={alterandoStatus || usuario?.funcionarioId === funcionarioSelecionado.id}
                         >
                           {funcionarioSelecionado.status === "ativo" ? (
                             <>
@@ -2154,7 +2167,7 @@ export function FuncionariosPage() {
               <p className="text-muted-foreground text-[11.5px]">
                 O acesso será criado {funcionarioParaAcesso?.status === "ativo"
                   ? "ativo"
-                  : "inativo"} conforme o status atual do funcionário. Alterações futuras de status não modificam a conta automaticamente.
+                  : "inativo"} conforme o status atual do funcionário. Inativar o funcionário também bloqueia seu login. Reativar o cadastro não reativa automaticamente o acesso.
               </p>
             </div>
 
@@ -2175,6 +2188,18 @@ export function FuncionariosPage() {
           </form>
         </SheetContent>
       </Sheet>
+      {funcionarioSelecionado && gerenciamento === "acesso" && <GerenciarAcessoDialog key={`acesso-${funcionarioSelecionado.id}`} funcionario={funcionarioSelecionado} onFechar={() => setGerenciamento(null)} onAtualizar={recarregar} onSalvo={acesso => {
+        const id = funcionarioSelecionado.id
+        setFuncionarioSelecionado(atual => atual?.id === id ? { ...atual, acesso } : atual)
+        setFuncionarios(atuais => atuais.map(item => item.id === id ? { ...item, acesso } : item))
+        setGerenciamento(null); recarregar(); toast.success("Acesso atualizado")
+      }} />}
+      {funcionarioSelecionado && gerenciamento === "senha" && <RedefinirSenhaDialog key={`senha-${funcionarioSelecionado.id}`} funcionario={funcionarioSelecionado} onFechar={() => setGerenciamento(null)} onAtualizar={recarregar} onSalvo={() => {
+        setGerenciamento(null); recarregar(); toast.success("Senha redefinida", { description: "As sessões anteriores perderão acesso na próxima requisição." })
+      }} />}
+      <Dialog open={confirmarStatus && !!funcionarioSelecionado} onOpenChange={setConfirmarStatus}>
+        <DialogContent><DialogHeader><DialogTitle>{funcionarioSelecionado?.status === "ativo" ? "Inativar funcionário" : "Reativar funcionário"}</DialogTitle><DialogDescription>{funcionarioSelecionado?.status === "ativo" ? "O funcionário ficará indisponível para novas vendas. Sua conta de login será desativada e as sessões abertas perderão acesso na próxima requisição." : "Reativar o cadastro não reativa automaticamente a conta de login. Gerencie o acesso separadamente."}</DialogDescription></DialogHeader><DialogFooter><Button type="button" variant="outline" onClick={() => setConfirmarStatus(false)}>Cancelar</Button><Button type="button" disabled={alterandoStatus} onClick={() => { setConfirmarStatus(false); void alternarStatus() }}>Confirmar</Button></DialogFooter></DialogContent>
+      </Dialog>
     </div>
   )
 }
