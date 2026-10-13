@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { hooks, carregar, arvore, texto } from "./helpers/harness.mjs"
 
-const cota = { id: 1, numero_cota: "123", cliente_id: 2, cliente: { id: 2, nome: "Cliente API" }, vendedor: "Funcionário real", administradora: "Administradora", grupo: "G1", status: "ativo", veiculo_id: null, valor_carta: 90000, valor_total_plano: 100000, valor_parcela: 1000, parcelas: 100, taxa_administracao: 10, fundo_reserva: 1, seguro: 0, tipo_lance: "sem_lance", valor_lance: null, data_adesao: "2026-10-01" }
+const cota = { id: 1, numero_cota: "123", cliente_id: 2, cliente: { id: 2, nome: "Cliente API" }, vendedor: "Funcionário real", administradora: "Administradora", grupo: "G1", status: "ativo", veiculo_id: null, valor_carta: 90000, valor_total_plano: 100000, valor_parcela: 1000, parcelas: 100, taxa_administracao: 10, fundo_reserva: 1, seguro: 0, tipo_lance: "fixo", valor_lance: 20250, percentual_lance: 22.5, credito_liquido: 90000, data_adesao: "2026-10-01" }
 
 for (const perfil of ["admin", "gerente", "vendedor"]) test(`Consórcios ${perfil}: editar, status e cancelar permitidos; exclusão somente Admin/Gerente`, async () => {
   const runtime = hooks(), pedidos = []
@@ -13,6 +13,8 @@ for (const perfil of ["admin", "gerente", "vendedor"]) test(`Consórcios ${perfi
     "@/auth-context": { useAuth: () => ({ usuario: { perfil } }) },
     "./use-consorcios": { useConsorcios: () => ({ consorcios: [cota], carregando: false, carregado: true, reconciliar: async () => true }) },
     "./consorcio-helpers": helpers, "./consorcio-sheet": { ConsorcioSheet: "ConsorcioSheet" },
+    "./resumo-credito-consorcio": { ResumoCreditoConsorcio: "ResumoCreditoConsorcio" },
+    "@/api/sessao": carregar("api/sessao.ts"),
     "@/lib/format": { moeda: String, dataBR: String }, sonner: { toast: { success() {}, warning() {}, error() {} } },
   })
   runtime.render(() => modulo.ConsorciosPage())
@@ -30,6 +32,7 @@ for (const perfil of ["admin", "gerente", "vendedor"]) test(`Consórcios ${perfi
     await botao(tree, rotulo === "Mudar status" ? "Salvar status" : "Confirmar cancelamento").props.onClick()
     assert.equal(pedidos.at(-1)[0], cota.id)
     assert.equal(pedidos.at(-1)[1].status, status)
+    assert.equal(pedidos.at(-1)[1].percentual_lance, 22.5)
   }
   runtime.unmount()
 })

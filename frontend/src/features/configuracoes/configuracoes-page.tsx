@@ -46,6 +46,7 @@ type Configuracoes = {
     diaPagamentoComissao: string
     prazoPrimeiraParcela: string
   }
+  consorcio: { lance_fixo_minimo: string; lance_fixo_maximo: string; lance_embutido_maximo: string }
 }
 
 function formulario(dados: ConfiguracoesDTO): Configuracoes {
@@ -53,6 +54,7 @@ function formulario(dados: ConfiguracoesDTO): Configuracoes {
     concessionaria: { nome: dados.concessionaria.nome, cnpj: dados.concessionaria.cnpj ?? "", telefone: dados.concessionaria.telefone ?? "", email: dados.concessionaria.email ?? "", cidade: dados.concessionaria.cidade ?? "", uf: dados.concessionaria.uf ?? "" },
     comercial: { comissaoPadrao: dados.comercial.comissao_padrao.toFixed(2).replace(".", ","), limiteDesconto: dados.comercial.limite_desconto.toFixed(2).replace(".", ",") },
     financeiro: { diaPagamentoComissao: String(dados.financeiro.dia_pagamento_comissao), prazoPrimeiraParcela: String(dados.financeiro.prazo_primeira_parcela) },
+    consorcio: Object.fromEntries(Object.entries(dados.consorcio).map(([chave, valor]) => [chave, String(valor).replace(".", ",")])) as Configuracoes["consorcio"],
   }
 }
 
@@ -60,6 +62,23 @@ const formularioVazio: Configuracoes = {
   concessionaria: { nome: "", cnpj: "", telefone: "", email: "", cidade: "", uf: "" },
   comercial: { comissaoPadrao: "", limiteDesconto: "" },
   financeiro: { diaPagamentoComissao: "", prazoPrimeiraParcela: "" },
+  consorcio: { lance_fixo_minimo: "", lance_fixo_maximo: "", lance_embutido_maximo: "" },
+}
+
+function validarConfiguracoes(configuracoes: Configuracoes) {
+  const obrigatorios = [
+    ["comercial.comissao_padrao", configuracoes.comercial.comissaoPadrao, "Informe a comissão padrão"],
+    ["comercial.limite_desconto", configuracoes.comercial.limiteDesconto, "Informe o limite de desconto"],
+    ["financeiro.dia_pagamento_comissao", configuracoes.financeiro.diaPagamentoComissao, "Informe o dia de pagamento da comissão"],
+    ["financeiro.prazo_primeira_parcela", configuracoes.financeiro.prazoPrimeiraParcela, "Informe o prazo da primeira parcela"],
+  ]
+  const erros = Object.fromEntries(obrigatorios.filter(([, valor]) => !valor.trim()).map(([campo, , mensagem]) => [campo, mensagem]))
+  for (const [campo, valor] of Object.entries(configuracoes.consorcio)) {
+    const numero = Number(valor.replace(",", "."))
+    if (!/^\d{1,3}(?:,\d{1,2})?$/.test(valor) || numero <= 0 || numero > 100) erros[`consorcio.${campo}`] = "Informe um percentual maior que zero e até 100%, com até duas casas decimais."
+  }
+  if (Number(configuracoes.consorcio.lance_fixo_minimo.replace(",", ".")) > Number(configuracoes.consorcio.lance_fixo_maximo.replace(",", "."))) erros["consorcio.lance_fixo_minimo"] = "O mínimo não pode ultrapassar o máximo."
+  return erros
 }
 
 function mascaraCNPJ(valor: string) {
@@ -182,7 +201,12 @@ export function ConfiguracoesPage() {
   const [tentativa, setTentativa] = useState(0)
   const [salvando, setSalvando] = useState(false)
   const [salvandoSenha, setSalvandoSenha] = useState(false)
-  const [erros, setErros] = useState<Record<string, string>>({})
+  const [errosServidor, setErrosServidor] = useState<Record<string, string>>({})
+  const [validacaoIniciada, setValidacaoIniciada] = useState(false)
+  // Erros locais derivam dos valores atuais: revalidam inclusive dependências mínimo/máximo.
+  // Erros da API permanecem até edição do campo ou confirmação de sucesso daquele contrato.
+  const errosLocais = validacaoIniciada && negocioAlterado && podeAlterarConfiguracoesGerais ? validarConfiguracoes(configuracoes) : {}
+  const erros = { ...errosServidor, ...errosLocais }
   const ativo = useRef(false)
   const travaSalvar = useRef(false)
   const travaSenha = useRef(false)
@@ -281,11 +305,14 @@ export function ConfiguracoesPage() {
       )
   }, [alterado])
 
-  const limparErro = (campo: string) => setErros(atual => {
+  const limparErro = (campo: string) => setErrosServidor(atual => {
     const restantes = { ...atual }
     delete restantes[campo]
     return restantes
   })
+  const limparErrosConfirmados = (...grupos: string[]) => setErrosServidor(atual => Object.fromEntries(
+    Object.entries(atual).filter(([campo]) => !grupos.some(grupo => campo === grupo || campo.startsWith(`${grupo}.`)))
+  ))
   const validacao = (campo: string) => ({
     "aria-invalid": Boolean(erros[campo]),
     "aria-describedby": erros[campo] ? `erro-${campo}` : undefined,
@@ -371,48 +398,41 @@ export function ConfiguracoesPage() {
   const salvar = async () => {
     if (!usuario || travaSalvar.current) return
     if (negocioAlterado && podeAlterarConfiguracoesGerais) {
-      const obrigatorios = [
-        ["comercial.comissao_padrao", configuracoes.comercial.comissaoPadrao, "Informe a comissão padrão"],
-        ["comercial.limite_desconto", configuracoes.comercial.limiteDesconto, "Informe o limite de desconto"],
-        ["financeiro.dia_pagamento_comissao", configuracoes.financeiro.diaPagamentoComissao, "Informe o dia de pagamento da comissão"],
-        ["financeiro.prazo_primeira_parcela", configuracoes.financeiro.prazoPrimeiraParcela, "Informe o prazo da primeira parcela"],
-      ]
-      const camposVazios = Object.fromEntries(obrigatorios.filter(([, valor]) => !valor.trim()).map(([campo, , mensagem]) => [campo, mensagem]))
-      if (Object.keys(camposVazios).length) {
-        setErros(camposVazios)
-        return
-      }
+      setValidacaoIniciada(true)
+      if (Object.keys(validarConfiguracoes(configuracoes)).length) return
     }
     const origem = geracaoDaSessao()
     const vigente = () => ativo.current && pertenceASessaoAtual(origem)
     travaSalvar.current = true
     setSalvando(true)
-    setErros({})
     try {
       if (negocioAlterado && podeAlterarConfiguracoesGerais && configuracoesCarregadas) {
         const dados = await configuracoesApi.salvar({
           concessionaria: configuracoes.concessionaria,
           comercial: { comissao_padrao: Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")), limite_desconto: Number(configuracoes.comercial.limiteDesconto.replace(",", ".")) },
           financeiro: { dia_pagamento_comissao: Number(configuracoes.financeiro.diaPagamentoComissao), prazo_primeira_parcela: Number(configuracoes.financeiro.prazoPrimeiraParcela) },
+          consorcio: { lance_fixo_minimo: Number(configuracoes.consorcio.lance_fixo_minimo.replace(",", ".")), lance_fixo_maximo: Number(configuracoes.consorcio.lance_fixo_maximo.replace(",", ".")), lance_embutido_maximo: Number(configuracoes.consorcio.lance_embutido_maximo.replace(",", ".")) },
         })
         if (!vigente()) return
         setConfiguracoes(formulario(dados))
         setNegocioAlterado(false)
+        limparErrosConfirmados("concessionaria", "comercial", "financeiro", "consorcio")
       }
       if (contaAlterada) {
         const resultado = await atualizarConta({ nome: nomeConta, email: emailConta })
         if (!vigente()) return
         if (!resultado.sucesso) {
-          setErros(resultado.campos ?? {})
+          setErrosServidor(atuais => ({ ...atuais, ...resultado.campos }))
           toast.error(resultado.mensagem ?? "Não foi possível atualizar a conta.")
           return
         }
         setContaAlterada(false)
+        limparErrosConfirmados("nome", "email")
       }
       if (vigente()) toast.success("Alterações salvas")
     } catch (erro) {
       if (vigente()) {
-        setErros(erro instanceof ApiError ? erro.campos : {})
+        if (erro instanceof ApiError) setErrosServidor(atuais => ({ ...atuais, ...erro.campos }))
         toast.error(erro instanceof Error ? erro.message : "Não foi possível salvar as configurações.")
       }
     } finally {
@@ -436,6 +456,7 @@ export function ConfiguracoesPage() {
       setMostrarSenhaAtual(false)
       setMostrarNovaSenha(false)
       setMostrarConfirmacao(false)
+      limparErrosConfirmados("senha_atual", "nova_senha")
     }
 
   const salvarNovaSenha = async () => {
@@ -467,13 +488,12 @@ export function ConfiguracoesPage() {
     const origem = geracaoDaSessao()
     travaSenha.current = true
     setSalvandoSenha(true)
-    setErros({})
     const resultado = await alterarSenha(senhaAtual, novaSenha)
     travaSenha.current = false
     if (!ativo.current || !pertenceASessaoAtual(origem)) return
     setSalvandoSenha(false)
     if (!resultado.sucesso) {
-      setErros(resultado.campos ?? {})
+      setErrosServidor(atuais => ({ ...atuais, ...resultado.campos }))
       toast.error(resultado.mensagem ?? "Não foi possível alterar a senha.")
       return
     }
@@ -900,6 +920,15 @@ export function ConfiguracoesPage() {
 
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
+        {podeConsultarConfiguracoesGerais && <fieldset className="min-w-0" disabled={!podeAlterarConfiguracoesGerais || salvando || !configuracoesCarregadas}><Card className="space-y-4 p-4">
+          <h2 className="font-semibold">Limites de consórcio</h2>
+          <p className="text-muted-foreground text-sm">Percentuais sobre a carta. Somente administradores podem alterar. Os novos limites serão validados pelo servidor nas próximas operações.</p>
+          {([ ["lance_fixo_minimo", "Lance fixo mínimo (%)"], ["lance_fixo_maximo", "Lance fixo máximo (%)"], ["lance_embutido_maximo", "Lance embutido máximo (%)"] ] as const).map(([campo, rotulo]) => <div key={campo} className="space-y-2"><Label htmlFor={`consorcio-${campo}`}>{rotulo}</Label><Input id={`consorcio-${campo}`} inputMode="decimal" {...validacao(`consorcio.${campo}`)} value={configuracoes.consorcio[campo]} onChange={event => {
+            limparErro(`consorcio.${campo}`)
+            setConfiguracoes(atual => ({ ...atual, consorcio: { ...atual.consorcio, [campo]: mascaraPercentual(event.target.value) } }))
+            setNegocioAlterado(true)
+          }} />{mensagemCampo(`consorcio.${campo}`)}</div>)}
+        </Card></fieldset>}
         <fieldset className="min-w-0" disabled={salvando || salvandoSenha}><Card className="p-4">
           <div className="mb-4 flex items-start gap-3">
             <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">

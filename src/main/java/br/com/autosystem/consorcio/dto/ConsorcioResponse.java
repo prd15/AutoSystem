@@ -49,12 +49,8 @@ public record ConsorcioResponse(
                 new ClienteBreve(cliente.getId(), cliente.getNome()));
     }
 
-    // Lance fixo em % da carta (o que a tela mostra de volta); nos demais tipos nao ha percentual.
+    // Null no histórico sem percentual conhecido: nunca inferir o original do valor arredondado.
     private static BigDecimal percentualDoLance(Consorcio c) {
-        if (c.getTipoLance() != TipoLance.FIXO || c.getValorLance() == null || c.getValorCarta().signum() <= 0) {
-            return null;
-        }
-        return c.getValorLance().multiply(BigDecimal.valueOf(100))
-                .divide(c.getValorCarta(), 2, java.math.RoundingMode.HALF_UP);
+        return c.getTipoLance() == TipoLance.FIXO ? c.getPercentualLance() : null;
     }
 }

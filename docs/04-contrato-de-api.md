@@ -697,7 +697,7 @@ total / parcelas (2 casas) — `calcularPlanoConsorcio` do front.
 | `DELETE` | `/api/consorcios/{id}` | admin, gerente | `204` · `404` "Consórcio não encontrado." · `409` "Consórcios contemplados ou encerrados não podem ser excluídos." |
 
 Corpo: `{cliente_id, vendedor, administradora, grupo, valor_carta, parcelas, data_adesao, status,
-tipo_lance, valor_lance}`. `status` inicial ∈ (`em_analise`\|`ativo`\|`contemplado`), padrão
+tipo_lance, valor_lance, percentual_lance}`. `status` inicial ∈ (`em_analise`\|`ativo`\|`contemplado`), padrão
 `em_analise`; no `PUT` aceita também `cancelado` (`encerrado` não se escolhe). `tipo_lance` ∈
 (`sem_lance`\|`livre`\|`fixo`\|`embutido`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
 `vendedor`: nome de um vendedor ativo (admin/gerente; obrigatório) — o vendedor logado é sempre ele
@@ -721,8 +721,27 @@ teto do embutido é o **menor** entre o do grupo e `consorcio.lance_embutido_max
 |---|---|---|
 | `sem_lance` | Sempre `null` (o que vier no corpo é descartado) | = `valor_carta` |
 | `livre` | Obrigatório, maior que zero e **no máximo o `valor_carta`** (acima → `422` `campos.valor_lance` "O lance livre não pode ser maior que o valor da carta (R$ 100.000,00)."); pago com recursos próprios, sem teto do grupo | = `valor_carta` |
-| `fixo` | **Calculado pelo servidor** a partir de um **percentual**: o `percentual_lance` do corpo, que precisa estar na faixa das Configurações (fora dela → `422` `campos.percentual_lance` "O lance fixo deve ficar entre 20,00% e 30,00% da carta."), ou, se ele não vier, o `lance_fixo_percentual` do grupo (preso à mesma faixa). `valor_lance` = `valor_carta` × percentual (2 casas); o `valor_lance` do corpo é ignorado, como acontece com total e parcela. A resposta devolve `percentual_lance` | = `valor_carta` |
+| `fixo` | **Calculado pelo servidor**: carta × percentual, HALF_UP em duas casas. `percentual_lance` aceita até duas casas, é persistido e deve respeitar a faixa de Configurações (fora → `422 campos.percentual_lance`). Ausente na criação: usa e persiste padrão do grupo limitado à faixa. Ausente na edição: mantém o percentual persistido. Histórico sem percentual: tratamento abaixo. | = `valor_carta` |
 | `embutido` | Obrigatório, maior que zero e no máximo `valor_carta` × `lance_embutido_maximo` (menor teto entre grupo e Configurações). Acima disso → `422` `campos.valor_lance` "O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)." | `valor_carta` − `valor_lance` |
+
+**Card #130 — carta mínima e histórico (V15).** Criação ou alteração efetiva de `valor_carta`
+exige pelo menos R$ 10.000,00; abaixo → `422 campos.valor_carta`: "O valor mínimo da carta é
+R$ 10.000,00 para novas cotas ou alteração do valor." Comparação monetária, não de escala:
+8000 e 8000.00 são o mesmo valor. Cotas históricas abaixo do mínimo podem manter a carta
+em edição, status e cancelamento, sujeitas às demais regras existentes.
+
+`percentual_lance` da resposta lê a coluna persistida, nunca a divisão do lance arredondado
+pela carta. `null` em fixo significa **original desconhecido**, não zero nem padrão do grupo.
+V15 adiciona coluna nullable sem backfill. No histórico fixo com percentual ausente no PUT,
+mesma carta, mesmo grupo e lance ausente ou igual ao registrado preservam o valor monetário.
+Alterar carta/grupo/lance nesse fluxo sem informar percentual retorna `422 campos.percentual_lance`
+com orientação contextual. Informar explicitamente percentual válido autoriza recalcular o lance
+e persiste esse percentual. Sair da modalidade fixa limpa o percentual. Nenhum histórico é
+ajustado automaticamente. Consulte `docs/migration-v15-percentual-lance.md`.
+
+PUT com carta, grupo e quantidade de parcelas inalterados preserva taxas, `valor_total_plano`
+e `valor_parcela` persistidos. Status/cancelamento não reaplicam taxas atuais sobre o histórico.
+Alterar carta/grupo/parcelas continua recalculando o plano no servidor.
 
 O lance embutido sai da própria carta, então reduz o crédito que sobra para a compra:
 `credito_liquido` é o valor que a venda por consórcio confere contra o valor do veículo. Total e

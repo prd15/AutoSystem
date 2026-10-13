@@ -103,12 +103,13 @@ test("FIN-02: ClienteDialog e ClienteForm reais preservam erro de CPF ao corrigi
 test("FIN-02: formulário real de consórcio limpa só administradora, preservando seleções inválidas", async () => {
   const runtime = hooks()
   const modulo = carregar("features/consorcios/consorcio-sheet.tsx", {
+    "@/api/sessao": carregar("api/sessao.ts"), "./lance-consorcio": carregar("features/consorcios/lance-consorcio.ts"),
     react: runtime.react, "@/lib/format": formato,
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
     "./use-consorcios": { useConsorcios: () => ({ consorcios: [], carregando: false, reconciliar: async () => true }) },
     "./consorcio-helpers": carregar("features/consorcios/consorcio-helpers.ts"),
     "@/features/clientes/cliente-form": { clienteVazio: {}, ClienteForm: "ClienteForm" },
-    "@/api": { ApiError, clientesApi: { listar: async () => [] }, consorciosApi: { grupos: async () => [] }, funcionariosApi: { listarVendedoresAtivos: async () => [] } },
+    "@/api": { ApiError, configuracoesApi: { obter: async () => ({ consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 } }) }, clientesApi: { listar: async () => [] }, consorciosApi: { grupos: async () => [] }, funcionariosApi: { listarVendedoresAtivos: async () => [] } },
     sonner: { toast: { success() {}, error() {} } },
   })
   const formulario = modulo.ConsorcioSheet({ aberto: true, onOpenChange() {} })

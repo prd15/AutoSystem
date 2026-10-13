@@ -40,6 +40,7 @@ import static br.com.autosystem.commons.Dinheiro.emReais;
 public class ConsorcioService {
 
     static final Set<Integer> PARCELAS_VALIDAS = Set.of(36, 48, 60, 72, 80, 100, 120);
+    private static final BigDecimal CARTA_MINIMA = new BigDecimal("10000.00");
     private static final String SEM_VINCULO =
             "Sua conta não está vinculada a um funcionário, então não é possível registrar consórcios.";
 
@@ -108,7 +109,7 @@ public class ConsorcioService {
         return ConsorcioResponse.from(repository.save(cota));
     }
 
-    // Recalcula taxas/total/parcela; número da cota e veículo vinculado não mudam.
+    // Recalcula plano apenas quando carta/grupo/parcelas mudam; status preserva o histórico.
     @Transactional
     public ConsorcioResponse atualizar(Long id, ConsorcioRequest req, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
@@ -152,33 +153,60 @@ public class ConsorcioService {
         }
         TipoLance tipoLance = req.tipoLance() != null ? req.tipoLance() : TipoLance.SEM_LANCE;
         BigDecimal carta = dinheiro(req.valorCarta());
-        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), req.percentualLance(), carta, grupo,
-                configuracaoService.limites());
+        boolean mesmaCarta = cota.getId() != null && carta.compareTo(cota.getValorCarta()) == 0;
+        if (!mesmaCarta && carta.compareTo(CARTA_MINIMA) < 0) {
+            throw new ValidacaoException("valor_carta", "O valor mínimo da carta é R$ 10.000,00 para novas cotas ou alteração do valor.");
+        }
+        Limites limites = configuracaoService.limites();
+        boolean fixoHistorico = cota.getId() != null && cota.getTipoLance() == TipoLance.FIXO
+                && cota.getPercentualLance() == null && tipoLance == TipoLance.FIXO;
+        BigDecimal percentualLance = null;
+        BigDecimal valorLance;
+        if (fixoHistorico && req.percentualLance() == null) {
+            if (!mesmaCarta || !grupo.getCodigo().equals(cota.getGrupo().getCodigo())
+                    || (req.valorLance() != null && req.valorLance().compareTo(cota.getValorLance()) != 0)) {
+                throw new ValidacaoException("percentual_lance", "Percentual original não registrado. Informe explicitamente o percentual para alterar a carta, o grupo ou o lance; o valor histórico não será recalculado automaticamente.");
+            }
+            valorLance = cota.getValorLance();
+        } else {
+            if (tipoLance == TipoLance.FIXO) {
+                percentualLance = req.percentualLance() != null ? req.percentualLance()
+                        : cota.getTipoLance() == TipoLance.FIXO && cota.getPercentualLance() != null
+                        ? cota.getPercentualLance()
+                        : LanceConsorcio.percentualFixo(grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(), limites.lanceFixoMaximo());
+            }
+            valorLance = valorDoLance(tipoLance, req.valorLance(), percentualLance, carta, grupo, limites);
+        }
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
-        PlanoConsorcio plano = PlanoConsorcio.calcular(carta, grupo.getTaxaAdministracao(),
-                grupo.getFundoReserva(), grupo.getSeguro(), req.parcelas());
+        boolean preservarPlano = mesmaCarta && grupo.getCodigo().equals(cota.getGrupo().getCodigo())
+                && req.parcelas() == cota.getParcelas();
+        if (!preservarPlano) {
+            PlanoConsorcio plano = PlanoConsorcio.calcular(carta, grupo.getTaxaAdministracao(),
+                    grupo.getFundoReserva(), grupo.getSeguro(), req.parcelas());
+            cota.setTaxaAdministracao(grupo.getTaxaAdministracao());
+            cota.setFundoReserva(grupo.getFundoReserva());
+            cota.setSeguro(grupo.getSeguro());
+            cota.setValorTotalPlano(plano.valorTotalPlano());
+            cota.setValorParcela(plano.valorParcela());
+        }
 
         cota.setCliente(cliente);
         cota.setVendedor(vendedor);
         cota.setAdministradora(req.administradora().trim());
         cota.setGrupo(grupo);
         cota.setValorCarta(carta);
-        cota.setTaxaAdministracao(grupo.getTaxaAdministracao());
-        cota.setFundoReserva(grupo.getFundoReserva());
-        cota.setSeguro(grupo.getSeguro());
-        cota.setValorTotalPlano(plano.valorTotalPlano());
         cota.setParcelas(req.parcelas());
-        cota.setValorParcela(plano.valorParcela());
         cota.setDataAdesao(req.dataAdesao());
         cota.setStatus(status);
         cota.setTipoLance(tipoLance);
         cota.setValorLance(valorLance);
+        cota.setPercentualLance(percentualLance);
     }
 
-    // sem_lance: sem valor. fixo: o percentual e o do grupo, limitado a faixa das Configuracoes; o que
-    // vier no corpo e ignorado, como acontece com taxas, total e parcela. livre e embutido: o valor vem
+    // sem_lance: sem valor. fixo: percentual explícito ou preservado, dentro da faixa vigente.
+    // O padrão do grupo só inicializa cotas novas/mudança de modalidade. livre e embutido: o valor vem
     // da tela, e o embutido nao passa do menor teto entre o do grupo e o das Configuracoes, porque sai
     // da propria carta.
     private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal percentualInformado,

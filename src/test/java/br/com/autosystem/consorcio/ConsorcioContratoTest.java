@@ -337,6 +337,95 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     // ---- lance fixo informado em percentual e lance livre limitado a carta ----
 
+    @Test
+    void cartaMinimaValeNaCriacao_eNaAlteracaoEfetiva_semRetroagir() throws Exception {
+        criar(comPercentual("9999.99", "25")).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_carta").exists());
+        long id = idDe(criar(comPercentual("10000.00", "25")).andExpect(status().isCreated()));
+        // Simula registro histórico exclusivamente no PostgreSQL descartável do Testcontainers.
+        jdbc.update("UPDATE consorcios SET valor_carta=8000, valor_lance=2000 WHERE id=?", id);
+        atualizar(id, comPercentual("8000.00", "25")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.valor_carta").value(8000));
+        atualizar(id, comPercentual("9000.00", "25")).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_carta").exists());
+        atualizar(id, comPercentual("10000.00", "25")).andExpect(status().isOk());
+    }
+
+    @Test
+    void percentualOriginalPersiste_emEdicaoStatusCancelamentoEConsulta() throws Exception {
+        for (String percentual : new String[]{"22.50", "25.00"}) {
+            long id = idDe(criar(comPercentual("100000.01", percentual)).andExpect(status().isCreated()));
+            for (String situacao : new String[]{"ativo", "contemplado", "cancelado"}) {
+                atualizar(id, comPercentual("100000.01", percentual).replace("\"ativo\"", "\"" + situacao + "\""))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.percentual_lance").value(Double.parseDouble(percentual)));
+                mockMvc.perform(get("/api/consorcios")).andExpect(status().isOk())
+                        .andExpect(jsonPath("$[?(@.id == " + id + ")].percentual_lance",
+                                org.hamcrest.Matchers.contains(Double.parseDouble(percentual))));
+            }
+            org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                    "SELECT percentual_lance FROM consorcios WHERE id=?", java.math.BigDecimal.class, id))
+                    .isEqualByComparingTo(percentual);
+        }
+        criar(comPercentual("10000", "22.555")).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.percentual_lance").exists());
+    }
+
+    @Test
+    void historicoSemPercentual_naoInventaOriginalNemRecalculaLance() throws Exception {
+        long id = idDe(criar(comPercentual("10000", "25")));
+        jdbc.update("UPDATE consorcios SET percentual_lance=NULL, valor_carta=8000, valor_lance=1999.99 WHERE id=?", id);
+        mockMvc.perform(get("/api/consorcios")).andExpect(jsonPath("$[0].percentual_lance").value(nullValue()));
+        for (String situacao : new String[]{"ativo", "contemplado", "cancelado"}) {
+            atualizar(id, comPercentual("8000", "null").replace("\"ativo\"", "\"" + situacao + "\""))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.valor_lance").value(1999.99))
+                    .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
+        }
+        atualizar(id, comPercentual("10000", "null")).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.percentual_lance").exists());
+        atualizar(id, comPercentual("8000", "null").replace("GRP-2026-02", "GRP-2026-01"))
+                .andExpect(status().isUnprocessableEntity());
+        atualizar(id, comPercentual("8000", "null").replace("\"valor_lance\":null", "\"valor_lance\":2000"))
+                .andExpect(status().isUnprocessableEntity());
+        atualizar(id, comPercentual("10000", "25")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.valor_lance").value(2500))
+                .andExpect(jsonPath("$.percentual_lance").value(25));
+    }
+
+    @Test
+    void percentualPersistidoNaoDependeDaDivisaoDoLance_eAusenciaNoPutNaoUsaPadrao() throws Exception {
+        long id = idDe(criar(comPercentual("10000", "22.50")));
+        // Representação histórica extrema: a resposta deve ler a coluna, não dividir 0,01 / 0,02.
+        jdbc.update("UPDATE consorcios SET valor_carta=0.02, valor_lance=0.01 WHERE id=?", id);
+        mockMvc.perform(get("/api/consorcios")).andExpect(jsonPath("$[0].percentual_lance").value(22.5));
+        jdbc.update("UPDATE consorcios SET valor_carta=10000, valor_lance=2250 WHERE id=?", id);
+        atualizar(id, comPercentual("10000", "null")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.percentual_lance").value(22.5)).andExpect(jsonPath("$.valor_lance").value(2250));
+        atualizar(id, comLance("10000", "livre", "1000")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
+    }
+
+    @Test
+    void statusECancelamentoPreservamTaxasPlanoEParcelaHistoricos() throws Exception {
+        long id = idDe(criar(comPercentual("10000", "25")));
+        jdbc.update("""
+                UPDATE consorcios SET valor_carta=8000, percentual_lance=NULL, valor_lance=1999.99,
+                taxa_administracao=10, fundo_reserva=1, seguro=0, valor_total_plano=8880, valor_parcela=111
+                WHERE id=?""", id);
+        for (String situacao : new String[]{"contemplado", "cancelado", "ativo"}) {
+            atualizar(id, comPercentual("8000", "null").replace("\"ativo\"", "\"" + situacao + "\""))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.taxa_administracao").value(10))
+                    .andExpect(jsonPath("$.fundo_reserva").value(1))
+                    .andExpect(jsonPath("$.valor_total_plano").value(8880))
+                    .andExpect(jsonPath("$.valor_parcela").value(111))
+                    .andExpect(jsonPath("$.valor_lance").value(1999.99))
+                    .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
+        }
+        atualizar(id, comPercentual("10000", "25")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.taxa_administracao").value(17))
+                .andExpect(jsonPath("$.valor_total_plano").value(11900));
+    }
+
     private String comPercentual(String carta, String percentual) {
         return """
                 {"cliente_id":%d,"vendedor":"Beatriz Ramos","administradora":"AutoSystem Consórcios",

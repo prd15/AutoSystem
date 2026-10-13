@@ -1,5 +1,31 @@
 # 03 — Regras de negócio, validações e cálculos
 
+## Atualização aprovada — Card #130
+
+Esta seção atualiza as regras do protótipo descritas abaixo. Novas cotas exigem carta de
+pelo menos R$ 10.000,00. Em PUT, o mínimo só se aplica se o valor recebido difere monetariamente
+do persistido; históricos abaixo do mínimo podem manter a carta. As demais validações continuam.
+
+Lance fixo: percentual explícito com até duas casas, dentro dos limites administrativos,
+persistido em `NUMERIC(5,2)`; cálculo monetário com BigDecimal/HALF_UP. A resposta não reconstrói
+o percentual dividindo o lance arredondado pela carta. Criação sem percentual continua usando
+o padrão efetivo do grupo e passa a persistir esse valor; o Front-End solicita percentual.
+
+Histórico fixo sem percentual persistido: retornar null e preservar o lance monetário em
+edição/status/cancelamento quando carta, grupo e modalidade permanecem iguais e não há novo
+percentual informado. Alterações financeiras que exijam recálculo requerem percentual explícito;
+nunca inferir original ou substituir pelo grupo. Novo percentual informado passa a ser validado,
+calculado e persistido. Não há backfill financeiro na V15.
+
+Taxas, total do plano e valor da parcela registrados também são preservados quando carta,
+grupo e quantidade de parcelas não mudam. Uma operação de status, cancelamento ou edição
+cadastral não reaplica as taxas atuais do grupo. Alteração de carta/grupo/parcelas mantém o
+recálculo existente pelo grupo; lance embutido não reduz a base do plano.
+
+Lance livre continua maior que zero e limitado à carta. Embutido continua limitado ao menor
+teto entre grupo e Configurações; reduz o crédito líquido, mantendo parcelas sobre a carta integral.
+Venda continua limitada ao crédito líquido pelo servidor. Autenticação/permissões não mudam.
+
 Cada item aponta onde está implementado no protótipo. Tudo aqui precisa existir **também no
 back-end** — validação de front é conveniência, não garantia.
 
