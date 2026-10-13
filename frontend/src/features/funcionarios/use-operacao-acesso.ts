@@ -33,7 +33,7 @@ export function useOperacaoAcesso(valores: Record<string, unknown>, onAtualizar:
       }
     } finally {
       pendente.current = false
-      if (vigente()) setSalvando(false)
+      if (ativo.current) setSalvando(false)
     }
   }
   return { erros, setErros, mensagem, salvando, executar }

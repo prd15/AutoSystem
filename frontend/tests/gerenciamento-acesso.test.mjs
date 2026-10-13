@@ -90,11 +90,43 @@ test("duplo envio na mesma tarefa produz um PUT e desabilita os campos", async (
   pending.resolve(funcionario.acesso); await Promise.all([a, b]); await f.flush(); assert.equal(f.salvos.length, 1); f.runtime.unmount()
 })
 
-for (const erro of [false, true]) test(`resposta antiga após fechamento/desmontagem é descartada (erro=${erro})`, async () => {
+for (const erro of [false, true]) test(`resposta antiga após desmontagem forçada pelo pai é descartada (erro=${erro})`, async () => {
   const f = fixture(); const pending = diferida(); f.api.atualizarAcesso = () => pending.promise
   const envio = f.enviar(); f.runtime.unmount()
   if (erro) pending.reject(new f.ApiError(403, "Tardia")); else pending.resolve(funcionario.acesso)
   await envio; assert.equal(f.salvos.length, 0); assert.equal(f.atualizacoes, 0)
+})
+
+for (const senha of [false, true]) test(`${senha ? "redefinir senha" : "gerenciar acesso"}: Esc/X/Cancelar não fecham durante o envio e o sucesso chega à tela`, async () => {
+  const f = fixture({ senha }); const pending = diferida()
+  f.api[senha ? "redefinirSenha" : "atualizarAcesso"] = () => pending.promise
+  const dialogo = () => arvore(f.tree).find(n => n?.type === "Dialog")
+  const cancelar = () => arvore(f.tree).find(n => n?.type === "Button" && texto(n) === "Cancelar")
+  if (senha) { await f.editar("nova-senha-acesso", "Sintetica!123"); await f.editar("confirmar-senha-acesso", "Sintetica!123"); await f.submit() }
+  assert.equal(cancelar().props.disabled, false)
+  const envio = f.enviar(); await f.flush()
+  assert.equal(cancelar().props.disabled, true)
+  dialogo().props.onOpenChange(false); cancelar().props.onClick(); await f.flush()
+  assert.equal(f.fechados, 0); assert.equal(f.salvos.length, 0)
+  pending.resolve(funcionario.acesso); await envio; await f.flush()
+  assert.equal(f.salvos.length, 1); assert.equal(cancelar().props.disabled, false)
+  dialogo().props.onOpenChange(false); assert.equal(f.fechados, 1); f.runtime.unmount()
+})
+
+test("falha durante o envio libera o fechamento e o Cancelar", async () => {
+  const f = fixture(); const pending = diferida(); f.api.atualizarAcesso = () => pending.promise
+  const envio = f.enviar(); await f.flush(); arvore(f.tree).find(n => n?.type === "Dialog").props.onOpenChange(false); assert.equal(f.fechados, 0)
+  pending.reject(new f.ApiError(500, "Falhou")); await envio; await f.flush()
+  assert.equal(arvore(f.tree).find(n => n?.type === "Button" && texto(n) === "Cancelar").props.disabled, false)
+  arvore(f.tree).find(n => n?.type === "Dialog").props.onOpenChange(false); assert.equal(f.fechados, 1); f.runtime.unmount()
+})
+
+test("salvando volta a false se a sessão mudar com o diálogo ainda montado", async () => {
+  const f = fixture(); const pending = diferida(); f.api.atualizarAcesso = () => pending.promise
+  const campos = () => arvore(f.tree).find(n => n?.type === "fieldset").props.disabled
+  const envio = f.enviar(); await f.flush(); assert.equal(campos(), true)
+  f.sessao.iniciarTransicaoDeSessao(); pending.resolve(funcionario.acesso); await envio; await f.flush()
+  assert.equal(f.salvos.length, 0); assert.equal(campos(), false); f.runtime.unmount()
 })
 
 test("resposta de sessão anterior não altera interface após troca de usuário", async () => {
