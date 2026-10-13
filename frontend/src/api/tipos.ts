@@ -157,6 +157,9 @@ export type AcessoEntrada = {
   ativo?: boolean;
 };
 
+export type AcessoAtualizacaoEntrada = { email: string; perfil: PerfilAcesso; ativo: boolean };
+export type SenhaAcessoEntrada = { nova_senha: string };
+
 export type FuncionarioDTO = {
   id: number;
   nome: string;
