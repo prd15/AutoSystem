@@ -613,7 +613,7 @@ manual).
 | `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; `status`=pago e, se estava vencido, `pago_em`=hoje (senão o vencimento). `404` · `422` `campos.forma` |
 | `DELETE` | `/api/lancamentos/{id}` | `204`; `404` "Lançamento não encontrado."; `409` "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada." quando `venda_id` != null |
 
-Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor}`.
+Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor_id, vendedor}`.
 `tipo` ∈ (`entrada`\|`saida`); `categoria` compatível com o tipo (entrada: `venda`, `oficina`,
 `financiamento`, `outros`; saída: `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`,
 `marketing`, `impostos`, `outros`) — senão `422` `campos.categoria`. `forma` obrigatória quando
