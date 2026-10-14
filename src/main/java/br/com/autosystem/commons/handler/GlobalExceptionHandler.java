@@ -138,12 +138,16 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
-    // Parametro de path/query com tipo errado (ex.: /api/veiculos/abc) -> 400.
+    // Parametro de path/query com tipo errado (ex.: /api/veiculos/abc, ?de=31/12/2026) -> 400,
+    // dizendo qual parametro e o que ele espera.
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ProblemDetail handleTipoDeParametro(MethodArgumentTypeMismatchException ex) {
+        String esperado = tipoEsperado(ex.getRequiredType());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
         pd.setTitle("Requisição inválida");
-        pd.setProperty("erro", "Parâmetro inválido.");
+        pd.setProperty("erro", esperado == null
+                ? "O parâmetro '" + ex.getName() + "' é inválido."
+                : "O parâmetro '" + ex.getName() + "' deve ser " + esperado + ".");
         return pd;
     }
 
