@@ -19,19 +19,19 @@ class PagarComissoesRequestValidationTest {
 
     @Test
     void requestValido_semViolacoes() {
-        assertThat(validator.validate(new PagarComissoesRequest("Alan Ferreira", FormaPagamento.PIX))).isEmpty();
+        assertThat(validator.validate(new PagarComissoesRequest("Alan Ferreira", FormaPagamento.PIX, null))).isEmpty();
     }
 
+    // Vendedor (nome) ou vendedor_id: um dos dois e cobrado no service, com 422 no campo vendedor.
     @Test
-    void vendedorVazio_geraViolacao() {
-        assertThat(validator.validate(new PagarComissoesRequest("  ", FormaPagamento.PIX)))
-                .anyMatch(v -> v.getPropertyPath().toString().equals("vendedor")
-                        && v.getMessage().equals("Informe o vendedor."));
+    void semVendedorNoCorpo_naoViolaNaValidacaoDoCorpo() {
+        assertThat(validator.validate(new PagarComissoesRequest(null, FormaPagamento.PIX, null))).isEmpty();
+        assertThat(validator.validate(new PagarComissoesRequest(null, FormaPagamento.PIX, 7L))).isEmpty();
     }
 
     @Test
     void formaNula_geraViolacao() {
-        assertThat(validator.validate(new PagarComissoesRequest("Alan Ferreira", null)))
+        assertThat(validator.validate(new PagarComissoesRequest("Alan Ferreira", null, null)))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("forma")
                         && v.getMessage().equals("Informe como foi pago."));
     }

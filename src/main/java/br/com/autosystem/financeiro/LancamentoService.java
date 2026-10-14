@@ -42,7 +42,7 @@ public class LancamentoService {
     private static final String SELECT_BASE = """
             SELECT l.id, l.tipo, l.categoria, l.descricao, l.valor,
                    COALESCE(l.pago_em, l.vencimento) AS data,
-                   l.status, l.forma, l.venda_id, l.veiculo_id, f.nome AS vendedor
+                   l.status, l.forma, l.venda_id, l.veiculo_id, l.vendedor_id, f.nome AS vendedor
             FROM lancamentos l
             LEFT JOIN funcionarios f ON f.id = l.vendedor_id
             """;
@@ -109,6 +109,7 @@ public class LancamentoService {
                 rs.getString("forma") == null ? null : FormaPagamento.fromValor(rs.getString("forma")),
                 (Long) rs.getObject("venda_id"),
                 (Long) rs.getObject("veiculo_id"),
+                (Long) rs.getObject("vendedor_id"),
                 rs.getString("vendedor"))).list();
     }
 

@@ -1,5 +1,6 @@
 package br.com.autosystem.financeiro;
 
+import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.financeiro.dto.ComissaoVendedorResponse;
 import br.com.autosystem.financeiro.dto.LancamentoResponse;
 import br.com.autosystem.financeiro.dto.PagarComissoesResponse;
@@ -48,16 +49,18 @@ public class ComissaoService {
         return agrupar(itens, valoresDasVendas(itens));
     }
 
-    // Espelha store.comissoes: agrupa pelo nome do vendedor ("—" quando o lançamento não tem
-    // vendedor), na ordem da listagem, e ordena por comissão gerada desc (sort estável nos empates).
+    // Espelha store.comissoes, mas agrupa pelo vendedor_id e não pelo nome: dois vendedores com o
+    // mesmo nome são duas pessoas, com comissões separadas. Sem vendedor vai para o grupo "—". Mantém
+    // a ordem da listagem e ordena por comissão gerada desc (sort estável nos empates).
     static List<ComissaoVendedorResponse> agrupar(List<LancamentoResponse> itens, Map<Long, BigDecimal> valorVenda) {
-        Map<String, Acumulado> porVendedor = new LinkedHashMap<>();
+        Map<Long, Acumulado> porVendedor = new LinkedHashMap<>();
         for (LancamentoResponse l : itens) {
-            String nome = l.vendedor() != null ? l.vendedor() : SEM_VENDEDOR;
-            porVendedor.computeIfAbsent(nome, k -> new Acumulado()).somar(l, valorVenda);
+            porVendedor.computeIfAbsent(l.vendedorId(),
+                            id -> new Acumulado(id, l.vendedor() != null ? l.vendedor() : SEM_VENDEDOR))
+                    .somar(l, valorVenda);
         }
-        return porVendedor.entrySet().stream()
-                .map(e -> e.getValue().resposta(e.getKey()))
+        return porVendedor.values().stream()
+                .map(Acumulado::resposta)
                 .sorted(Comparator.comparing(ComissaoVendedorResponse::gerada).reversed())
                 .toList();
     }
@@ -65,18 +68,29 @@ public class ComissaoService {
     private static final String SQL_PENDENTES_DO_VENDEDOR = """
             SELECT l.id
             FROM lancamentos l
+            WHERE l.categoria = 'comissao' AND l.status = 'pendente' AND l.vendedor_id = :vendedorId
+            FOR UPDATE
+            """;
+
+    // Quem tem comissão (paga ou não) com este nome: resolve o pedido antigo, só com o nome.
+    private static final String SQL_VENDEDORES_COM_O_NOME = """
+            SELECT DISTINCT l.vendedor_id
+            FROM lancamentos l
             JOIN funcionarios f ON f.id = l.vendedor_id
-            WHERE l.categoria = 'comissao' AND l.status = 'pendente' AND f.nome = :vendedor
-            FOR UPDATE OF l
+            WHERE l.categoria = 'comissao' AND f.nome = :nome
             """;
 
     // Quita, numa transação, todas as comissões pendentes do vendedor (store.pagarComissoes): status
     // pago, forma informada e pago_em = hoje. O FOR UPDATE trava as linhas: uma segunda chamada
     // concorrente espera e já não as encontra pendentes, então nada é pago (nem somado) duas vezes.
     @Transactional
-    public PagarComissoesResponse pagar(String vendedor, FormaPagamento forma) {
+    public PagarComissoesResponse pagar(Long vendedorId, String nome, FormaPagamento forma) {
+        Long vendedor = vendedorId != null ? vendedorId : vendedorPeloNome(nome);
+        if (vendedor == null) {
+            return new PagarComissoesResponse(ZERO);   // nome sem nenhuma comissão: nada a pagar
+        }
         List<Long> ids = jdbcClient.sql(SQL_PENDENTES_DO_VENDEDOR)
-                .param("vendedor", vendedor.trim())
+                .param("vendedorId", vendedor)
                 .query(Long.class)
                 .list();
 
@@ -91,6 +105,22 @@ public class ComissaoService {
         }
         repository.saveAll(comissoes);
         return new PagarComissoesResponse(total);
+    }
+
+    // Pedido só com o nome (front anterior ao vendedor_id): vale quando o nome é de um vendedor só.
+    private Long vendedorPeloNome(String nome) {
+        if (nome == null || nome.isBlank()) {
+            throw new ValidacaoException("vendedor", "Informe o vendedor.");
+        }
+        List<Long> vendedores = jdbcClient.sql(SQL_VENDEDORES_COM_O_NOME)
+                .param("nome", nome.trim())
+                .query(Long.class)
+                .list();
+        if (vendedores.size() > 1) {
+            throw new ValidacaoException("vendedor",
+                    "Há mais de um vendedor com este nome. Informe o vendedor_id de quem vai receber.");
+        }
+        return vendedores.isEmpty() ? null : vendedores.get(0);
     }
 
     private Map<Long, BigDecimal> valoresDasVendas(List<LancamentoResponse> itens) {
@@ -110,12 +140,19 @@ public class ComissaoService {
     }
 
     private static final class Acumulado {
+        private final Long vendedorId;
+        private final String vendedor;
         private long vendas;
         private BigDecimal faturamento = ZERO;
         private BigDecimal gerada = ZERO;
         private BigDecimal paga = ZERO;
         private BigDecimal pendente = ZERO;
         private final List<LancamentoResponse> itens = new ArrayList<>();
+
+        Acumulado(Long vendedorId, String vendedor) {
+            this.vendedorId = vendedorId;
+            this.vendedor = vendedor;
+        }
 
         void somar(LancamentoResponse l, Map<Long, BigDecimal> valorVenda) {
             vendas++;
@@ -131,8 +168,9 @@ public class ComissaoService {
             itens.add(l);
         }
 
-        ComissaoVendedorResponse resposta(String vendedor) {
-            return new ComissaoVendedorResponse(vendedor, vendas, faturamento, gerada, paga, pendente, List.copyOf(itens));
+        ComissaoVendedorResponse resposta() {
+            return new ComissaoVendedorResponse(vendedorId, vendedor, vendas, faturamento, gerada, paga, pendente,
+                    List.copyOf(itens));
         }
     }
 }

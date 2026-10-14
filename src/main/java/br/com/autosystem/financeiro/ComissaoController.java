@@ -35,6 +35,6 @@ public class ComissaoController {
 
     @PostMapping("/pagar")
     public PagarComissoesResponse pagar(@Valid @RequestBody PagarComissoesRequest request) {
-        return service.pagar(request.vendedor(), request.forma());
+        return service.pagar(request.vendedorId(), request.vendedor(), request.forma());
     }
 }
