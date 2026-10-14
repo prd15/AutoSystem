@@ -256,6 +256,11 @@ não passam "Vendedor 2", "Ana_Souza" nem "Ana@Souza". Um nome só (sem sobrenom
 `acesso` descreve a conta de login do funcionário (`{email, perfil, ativo}`) ou `null` quando
 ele ainda não tem acesso. `perfil` sai em minúsculo (`admin` \| `gerente` \| `vendedor`).
 
+**Conta administrativa protegida.** Para quem não é administrador, a conta de login com perfil
+`admin` vem com `"email": null` (perfil e situação continuam), e o cadastro do funcionário dono
+dessa conta não é alterado: `PUT /api/funcionarios/{id}` → `403` "Somente administradores podem
+alterar o cadastro de funcionários com acesso de Administrador.". O administrador vê e altera tudo.
+
 ### `POST /api/funcionarios/{id}/acesso`
 
 Cria a conta de login do funcionário (card B2). O nome da conta é o nome do funcionário e a
