@@ -55,14 +55,16 @@ public class AuthController {
             auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, req.senha()));
         } catch (DisabledException e) {
+            // So chega aqui com a senha certa (AutenticacaoConfig): conta inativa sem a senha e 401.
             throw new UsuarioInativoException("Este usuário está inativo.");
         } catch (AuthenticationException e) {
             // Mesma mensagem para e-mail inexistente e senha errada (nao revela se o e-mail existe).
             throw new CredenciaisInvalidasException("E-mail ou senha incorretos.");
         }
 
-        // Persiste o contexto na sessao (proximas requisicoes usam o cookie JSESSIONID).
-        contextoDeSessao.gravar(auth, request, response);
+        // Sessao com ID e token CSRF novos, e o usuario gravado nela (proximas requisicoes usam o
+        // cookie JSESSIONID).
+        contextoDeSessao.iniciar(auth, request, response);
 
         UsuarioPrincipal principal = (UsuarioPrincipal) auth.getPrincipal();
         return authService.usuarioLogado(principal.getId());
