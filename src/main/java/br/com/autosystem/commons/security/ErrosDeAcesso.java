@@ -10,6 +10,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -34,12 +35,15 @@ public class ErrosDeAcesso implements AuthenticationEntryPoint, AccessDeniedHand
         escrever(request, response, HttpStatus.UNAUTHORIZED, "Não autorizado", "Autenticação necessária.");
     }
 
-    // 403: logado, mas sem permissao para a rota/perfil.
+    // 403: logado, mas sem permissao para a rota/perfil. Token CSRF ausente ou vencido tambem cai
+    // aqui, mas nao e falta de permissao: basta recarregar a pagina para receber um token novo.
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException ex) throws IOException {
-        escrever(request, response, HttpStatus.FORBIDDEN, "Acesso negado",
-                "Você não tem permissão para acessar este recurso.");
+        String mensagem = ex instanceof CsrfException
+                ? "Não foi possível validar a sua sessão. Recarregue a página e tente novamente."
+                : "Você não tem permissão para acessar este recurso.";
+        escrever(request, response, HttpStatus.FORBIDDEN, "Acesso negado", mensagem);
     }
 
     private void escrever(HttpServletRequest request, HttpServletResponse response, HttpStatus status,
