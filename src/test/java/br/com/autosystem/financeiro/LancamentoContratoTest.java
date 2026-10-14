@@ -270,4 +270,34 @@ class LancamentoContratoTest extends IntegracaoTest {
                 .andExpect(status().isCreated());
     }
 
+    // Pagamento adiantado: o dinheiro saiu hoje, entao pago_em e hoje (e nao o vencimento futuro).
+    @Test
+    void quitar_adiantado_pagaHoje() throws Exception {
+        long id = criar("saida", "impostos", "IPVA", "4620.00", "2999-01-01", "pendente", null);
+
+        mockMvc.perform(patch("/api/lancamentos/{id}/quitar", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"forma":"pix"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(hoje()));
+
+        Lancamento l = lancamentoRepository.findById(id).orElseThrow();
+        assertThat(l.getPagoEm().toString()).isEqualTo(hoje());
+        assertThat(l.getVencimento()).isEqualTo(LocalDate.of(2999, 1, 1));   // o vencimento nao muda
+    }
+
+    @Test
+    void quitar_jaPago_409_eNadaMuda() throws Exception {
+        long id = criar("saida", "impostos", "Impostos", "100.00", "2026-08-31", "pago", "pix");
+
+        mockMvc.perform(patch("/api/lancamentos/{id}/quitar", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"forma":"boleto"}"""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Este lançamento já está pago."));
+
+        Lancamento l = lancamentoRepository.findById(id).orElseThrow();
+        assertThat(l.getForma()).isEqualTo(FormaPagamento.PIX);
+        assertThat(l.getPagoEm()).isEqualTo(LocalDate.of(2026, 8, 31));
+    }
 }

@@ -197,15 +197,19 @@ public class LancamentoService {
         return resposta(repository.save(l));
     }
 
+    // Quitar e pagar agora: pago_em e hoje, venca quando vencer (como no pagamento de comissoes em
+    // lote). Antes, um pagamento adiantado ficava com pago_em no vencimento (no futuro) e caia no
+    // caixa do mes errado. Lancamento ja pago nao e quitado de novo (reescrevia data e forma).
     @Transactional
     public LancamentoResponse quitar(Long id, FormaPagamento forma) {
         Lancamento l = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
-        LocalDate hoje = LocalDate.now(clock);
+        if (l.getStatus() == StatusLancamento.PAGO) {
+            throw new BusinessException("Este lançamento já está pago.");
+        }
         l.setStatus(StatusLancamento.PAGO);
         l.setForma(forma);
-        // Se estava vencido, paga hoje; senão, na data de vencimento (mesmo "data" visível).
-        l.setPagoEm(l.getVencimento().isBefore(hoje) ? hoje : l.getVencimento());
+        l.setPagoEm(LocalDate.now(clock));
         return resposta(repository.save(l));
     }
 
