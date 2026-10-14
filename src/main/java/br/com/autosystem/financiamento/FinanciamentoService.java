@@ -44,6 +44,7 @@ public class FinanciamentoService {
     // Mesma tolerancia do front ao conferir financiado = valor do veiculo − entrada e, no contrato
     // criado com a venda, valor do veiculo = valor da venda.
     private static final BigDecimal TOLERANCIA = new BigDecimal("0.01");
+    private static final BigDecimal TAXA_MAXIMA = new BigDecimal("0.10");
 
     private final FinanciamentoRepository repository;
     private final ClienteRepository clienteRepository;
@@ -236,6 +237,18 @@ public class FinanciamentoService {
         }
         if (taxa.signum() < 0) {
             throw new ValidacaoException(prefixo + "taxa_mensal", "A taxa mensal não pode ser negativa.");
+        }
+        // A taxa e fracao mensal (0.0189 = 1,89% a.m.). Teto de 10% a.m. contra o erro mais comum:
+        // digitar 1.89 querendo dizer 1,89% (seria 189% ao mes).
+        if (taxa.compareTo(TAXA_MAXIMA) > 0) {
+            throw new ValidacaoException(prefixo + "taxa_mensal",
+                    "A taxa mensal deve ser de no máximo 10% (0.10). Informe em fração: 1,89% a.m. = 0.0189.");
+        }
+        // Financiado pequeno demais para o prazo: a parcela arredondaria para R$ 0,00.
+        BigDecimal financiado = valorVeiculo.subtract(entrada);
+        if (TabelaPrice.parcelaDoContrato(financiado, taxa, parcelas).signum() <= 0) {
+            throw new ValidacaoException(prefixo + "valor_financiado",
+                    "O valor financiado é baixo demais para esse número de parcelas.");
         }
     }
 
