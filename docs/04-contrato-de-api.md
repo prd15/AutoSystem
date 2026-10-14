@@ -801,6 +801,8 @@ formulário, que já sabem exibir mensagem com `role="alert"`.
 | `400` | Requisição inválida: parâmetro de query/path fora da faixa (`meses`), tipo errado, ausente, enum inválido ou JSON malformado |
 | `404` | Registro inexistente |
 | `409` | Conflito de regra: placa duplicada, CPF duplicado, veículo já vendido, exclusão bloqueada |
+| `422` | Validação de campo |
+| `500` | Erro inesperado — mensagem genérica para o usuário, detalhe no log |
 
 Quando duas requisições ao mesmo tempo passam pela conferência da regra e o banco recusa a segunda,
 a resposta é a mesma mensagem da regra (e não "registro duplicado"): placa, CPF de cliente e de
@@ -808,5 +810,3 @@ funcionário, e-mail de login, funcionário que já tem acesso, veículo já ven
 cota já usados em outra venda, veículo com financiamento ativo. Sem regra própria, chave estrangeira
 violada responde "Este registro está ligado a outros dados e não pode ser removido ou alterado." e
 unicidade, "Já existe um registro com esses dados.".
-| `422` | Validação de campo |
-| `500` | Erro inesperado — mensagem genérica para o usuário, detalhe no log |
