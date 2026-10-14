@@ -172,7 +172,7 @@ class FinanciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void patchParcela_incrementaAteQuitar_eDepoisRecusa() throws Exception {
-        long id = criarNivus("aprovado");
+        long id = criarNivus("ativo");
         jdbc.update("UPDATE financiamentos SET parcelas_pagas = 46 WHERE id = ?", id);
 
         mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))

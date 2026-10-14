@@ -181,6 +181,11 @@ public class FinanciamentoService {
         if (f.getStatus().isFinal() || f.getParcelasPagas() >= f.getParcelas()) {
             throw new BusinessException("Este contrato não aceita mais pagamento de parcelas.");
         }
+        // Em analise ou so aprovado, o dinheiro ainda nao foi liberado: nao ha parcela a pagar. A tela
+        // ativa o contrato pelo botao "Ativar".
+        if (f.getStatus() != StatusFinanciamento.ATIVO) {
+            throw new BusinessException("Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro.");
+        }
         int pagas = f.getParcelasPagas() + 1;
         f.setParcelasPagas(pagas);
         f.setStatus(pagas >= f.getParcelas() ? StatusFinanciamento.QUITADO : StatusFinanciamento.ATIVO);
