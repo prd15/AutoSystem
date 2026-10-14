@@ -29,6 +29,11 @@ public interface VeiculoRepository
     @Query("select coalesce(sum(v.preco), 0) from Veiculo v where v.status <> :status")
     BigDecimal somarPrecoExcetoStatus(@Param("status") StatusVeiculo status);
 
+    // Contrato de financiamento (de qualquer situacao) do veiculo: a FK e RESTRICT, entao o veiculo
+    // nao pode ser excluido. JPQL sobre Financiamento, sem o pacote veiculo depender de financiamento.
+    @Query("SELECT count(f) > 0 FROM Financiamento f WHERE f.veiculo.id = :id")
+    boolean temFinanciamento(@Param("id") Long id);
+
     // Trava a linha (SELECT ... FOR UPDATE) no registro de venda: duas vendas simultaneas do mesmo
     // veiculo passam uma de cada vez, e a segunda ja o encontra vendido (409 com a mensagem certa).
     @Lock(LockModeType.PESSIMISTIC_WRITE)

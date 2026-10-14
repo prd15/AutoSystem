@@ -130,6 +130,12 @@ public class VeiculoService {
             throw new VeiculoComVendaException(
                     venda.getId(), venda.getDataVenda(), venda.getValorVenda(), venda.getCliente().getNome());
         });
+        // Contrato de financiamento tambem prende o veiculo (FK RESTRICT): antes caia no 409 generico
+        // "registro duplicado ou em uso".
+        if (repository.temFinanciamento(id)) {
+            throw new BusinessException(
+                    "Este veículo tem contrato de financiamento registrado e não pode ser excluído.");
+        }
         repository.deleteById(id);
     }
 
