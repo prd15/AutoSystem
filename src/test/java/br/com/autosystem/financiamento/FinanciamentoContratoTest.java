@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -243,5 +244,100 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                                 {"valor_veiculo":50000.00,"entrada":60000.00,"parcelas":48,"taxa_mensal":0.0189}"""))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.entrada").value("A entrada deve ser menor que o valor do veículo."));
+    }
+
+    // ---- regras do contrato (varredura) ----
+
+    private ResultActions mudarStatus(long id, String status) throws Exception {
+        return mockMvc.perform(patch("/api/financiamentos/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"status":"%s"}""".formatted(status)));
+    }
+
+    @Test
+    void post_veiculoJaVendido_409() throws Exception {
+        jdbc.update("UPDATE veiculos SET status = 'vendido' WHERE id = ?", nivus);
+
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Este veículo já foi vendido."));
+    }
+
+    // 1.89 em vez de 0.0189: seria 189% ao mes.
+    @Test
+    void post_taxaAcimaDe10PorCento_422ExplicandoAFracao() throws Exception {
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "1.89", null, null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.taxa_mensal").value(
+                        "A taxa mensal deve ser de no máximo 10% (0.10). Informe em fração: 1,89% a.m. = 0.0189."));
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.10", null, null))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void post_financiadoQueDariaParcelaZero_422() throws Exception {
+        criar(corpo(nivus, "100.00", "99.99", "0.01", 72, "0", null, null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.valor_financiado")
+                        .value("O valor financiado é baixo demais para esse número de parcelas."));
+    }
+
+    @Test
+    void simular_taxaAcimaDe10PorCento_422() throws Exception {
+        mockMvc.perform(post("/api/financiamentos/simular").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"valor_veiculo":100000.00,"entrada":20000.00,"parcelas":48,"taxa_mensal":1.89}"""))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.taxa_mensal").exists());
+    }
+
+    // Em analise ou aprovado, o dinheiro ainda nao foi liberado: parcela so depois de ativar.
+    @Test
+    void patchParcela_contratoEmAnaliseOuAprovado_409() throws Exception {
+        long id = criarNivus("aprovado");
+
+        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value(
+                        "Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro."));
+        assertThat(jdbc.queryForObject("SELECT parcelas_pagas FROM financiamentos WHERE id = ?", Integer.class, id))
+                .isZero();
+    }
+
+    @Test
+    void patchStatus_comParcelaPaga_naoVoltaParaAnaliseNemAprovado() throws Exception {
+        long id = criarNivus("ativo");
+        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id)).andExpect(status().isOk());
+
+        mudarStatus(id, "em_analise")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Contrato com parcela paga não volta para em análise nem para aprovado."));
+        mudarStatus(id, "aprovado").andExpect(status().isConflict());
+        mudarStatus(id, "cancelado").andExpect(status().isOk());
+    }
+
+    @Test
+    void patchStatus_semParcelaPaga_podeVoltarParaAnalise() throws Exception {
+        long id = criarNivus("ativo");
+
+        mudarStatus(id, "em_analise")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("em_analise"));
+    }
+
+    // O contrato que pagou uma venda nao e cancelado: a venda ficaria "financiada" por nada.
+    @Test
+    void patchStatus_cancelarContratoQuePagouUmaVenda_409() throws Exception {
+        long id = criarNivus("ativo");
+        jdbc.update("""
+                INSERT INTO vendas (veiculo_id, cliente_id, vendedor_id, valor_venda, data_venda, forma_pagamento, financiamento_id)
+                VALUES (?, ?, (SELECT id FROM funcionarios LIMIT 1), 109500.00, CURRENT_DATE, 'financiamento', ?)""",
+                nivus, cliente, id);
+
+        mudarStatus(id, "cancelado")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Este contrato pagou uma venda e não pode ser cancelado."));
+        assertThat(jdbc.queryForObject("SELECT status FROM financiamentos WHERE id = ?", String.class, id))
+                .isEqualTo("ativo");
     }
 }
