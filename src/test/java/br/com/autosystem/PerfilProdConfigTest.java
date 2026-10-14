@@ -105,4 +105,11 @@ class PerfilProdConfigTest {
         assertThat(ambiente.getProperty("autosystem.admin-inicial.email")).isEmpty();
         assertThat(ambiente.getProperty("autosystem.admin-inicial.senha")).isEmpty();
     }
+
+    // Atras de proxy com HTTPS os cookies de sessao e CSRF precisam sair Secure: o Tomcat so sabe que
+    // a requisicao veio por HTTPS se ler os cabecalhos X-Forwarded-* do proxy.
+    @Test
+    void perfilProd_leOsCabecalhosDoProxy_paraOsCookiesSairemSecureEmHttps() throws IOException {
+        assertThat(prod(BANCO).getProperty("server.forward-headers-strategy")).isEqualTo("native");
+    }
 }

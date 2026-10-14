@@ -19,6 +19,10 @@ spring:
       enabled: false
 
 server:
+  # Atras de um proxy com HTTPS (o caminho para expor fora da rede local), o Tomcat le os cabecalhos
+  # X-Forwarded-* do proxy e passa a tratar a requisicao como HTTPS: os cookies de sessao e do CSRF
+  # saem Secure sozinhos. Rodando em HTTP puro na rede local, nada muda.
+  forward-headers-strategy: native
   # Corpo de erro sem detalhe tecnico, tambem nos erros que nao passam pelo GlobalExceptionHandler.
   error:
     include-message: never
