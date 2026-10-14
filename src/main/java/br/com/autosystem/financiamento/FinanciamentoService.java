@@ -202,6 +202,16 @@ public class FinanciamentoService {
         if (novo == StatusFinanciamento.QUITADO) {
             throw new ValidacaoException("status", "O contrato só é quitado pelo pagamento da última parcela.");
         }
+        // Cancelar o contrato que pagou uma venda deixaria a venda "financiada" por um contrato que
+        // nao existe mais (e o carro vendido livre para outro financiamento).
+        if (novo == StatusFinanciamento.CANCELADO && repository.pagouUmaVenda(id)) {
+            throw new BusinessException("Este contrato pagou uma venda e não pode ser cancelado.");
+        }
+        // Com parcela paga, o contrato ja esta em andamento: nao volta para analise nem para aprovado.
+        if (f.getParcelasPagas() > 0
+                && (novo == StatusFinanciamento.EM_ANALISE || novo == StatusFinanciamento.APROVADO)) {
+            throw new BusinessException("Contrato com parcela paga não volta para em análise nem para aprovado.");
+        }
         f.setStatus(novo);
         return FinanciamentoResponse.from(repository.save(f));
     }
