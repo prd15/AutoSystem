@@ -64,7 +64,7 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
 
         var resp = vendaService.registrar(
                 new VendaRequest(veiculoId, clienteId, null, "Alan Ferreira", new BigDecimal("95000.00"),
-                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null)).venda().resumo();
+                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null, null)).venda().resumo();
 
         assertThat(resp.id()).isNotNull();
         assertThat(resp.diferenca()).isEqualByComparingTo("-5000.00"); // desconto: valor_venda - preco
@@ -83,11 +83,11 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
         Long clienteId = novoCliente();
         vendaService.registrar(
                 new VendaRequest(veiculoId, clienteId, null, "Alan", new BigDecimal("95000.00"),
-                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null));
+                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null, null));
 
         assertThatThrownBy(() -> vendaService.registrar(
                 new VendaRequest(veiculoId, clienteId, null, "Bruna", new BigDecimal("90000.00"),
-                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null)))
+                        LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null, null)))
                 .isInstanceOf(BusinessException.class);
 
         assertThat(vendaRepository.count()).isEqualTo(1);
@@ -105,7 +105,7 @@ class VendaServiceIntegrationTest extends IntegracaoTest {
             largada.await();
             try {
                 return vendaService.registrar(new VendaRequest(veiculoId, clienteId, null, "Alan Ferreira",
-                        new BigDecimal("100000.00"), LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null));
+                        new BigDecimal("100000.00"), LocalDate.now(), FormaPagamentoVenda.AVISTA, null, null, null));
             } catch (BusinessException e) {
                 return e;
             }
