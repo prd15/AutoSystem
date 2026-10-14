@@ -599,14 +599,16 @@ proteção contra erro de digitação, não regra de negócio, e não foram para
 
 Card C1 (implementado). Todas as rotas exigem **admin ou gerente** (matriz do B3). `data` é
 derivada: **`pago_em` quando pago, senão `vencimento`** (o back guarda os dois separados). Ao
-criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago).
+criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago). Cada lançamento traz o
+vendedor por id e por nome (`vendedor_id`, `vendedor`), nulos quando não há vendedor (lançamento
+manual).
 
 ### Lançamentos
 
 | Método | Rota | Notas |
 |---|---|---|
 | `GET` | `/api/lancamentos` | Params: `de`, `ate` (sobre `data`), `tipo`, `categoria`, `status` (`pago`\|`pendente`\|`atrasado`), `busca` (descrição + rótulo da categoria + vendedor, sem diferenciar maiúsculas). Ordem: `data` desc, id desc |
-| `POST` | `/api/lancamentos` | Lançamento manual. Corpo `{tipo, categoria, descricao, valor, data, status, forma, veiculo_id}`. `venda_id`/`vendedor_id`/`vendedor` sempre nulos |
+| `POST` | `/api/lancamentos` | Lançamento manual. Corpo `{tipo, categoria, descricao, valor, data, status, forma, veiculo_id}`. `venda_id`/`vendedor` sempre nulos |
 | `PUT` | `/api/lancamentos/{id}` | Mesmo corpo. Se `venda_id` != null, aplica **só** `status`, `forma` e `data`. `404` · `422` |
 | `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; `status`=pago e, se estava vencido, `pago_em`=hoje (senão o vencimento). `404` · `422` `campos.forma` |
 | `DELETE` | `/api/lancamentos/{id}` | `204`; `404` "Lançamento não encontrado."; `409` "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada." quando `venda_id` != null |
