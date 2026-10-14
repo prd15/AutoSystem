@@ -70,7 +70,8 @@ para administrador ([15 — Operação em produção](15-operacao-em-producao.md
 **Filtra-vendedor:** quando o logado é `vendedor`, `GET /api/vendas` traz só as vendas dele e os
 indicadores (`vendas_no_mes`, `faturamento_mes`, mês anterior e a série mensal) contam só as
 dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. A venda guarda o
-vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o nome do funcionário.
+vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o id e o nome do funcionário
+(`vendedor_id`, `vendedor`).
 
 **Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações)
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
@@ -337,15 +338,15 @@ Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, m
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
 ```json
-{ "id": 3, "data_venda": "2026-09-07", "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
+{ "id": 3, "data_venda": "2026-09-07", "vendedor_id": 2, "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
   "forma_pagamento": "financiamento", "financiamento_id": 4, "consorcio_id": null,
   "veiculo": { "id": 1, "marca": "Honda", "modelo": "Civic EXL", "ano": 2021, "placa": "RKA2B31", "preco": 129900.00 },
   "cliente": { "id": 2, "nome": "Rodrigo Pacheco Lima" },
   "diferenca": 0.00, "criado_em": "2026-09-07" }
 ```
 
-`vendedor` é o nome do funcionário vinculado (o banco guarda só `vendedor_id`; renomear o
-funcionário reflete nas vendas dele).
+`vendedor_id` e `vendedor` são o id e o nome do funcionário vinculado (renomear o funcionário
+reflete nas vendas dele). É o id que identifica a pessoa: dois vendedores podem ter o mesmo nome.
 
 `diferenca` = `valor_venda` − `preco` de tabela: **negativo é desconto**, positivo é ágio e zero é
 venda no preço de tabela. A tela de Vendas usa o sinal para rotular "Desconto" ou "Acima da tabela".
@@ -680,7 +681,7 @@ com a venda → `422` `campos.inicio` "A data da primeira parcela deve ser depoi
 parcela deve ser em até 30 dias (até dd/MM/aaaa).".
 
 ```json
-{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor": "Patrícia Gomes", "banco": "Itaú",
+{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor_id": 1, "vendedor": "Patrícia Gomes", "banco": "Itaú",
   "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
   "taxa_mensal": 0.018900, "valor_parcela": 2693.56, "valor_total_financiamento": 129290.88,
   "inicio": "2026-09-05", "parcelas_pagas": 1, "status": "ativo",
@@ -690,6 +691,7 @@ parcela deve ser em até 30 dias (até dd/MM/aaaa).".
 
 A resposta traz os campos do contrato como o `store.ts` usa **e** `veiculo`/`cliente` embutidos
 (formato do `FinanciamentoDTO` de `frontend/src/api/tipos.ts`) — as duas formas do front atendidas.
+`vendedor_id` e `vendedor` são o id e o nome do vendedor do contrato, ou `null` quando não há.
 
 Simulação — corpo `{valor_veiculo, entrada, parcelas, taxa_mensal}`, mesmas validações (menos a do
 financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
@@ -770,7 +772,7 @@ parcela do plano continuam calculados sobre a carta cheia. Exemplo (grupo com fi
 embutidos, `credito_liquido` = R$ 90.000.
 
 ```json
-{ "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor": "Beatriz Ramos",
+{ "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor_id": 3, "vendedor": "Beatriz Ramos",
   "administradora": "AutoSystem Consórcios", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
   "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
   "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04", "status": "ativo",
@@ -778,6 +780,10 @@ embutidos, `credito_liquido` = R$ 90.000.
   "veiculo_id": null,
   "cliente": { "id": 5, "nome": "Letícia Barbosa Faria" } }
 ```
+
+`vendedor_id` e `vendedor` são o id e o nome do vendedor da cota, mesmo que ele tenha sido desligado.
+Com homônimos, é pelo id que a tela de edição sabe quem está na cota: devolver o mesmo `vendedor_id`
+no `PUT` mantém o vendedor.
 
 ## Paginação — decisão pendente
 
