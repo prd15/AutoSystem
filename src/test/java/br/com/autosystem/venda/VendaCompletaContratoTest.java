@@ -414,6 +414,19 @@ class VendaCompletaContratoTest extends IntegracaoTest {
                         .value("O financiamento precisa estar aprovado ou ativo para concluir a venda."));
     }
 
+    // O contrato existente financia o valor negociado, como na venda com financiamento novo: contrato
+    // de R$ 100.000 nao paga uma venda de R$ 105.000.
+    @Test
+    void financiamento_comValorDiferenteDaVenda_422_eNadaGravado() throws Exception {
+        Long contrato = financiamento(marina, nivus, alan, "aprovado");
+
+        vender(corpo(nivus, clienteId(marina), "105000.00", "financiamento", contrato, null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.financiamento_id").value(
+                        "O valor do veículo no financiamento (R$ 100.000,00) deve ser igual ao valor negociado na venda (R$ 105.000,00)."));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM vendas", Integer.class)).isZero();
+    }
+
     @Test
     void financiamento_comConsorcioJunto_422() throws Exception {
         Long contrato = financiamento(marina, nivus, alan, "ativo");
