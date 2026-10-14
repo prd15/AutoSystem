@@ -82,6 +82,13 @@ public class Consorcio extends BaseEntity {
     @Column(name = "valor_lance", precision = 12, scale = 2)
     private BigDecimal valorLance;
 
+    @Column(name = "percentual_lance", precision = 5, scale = 2)
+    private BigDecimal percentualLance;
+
+    public BigDecimal getPercentualLance() { return percentualLance; }
+
+    public void setPercentualLance(BigDecimal percentualLance) { this.percentualLance = percentualLance; }
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "veiculo_id")
     private Veiculo veiculo;

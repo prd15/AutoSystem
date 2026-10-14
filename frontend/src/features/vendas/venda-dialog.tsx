@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/popover"
 import { VeiculoTile } from "@/components/veiculo-tile"
 import { api, ApiError, clientesApi, consorciosApi, financeiroApi, funcionariosApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { ResumoCreditoConsorcio } from "@/features/consorcios/resumo-credito-consorcio"
 import { useLeituraVendas } from "./use-leitura-vendas"
 import { useVendas } from "./vendas-context"
 import { decimalNormalizado, errosDaVenda } from "./venda-contrato"
@@ -1291,7 +1292,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                           >
                             Cota #{c.numero_cota} ·{" "}
                             {c.administradora} ·{" "}
-                            {moeda(c.valor_carta)}
+                            Carta {moeda(c.valor_carta)} · Crédito líquido {moeda(c.credito_liquido)}
                           </option>
                         )
                       )}
@@ -1304,6 +1305,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                 "consorcio" &&
                 consorcioSelecionado && (
                   <div className="bg-card/60 hairline grid gap-2 rounded-xl p-3 text-[11.5px] sm:grid-cols-3">
+                    <div className="sm:col-span-3"><ResumoCreditoConsorcio cota={consorcioSelecionado} /></div>
                     <div>
                       <span className="text-muted-foreground block">
                         Cota
@@ -1313,17 +1315,6 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                         {
                           consorcioSelecionado.numero_cota
                         }
-                      </strong>
-                    </div>
-
-                    <div>
-                      <span className="text-muted-foreground block">
-                        Carta
-                      </span>
-                      <strong className="tabular">
-                        {moeda(
-                          consorcioSelecionado.valor_carta
-                        )}
                       </strong>
                     </div>
 

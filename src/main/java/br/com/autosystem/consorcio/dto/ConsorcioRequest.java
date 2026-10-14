@@ -48,7 +48,8 @@ public record ConsorcioRequest(
         BigDecimal valorLance,
 
         // So para tipo_lance fixo: percentual da carta, dentro da faixa das Configuracoes (o valor em R$ e
-        // calculado no servidor). Ausente = o percentual do grupo, preso a mesma faixa.
+        // calculado no servidor). Ausente na criação = padrão do grupo; na edição preserva o
+        // persistido. Histórico sem percentual mantém o lance quando carta/grupo não mudam.
         @Digits(integer = 3, fraction = 2, message = "O percentual do lance excede o formato permitido (máx. 3 dígitos e 2 casas)")
         BigDecimal percentualLance
 ) {

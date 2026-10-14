@@ -12,6 +12,8 @@ import { dataBR, moeda } from "@/lib/format"
 import { entradaDaCota, ORIENTACAO_VENDEDOR, precisaVincularVendedor, ROTULO_STATUS, ROTULO_TIPO_LANCE, STATUS_EDITAVEIS } from "./consorcio-helpers"
 import { ConsorcioSheet } from "./consorcio-sheet"
 import { useConsorcios } from "./use-consorcios"
+import { ResumoCreditoConsorcio } from "./resumo-credito-consorcio"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 
 type Acao = { tipo: "status" | "cancelar" | "excluir"; cota: ConsorcioDTO }
 type VeiculoEstado = { veiculo?: VeiculoDTO; erro?: string }
@@ -36,6 +38,7 @@ export function ConsorciosPage() {
   const [camposAcao, setCamposAcao] = useState<Record<string, string>>({})
   const trava = useRef(false)
   const ativo = useRef(true)
+  const sessao = useRef(geracaoDaSessao())
   const [grupos, setGrupos] = useState<GrupoConsorcioDTO[]>([])
   const [erroGrupos, setErroGrupos] = useState<string | null>(null)
   const [tentativaGrupos, setTentativaGrupos] = useState(0)
@@ -103,7 +106,7 @@ export function ConsorciosPage() {
   }
 
   async function executarAcao() {
-    if (!acao || trava.current) return
+    if (!acao || trava.current || !pertenceASessaoAtual(sessao.current)) return
     const cota = consorcios.find(item => item.id === acao.cota.id)
     if (!cota) { setErroAcao("Consórcio não encontrado. Atualize a lista."); return }
     if (acao.tipo !== "excluir" && precisaVincularVendedor(cota, usuario?.perfil)) { setErroAcao(ORIENTACAO_VENDEDOR); return }
@@ -117,13 +120,14 @@ export function ConsorciosPage() {
       let resultado: ConsorcioDTO | undefined
       if (acao.tipo === "excluir") await consorciosApi.excluir(cota.id)
       else resultado = await consorciosApi.atualizar(cota.id, entradaDaCota(cota, acao.tipo === "cancelar" ? "cancelado" : novoStatus))
+      if (!ativo.current || !pertenceASessaoAtual(sessao.current)) return
       const atualizado = await reconciliar(resultado, acao.tipo === "excluir" ? cota.id : undefined)
-      if (!ativo.current) return
+      if (!ativo.current || !pertenceASessaoAtual(sessao.current)) return
       toast.success(acao.tipo === "excluir" ? "Cota excluída permanentemente" : acao.tipo === "cancelar" ? "Cota cancelada" : "Status atualizado")
       if (!atualizado) toast.warning("Operação concluída, mas a lista não pôde ser atualizada. Use Atualizar lista.")
       setAcao(null)
     } catch (e) {
-      if (!ativo.current) return
+      if (!ativo.current || !pertenceASessaoAtual(sessao.current)) return
       setErroAcao(e instanceof Error ? e.message : "Não foi possível concluir a operação.")
       if (e instanceof ApiError) setCamposAcao(e.campos)
     } finally {
@@ -158,6 +162,7 @@ export function ConsorciosPage() {
       <StatusBadge status={selecionado.status} /><div className="grid gap-4 sm:grid-cols-2">{[
         ["Cliente", selecionado.cliente.nome], ["Vendedor responsável", selecionado.vendedor ?? "Sem vendedor vinculado"], ["Carta de crédito", moeda(selecionado.valor_carta)], ["Valor total do plano", `${moeda(selecionado.valor_total_plano)} · ${selecionado.parcelas}x de ${moeda(selecionado.valor_parcela)}`], ["Taxas", `Administração ${selecionado.taxa_administracao}% · Reserva ${selecionado.fundo_reserva}% · Seguro ${selecionado.seguro}%`], ["Lance", `${ROTULO_TIPO_LANCE[selecionado.tipo_lance]}${selecionado.valor_lance !== null ? ` · ${moeda(selecionado.valor_lance)}` : ""}`], ["Data de adesão", dataBR(selecionado.data_adesao)],
       ].map(([titulo, valor]) => <div key={titulo} className="rounded-xl border p-4"><p className="text-muted-foreground text-xs">{titulo}</p><p className="mt-1 font-medium">{valor}</p></div>)}<div className="rounded-xl border p-4"><p className="text-muted-foreground mb-1 text-xs">Veículo vinculado</p>{veiculoDaCota(selecionado)}</div></div>
+      <ResumoCreditoConsorcio cota={selecionado} />
       {selecionado.status === "encerrado" && <p className="text-muted-foreground text-sm">Esta cota está encerrada e não pode ser editada ou excluída.</p>}
       {selecionado.status !== "encerrado" && precisaVincularVendedor(selecionado, usuario?.perfil) && <p role="alert" className="text-sm">{ORIENTACAO_VENDEDOR}</p>}
       {carregando && <p role="status" className="text-sm">Aguarde a atualização da lista para abrir a edição.</p>}

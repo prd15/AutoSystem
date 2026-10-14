@@ -6,6 +6,7 @@ const dados = {
   concessionaria: { nome: "Loja do servidor", cnpj: null, telefone: "31999999999", email: null, cidade: "Belo Horizonte", uf: "MG" },
   comercial: { comissao_padrao: 2.75, limite_desconto: 4.5 },
   financeiro: { dia_pagamento_comissao: 21, prazo_primeira_parcela: 365 },
+  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
 }
 function fixture(perfil = "admin", api = {}, auth = {}) {
   const runtime = hooks(), sessao = carregar("api/sessao.ts"), window = janela(), chamadas = [], toasts = []
@@ -74,14 +75,14 @@ test("GET preenche contrato real e nulls; loading não apresenta defaults de neg
   assert.equal(input(tree, "config-prazo-parcela").props.max, 365)
   input(tree, "config-desconto").props.onChange({ target: { value: "3,25" } }); tree = await f.tree()
   await botao(tree, "Salvar alterações").props.onClick()
-  assert.deepEqual(f.chamadas, [["configuracoes", { concessionaria: { ...dados.concessionaria, cnpj: "", email: "" }, comercial: { comissao_padrao: 2.75, limite_desconto: 3.25 }, financeiro: dados.financeiro }]])
+  assert.deepEqual(f.chamadas, [["configuracoes", { concessionaria: { ...dados.concessionaria, cnpj: "", email: "" }, comercial: { comissao_padrao: 2.75, limite_desconto: 3.25 }, financeiro: dados.financeiro, consorcio: dados.consorcio }]])
   assert.equal(botao(await f.tree(), "Salvar alterações").props.disabled, true)
 })
 
 for (const perfil of ["admin", "gerente", "vendedor"]) test(`${perfil}: seções e edição de negócio respeitam perfil; própria conta permanece editável`, async () => {
   let leituras = 0
   const f = fixture(perfil, { obter: async () => { leituras++; return dados } }), tree = await f.tree(), campos = arvore(tree).filter(no => no.type === "fieldset")
-  assert.equal(campos.length, perfil === "vendedor" ? 1 : 4)
+  assert.equal(campos.length, perfil === "vendedor" ? 1 : 5)
   assert.equal(campos.at(-1).props.disabled, false)
   if (perfil === "vendedor") {
     assert.equal(leituras, 0)
@@ -90,7 +91,7 @@ for (const perfil of ["admin", "gerente", "vendedor"]) test(`${perfil}: seções
     assert.ok(arvore(tree).find(no => no.type === "Segmented"))
   } else {
     assert.equal(leituras, 1)
-    assert.deepEqual(campos.slice(0, 3).map(c => c.props.disabled), [perfil !== "admin", perfil !== "admin", perfil !== "admin"])
+    assert.deepEqual(campos.slice(0, 4).map(c => c.props.disabled), Array(4).fill(perfil !== "admin"))
     assert.equal(input(tree, "config-nome-empresa").props.value, "Loja do servidor")
     if (perfil === "gerente") assert.match(texto(tree), /modo somente leitura/)
   }
@@ -182,7 +183,93 @@ test("layout separa Concessionária à esquerda, comerciais/financeiro à direit
   assert.match(texto(blocos[1]), /Preferências comerciais/)
   assert.match(texto(blocos[2]), /Financeiro/)
   const inferior = arvore(tree).find(no => no.props?.className === "grid gap-4 xl:grid-cols-2")
-  assert.match(texto(inferior.props.children[0]), /Minha conta/)
-  assert.match(texto(inferior.props.children[1]), /Sistema/)
+  assert.match(texto(inferior.props.children[0]), /Limites de consórcio/)
+  assert.match(texto(inferior.props.children[1]), /Minha conta/)
+  assert.match(texto(inferior.props.children[2]), /Sistema/)
+  f.runtime.unmount()
+})
+
+test("limites de consórcio vêm da API, salvam em snake_case e preservam demais blocos", async () => {
+  const f = fixture(); let tree = await f.tree()
+  assert.equal(input(tree, "consorcio-lance_fixo_minimo").props.value, "20")
+  input(tree, "consorcio-lance_fixo_minimo").props.onChange({ target: { value: "22,50" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  const payload = f.chamadas[0][1]
+  assert.deepEqual(payload.consorcio, { ...dados.consorcio, lance_fixo_minimo: 22.5 })
+  assert.deepEqual(payload.comercial, dados.comercial); assert.deepEqual(payload.financeiro, dados.financeiro)
+  f.runtime.unmount()
+})
+
+test("limites incoerentes são recusados sem PUT e erro fica associado ao campo", async () => {
+  const f = fixture(); input(await f.tree(), "consorcio-lance_fixo_minimo").props.onChange({ target: { value: "31" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(f.chamadas.length, 0); assert.equal(input(await f.tree(), "consorcio-lance_fixo_minimo").props["aria-invalid"], true)
+  f.runtime.unmount()
+})
+
+test("erro remoto no nome sobrevive à validação local do lance; correções parciais preservam somente erros aplicáveis", async () => {
+  const f = fixture(); let tentativas = 0
+  f.configuracoesApi.salvar = async corpo => {
+    f.chamadas.push(["configuracoes", corpo])
+    if (++tentativas === 1) throw new f.ApiError(422, "Confira o nome", { "concessionaria.nome": "Informe o nome da concessionária" })
+    return corpo
+  }
+  const editar = async (id, valor) => { input(await f.tree(), id).props.onChange({ target: { value: valor } }) }
+  const salvar = async () => botao(await f.tree(), "Salvar alterações").props.onClick()
+  await editar("config-nome-empresa", ""); await salvar()
+  assert.equal(input(await f.tree(), "config-nome-empresa").props["aria-invalid"], true)
+  await editar("consorcio-lance_fixo_minimo", "31"); await salvar()
+  let tree = await f.tree()
+  assert.equal(f.chamadas.length, 1)
+  for (const id of ["config-nome-empresa", "consorcio-lance_fixo_minimo"]) {
+    assert.equal(input(tree, id).props["aria-invalid"], true)
+    assert.ok(input(tree, input(tree, id).props["aria-describedby"]))
+  }
+  await editar("config-nome-empresa", "Loja corrigida"); tree = await f.tree()
+  assert.equal(input(tree, "config-nome-empresa").props["aria-invalid"], false)
+  assert.equal(input(tree, "consorcio-lance_fixo_minimo").props["aria-invalid"], true)
+  await editar("consorcio-lance_fixo_minimo", "32"); tree = await f.tree()
+  assert.equal(input(tree, "consorcio-lance_fixo_minimo").props["aria-invalid"], true)
+  await editar("consorcio-lance_fixo_minimo", "22,50"); tree = await f.tree()
+  assert.equal(input(tree, "consorcio-lance_fixo_minimo").props["aria-invalid"], false)
+  await salvar(); tree = await f.tree()
+  assert.equal(f.chamadas.length, 2)
+  assert.equal(f.chamadas[1][1].consorcio.lance_fixo_minimo, 22.5)
+  assert.doesNotMatch(texto(tree), /Informe o nome da concessionária|mínimo não pode ultrapassar/)
+  assert.equal(arvore(tree).some(n => n?.props?.["aria-invalid"] === true), false)
+  assert.deepEqual(f.toasts.at(-1), ["success", "Alterações salvas"])
+  f.runtime.unmount()
+})
+
+test("corrigir o máximo revalida o erro local do mínimo sem apagar erro remoto independente", async () => {
+  const f = fixture()
+  f.configuracoesApi.salvar = async () => { throw new f.ApiError(422, "Nome recusado", { "concessionaria.nome": "Nome recusado pelo servidor" }) }
+  input(await f.tree(), "config-nome-empresa").props.onChange({ target: { value: "" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  input(await f.tree(), "consorcio-lance_fixo_minimo").props.onChange({ target: { value: "31" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(input(await f.tree(), "consorcio-lance_fixo_minimo").props["aria-invalid"], true)
+  input(await f.tree(), "consorcio-lance_fixo_maximo").props.onChange({ target: { value: "35" } })
+  const tree = await f.tree()
+  assert.equal(input(tree, "consorcio-lance_fixo_minimo").props["aria-invalid"], false)
+  assert.equal(input(tree, "config-nome-empresa").props["aria-invalid"], true)
+  assert.match(texto(tree), /Nome recusado pelo servidor/)
+  f.runtime.unmount()
+})
+
+test("falha transitória não elimina erro remoto de campo não corrigido; sucesso confirmado encerra seu ciclo", async () => {
+  const f = fixture(); let tentativas = 0
+  f.configuracoesApi.salvar = async corpo => {
+    if (++tentativas === 1) throw new f.ApiError(422, "Nome recusado", { "concessionaria.nome": "Nome recusado pelo servidor" })
+    if (tentativas === 2) throw new Error("Rede indisponível")
+    return corpo
+  }
+  input(await f.tree(), "config-nome-empresa").props.onChange({ target: { value: "Loja enviada" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(input(await f.tree(), "config-nome-empresa").props["aria-invalid"], true)
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(input(await f.tree(), "config-nome-empresa").props["aria-invalid"], false)
+  assert.doesNotMatch(texto(await f.tree()), /Nome recusado pelo servidor/)
   f.runtime.unmount()
 })
