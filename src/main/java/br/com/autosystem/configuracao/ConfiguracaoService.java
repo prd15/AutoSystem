@@ -97,6 +97,12 @@ public class ConfiguracaoService {
         return carregar().getLimiteDesconto();
     }
 
+    // Dia do mes em que vence a comissao gerada pela venda (LancamentoService).
+    @Transactional(readOnly = true)
+    public int diaPagamentoComissao() {
+        return carregar().getDiaPagamentoComissao();
+    }
+
     // Limites das decisoes do P.O., lidos a cada operacao (so o admin os altera, em PUT /api/configuracoes).
     @Transactional(readOnly = true)
     public Limites limites() {

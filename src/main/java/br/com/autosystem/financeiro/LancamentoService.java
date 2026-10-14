@@ -3,6 +3,7 @@ package br.com.autosystem.financeiro;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.financeiro.dto.LancamentoRequest;
 import br.com.autosystem.financeiro.dto.LancamentoResponse;
 import br.com.autosystem.funcionario.FuncionarioRepository;
@@ -31,13 +32,15 @@ public class LancamentoService {
 
     private final LancamentoRepository repository;
     private final FuncionarioRepository funcionarioRepository;
+    private final ConfiguracaoService configuracaoService;
     private final JdbcClient jdbcClient;
     private final Clock clock;
 
     public LancamentoService(LancamentoRepository repository, FuncionarioRepository funcionarioRepository,
-                             JdbcClient jdbcClient, Clock clock) {
+                             ConfiguracaoService configuracaoService, JdbcClient jdbcClient, Clock clock) {
         this.repository = repository;
         this.funcionarioRepository = funcionarioRepository;
+        this.configuracaoService = configuracaoService;
         this.jdbcClient = jdbcClient;
         this.clock = clock;
     }
@@ -131,7 +134,8 @@ public class LancamentoService {
 
     // Decisao do P.O. de 18/09/2026 (store.registrarVenda): toda venda gera, na mesma transacao,
     // 1 entrada paga com o valor da venda e 1 saida pendente de comissao = valor × percentual do
-    // vendedor (2 casas), com vencimento no ultimo dia do mes da venda. Comissao que arredonda para
+    // vendedor (2 casas), com vencimento no dia de pagamento das Configuracoes (o padrao, 31, e o
+    // ultimo dia do mes da venda, como na decisao). Comissao que arredonda para
     // zero (vendedor com 0%) nao vira lancamento: nao ha o que pagar, e o banco exige valor > 0.
     @Transactional
     public void registrarVenda(VendaNoCaixa venda) {
@@ -161,12 +165,25 @@ public class LancamentoService {
         comissao.setCategoria(CategoriaLancamento.COMISSAO);
         comissao.setDescricao(limitar("Comissão " + venda.nomeVendedor() + " · " + veiculo));
         comissao.setValor(valorComissao);
-        comissao.setVencimento(YearMonth.from(venda.dataVenda()).atEndOfMonth());
+        comissao.setVencimento(vencimentoDaComissao(venda.dataVenda(), configuracaoService.diaPagamentoComissao()));
         comissao.setStatus(StatusLancamento.PENDENTE);
         comissao.setVendaId(venda.vendaId());
         comissao.setVeiculoId(venda.veiculoId());
         comissao.setVendedorId(venda.vendedorId());
         repository.save(comissao);
+    }
+
+    // Vencimento da comissao: o dia de pagamento das Configuracoes, no mes da venda (ou o ultimo dia,
+    // se o mes for mais curto; 31 = sempre o ultimo dia). Venda feita depois desse dia: o mesmo dia
+    // do mes seguinte, para a comissao nao nascer vencida.
+    static LocalDate vencimentoDaComissao(LocalDate dataVenda, int diaDePagamento) {
+        YearMonth mes = YearMonth.from(dataVenda);
+        LocalDate noMes = mes.atDay(Math.min(diaDePagamento, mes.lengthOfMonth()));
+        if (!noMes.isBefore(dataVenda)) {
+            return noMes;
+        }
+        YearMonth seguinte = mes.plusMonths(1);
+        return seguinte.atDay(Math.min(diaDePagamento, seguinte.lengthOfMonth()));
     }
 
     // descricao e VARCHAR(200); nome (100) + marca e modelo (50 cada) podem passar disso.
