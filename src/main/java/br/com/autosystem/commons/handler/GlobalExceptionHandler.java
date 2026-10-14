@@ -83,7 +83,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CredenciaisInvalidasException.class)
     public ProblemDetail handleCredenciaisInvalidas(CredenciaisInvalidasException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        pd.setTitle("Nao autorizado");
+        pd.setTitle("Não autorizado");
         pd.setProperty("erro", ex.getMessage());
         return pd;
     }
