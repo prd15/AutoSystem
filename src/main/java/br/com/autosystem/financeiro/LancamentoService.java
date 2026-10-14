@@ -7,6 +7,7 @@ import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.financeiro.dto.LancamentoRequest;
 import br.com.autosystem.financeiro.dto.LancamentoResponse;
 import br.com.autosystem.funcionario.FuncionarioRepository;
+import br.com.autosystem.veiculo.VeiculoRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,14 +34,17 @@ public class LancamentoService {
     private final LancamentoRepository repository;
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
+    private final VeiculoRepository veiculoRepository;
     private final JdbcClient jdbcClient;
     private final Clock clock;
 
     public LancamentoService(LancamentoRepository repository, FuncionarioRepository funcionarioRepository,
-                             ConfiguracaoService configuracaoService, JdbcClient jdbcClient, Clock clock) {
+                             ConfiguracaoService configuracaoService, VeiculoRepository veiculoRepository,
+                             JdbcClient jdbcClient, Clock clock) {
         this.repository = repository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
+        this.veiculoRepository = veiculoRepository;
         this.jdbcClient = jdbcClient;
         this.clock = clock;
     }
@@ -122,6 +126,7 @@ public class LancamentoService {
     public LancamentoResponse criar(LancamentoRequest req) {
         validarCategoria(req);
         validarSituacaoEData(req);
+        exigirVeiculoExistente(req.veiculoId());
         Lancamento l = new Lancamento();
         l.setTipo(req.tipo());
         l.setCategoria(req.categoria());
@@ -204,6 +209,7 @@ public class LancamentoService {
             aplicarStatusEData(l, req);
         } else {
             validarCategoria(req);
+            exigirVeiculoExistente(req.veiculoId());
             l.setTipo(req.tipo());
             l.setCategoria(req.categoria());
             l.setDescricao(req.descricao().trim());
@@ -239,6 +245,14 @@ public class LancamentoService {
                     "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada.");
         }
         repository.delete(l);
+    }
+
+    // Veiculo vinculado ao lancamento manual precisa existir: antes, id inexistente caia no 409
+    // generico do banco ("registro duplicado ou em uso").
+    private void exigirVeiculoExistente(Long veiculoId) {
+        if (veiculoId != null && !veiculoRepository.existsById(veiculoId)) {
+            throw new EntityNotFoundException("Veículo não encontrado.");
+        }
     }
 
     // Regra do lancamento manual: a categoria precisa combinar com o tipo.

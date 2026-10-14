@@ -300,4 +300,14 @@ class LancamentoContratoTest extends IntegracaoTest {
         assertThat(l.getForma()).isEqualTo(FormaPagamento.PIX);
         assertThat(l.getPagoEm()).isEqualTo(LocalDate.of(2026, 8, 31));
     }
+
+    @Test
+    void post_comVeiculoInexistente_404() throws Exception {
+        mockMvc.perform(post("/api/lancamentos").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tipo":"saida","categoria":"oficina","descricao":"Revisão","valor":350.00,"data":"%s",
+                                 "status":"pendente","forma":null,"veiculo_id":99999}""".formatted(hoje())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Veículo não encontrado."));
+    }
 }
