@@ -149,13 +149,15 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
         mockMvc.perform(post("/api/consorcios").session(login("gerente@autosystem.com.br")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(corpoPorId(outroAlan)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vendedor_id").value(outroAlan.intValue()))
                 .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"));
 
         assertThat(jdbc.queryForObject("SELECT vendedor_id FROM consorcios ORDER BY id DESC LIMIT 1", Long.class))
                 .isEqualTo(outroAlan);
     }
 
-    // Na edicao, o mesmo vendedor_id da cota continua valendo mesmo que ele tenha sido desligado.
+    // Na edicao, o mesmo vendedor_id da cota continua valendo mesmo que ele tenha sido desligado, e a
+    // resposta devolve o id dele (e por ele que a tela sabe qual vendedor esta na cota).
     @Test
     void gerente_editaCotaComOMesmoVendedorIdJaDesligado_200() throws Exception {
         Long vendedorDaCota = jdbc.queryForObject("SELECT vendedor_id FROM consorcios WHERE id = ?", Long.class, cotaDaBeatriz);
@@ -164,6 +166,7 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
         mockMvc.perform(put("/api/consorcios/{id}", cotaDaBeatriz).session(login("gerente@autosystem.com.br")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(corpoPorId(vendedorDaCota)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendedor_id").value(vendedorDaCota.intValue()))
                 .andExpect(jsonPath("$.vendedor").value("Beatriz Ramos"));
     }
 
