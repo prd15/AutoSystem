@@ -417,6 +417,7 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | De outro cliente / outro veículo | `422` `campos.financiamento_id` "O financiamento selecionado pertence a outro cliente." / "...a outro veículo." |
 | Vinculado a outro vendedor | `422` `campos.financiamento_id` "Este financiamento está vinculado a outro vendedor." |
 | Não aprovado nem ativo | `422` `campos.financiamento_id` "O financiamento precisa estar aprovado ou ativo para concluir a venda." |
+| Valor do contrato ≠ valor da venda (tolerância 0,01) | `422` `campos.financiamento_id` "O valor do veículo no financiamento (R$ 100.000,00) deve ser igual ao valor negociado na venda (R$ 105.000,00)." — a mesma regra da venda com financiamento novo |
 | Financiamento + consórcio | `422` `campos.consorcio_id` "Uma venda financiada não pode usar consórcio ao mesmo tempo." |
 | Consórcio sem id | `422` `campos.consorcio_id` "Selecione a cota de consórcio utilizada na venda." |
 | Consórcio inexistente | `404` "Consórcio não encontrado." |
@@ -642,8 +643,8 @@ parcela = P·i / (1 − (1+i)^−n) (taxa 0 → P/n) com 2 casas; total = parcel
 |---|---|---|---|
 | `GET` | `/api/financiamentos` | todos, *filtra vendedor* | `inicio` desc, id desc. Vendedor vê só os contratos dele (por `vendedor_id`) |
 | `POST` | `/api/financiamentos` | todos, *força vendedor* | Cadastra o contrato (`201`). Vendedor logado registra sempre em nome próprio |
-| `PATCH` | `/api/financiamentos/{id}/parcela` | admin, gerente | +1 em `parcelas_pagas`; na última, `quitado`, senão `ativo`. Cancelado/quitado/completo → `409` |
-| `PATCH` | `/api/financiamentos/{id}/status` | admin, gerente | Corpo `{status}` (`em_analise`\|`aprovado`\|`ativo`\|`cancelado`). `quitado` → `422` (só pela última parcela); contrato quitado/cancelado → `409` "Este contrato não pode mais mudar de status." |
+| `PATCH` | `/api/financiamentos/{id}/parcela` | admin, gerente | +1 em `parcelas_pagas`; na última, `quitado`. Só contrato **ativo** recebe parcela: em análise ou aprovado → `409` "Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro."; cancelado/quitado/completo → `409` "Este contrato não aceita mais pagamento de parcelas." |
+| `PATCH` | `/api/financiamentos/{id}/status` | admin, gerente | Corpo `{status}` (`em_analise`\|`aprovado`\|`ativo`\|`cancelado`). `quitado` → `422` (só pela última parcela); contrato quitado/cancelado → `409` "Este contrato não pode mais mudar de status." · cancelar o contrato que pagou uma venda → `409` "Este contrato pagou uma venda e não pode ser cancelado." · contrato com parcela paga não volta para `em_analise` nem `aprovado` → `409` "Contrato com parcela paga não volta para em análise nem para aprovado." |
 | `POST` | `/api/financiamentos/simular` | todos | Não grava. Mesmas contas de `lib/financeiro.ts#simular` |
 
 Corpo do `POST`: `{cliente_id, veiculo_id, vendedor, banco, valor_veiculo, entrada, valor_financiado,
@@ -653,8 +654,12 @@ parcelas, taxa_mensal, inicio, status}`. `taxa_mensal` é **fração mensal** (`
 mensagens do front): "Informe um valor de veículo válido." · "A entrada deve ser menor que o valor
 do veículo." · "O valor financiado deve ser maior que zero." · "O valor financiado deve corresponder
 ao valor do veículo menos a entrada." (tolerância 0,01) · "Selecione uma quantidade de parcelas
-válida." (12, 24, 36, 48, 60, 72) · "A taxa mensal não pode ser negativa.". `404` cliente/veículo ·
-`409` "Este veículo já possui um financiamento ativo." (existe contrato não cancelado do veículo).
+válida." (12, 24, 36, 48, 60, 72) · "A taxa mensal não pode ser negativa." · "A taxa mensal deve ser
+de no máximo 10% (0.10). Informe em fração: 1,89% a.m. = 0.0189." (teto contra digitar `1.89` querendo
+dizer 1,89%; vale também na simulação e no contrato criado com a venda) · "O valor financiado é baixo
+demais para esse número de parcelas." (a parcela arredondaria para R$ 0,00). `404` cliente/veículo ·
+`409` "Este veículo já foi vendido." · `409` "Este veículo já possui um financiamento ativo." (existe
+contrato não cancelado do veículo).
 
 **Primeira parcela** (`inicio`): depois de hoje e até o prazo das [Configurações](#configurações)
 (`financeiro.prazo_primeira_parcela`, inicial **30 dias**), no `POST` do contrato e no contrato criado
