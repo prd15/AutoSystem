@@ -105,6 +105,12 @@ public class FuncionarioService {
         validarEmailLivreDeAcesso(normalizarEmail(req.email()), id);
 
         Usuario conta = usuarioRepository.findByFuncionarioId(id).orElse(null);
+        // O cadastro de quem tem conta de administrador so e alterado por administrador (a tela ja
+        // esconde "Editar" e "Inativar" para o gerente; aqui a regra vale para a API toda).
+        if (conta != null && conta.getPerfil() == Perfil.ADMIN && !ehAdmin(principal)) {
+            throw new PermissaoNegadaException(
+                    "Somente administradores podem alterar o cadastro de funcionários com acesso de Administrador.");
+        }
         aplicar(req, funcionario, cpf);
         // Inativar o funcionario bloqueia o login dele (FUN-04). Reativar NAO reativa o acesso: quem
         // decide e quem gerencia o acesso (docs/14).
