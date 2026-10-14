@@ -10,6 +10,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+import java.util.Locale;
+
 // Producao nao tem seed (card E2): sem isto a tabela de usuarios nasce vazia e ninguem entra, nem
 // para criar a primeira conta, que depende de um admin logado (POST /api/funcionarios/{id}/acesso).
 // Na subida, com a tabela vazia, cria o administrador a partir de ADMIN_EMAIL e ADMIN_SENHA
@@ -37,7 +39,7 @@ public class AdminInicial implements ApplicationRunner {
                         @Value("${autosystem.admin-inicial.senha:}") String senha) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
-        this.email = email == null ? "" : email.trim().toLowerCase();
+        this.email = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
         this.senha = senha == null ? "" : senha;
     }
 

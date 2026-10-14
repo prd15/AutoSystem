@@ -30,6 +30,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -58,7 +59,7 @@ public class GlobalExceptionHandler {
 
     // camelCase da propriedade Java -> snake_case do contrato (front). Ex.: clienteId -> cliente_id.
     private static String paraSnakeCase(String campo) {
-        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
+        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
     // Regra de campo checada no service (ex.: desconto). Mesmo 422 e formato das validacoes
@@ -276,7 +277,7 @@ public class GlobalExceptionHandler {
         try {
             return String.valueOf(constante.getClass().getMethod("getValor").invoke(constante));
         } catch (ReflectiveOperationException e) {
-            return String.valueOf(constante).toLowerCase();
+            return String.valueOf(constante).toLowerCase(Locale.ROOT);
         }
     }
 
@@ -286,7 +287,7 @@ public class GlobalExceptionHandler {
         // pelo nome da constraint para a mensagem de regra (o detalhe tecnico fica so no log).
         String causa = ex.getMostSpecificCause().getMessage();
         log.warn("Violacao de integridade: {}", causa);
-        String detalhe = causa == null ? "" : causa.toLowerCase();
+        String detalhe = causa == null ? "" : causa.toLowerCase(Locale.ROOT);
 
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         pd.setTitle("Conflito");

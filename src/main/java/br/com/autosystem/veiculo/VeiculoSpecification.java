@@ -6,6 +6,7 @@ import org.springframework.data.jpa.domain.Specification;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 // Monta o WHERE dinamico combinando os filtros opcionais do estoque
 // (busca por marca/modelo/placa, status, marca exata, faixa de preco).
@@ -26,7 +27,7 @@ public final class VeiculoSpecification {
 
             if (busca != null && !busca.isBlank()) {
                 // Escapa '%' e '_' digitados (e o '\') para que sejam literais, nao curingas.
-                String like = "%" + escaparLike(busca.trim().toLowerCase()) + "%";
+                String like = "%" + escaparLike(busca.trim().toLowerCase(Locale.ROOT)) + "%";
                 predicados.add(cb.or(
                         cb.like(cb.lower(root.get("marca")), like, '\\'),
                         cb.like(cb.lower(root.get("modelo")), like, '\\'),

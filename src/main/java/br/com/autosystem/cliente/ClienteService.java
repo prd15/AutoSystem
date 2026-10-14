@@ -15,6 +15,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class ClienteService {
@@ -131,7 +132,7 @@ public class ClienteService {
         if (email == null || email.isBlank()) {
             return null;
         }
-        return email.trim().toLowerCase();
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private void validarCpfDisponivel(String cpf, Long idAtual) {
