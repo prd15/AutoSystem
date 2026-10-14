@@ -26,6 +26,9 @@ public class LancamentoService {
     private static final BigDecimal CEM = new BigDecimal("100");
     private static final int TAMANHO_DESCRICAO = 200;
 
+    // Protege de erro de digitacao no ano (0202, 1025) em qualquer lancamento.
+    private static final LocalDate DATA_MINIMA = LocalDate.of(2000, 1, 1);
+
     private final LancamentoRepository repository;
     private final FuncionarioRepository funcionarioRepository;
     private final JdbcClient jdbcClient;
@@ -114,7 +117,8 @@ public class LancamentoService {
 
     @Transactional
     public LancamentoResponse criar(LancamentoRequest req) {
-        validar(req);
+        validarCategoria(req);
+        validarSituacaoEData(req);
         Lancamento l = new Lancamento();
         l.setTipo(req.tipo());
         l.setCategoria(req.categoria());
@@ -175,11 +179,14 @@ public class LancamentoService {
         Lancamento l = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
 
+        // Situacao, forma e data valem para todos, inclusive os gerados por venda: "pago" sem forma
+        // passava aqui, porque a conferencia so rodava no lancamento manual.
+        validarSituacaoEData(req);
         if (l.getVendaId() != null) {
             // Gerado por venda: só status, forma e data podem mudar (o resto é derivado da venda).
             aplicarStatusEData(l, req);
         } else {
-            validar(req);
+            validarCategoria(req);
             l.setTipo(req.tipo());
             l.setCategoria(req.categoria());
             l.setDescricao(req.descricao().trim());
@@ -213,13 +220,24 @@ public class LancamentoService {
         repository.delete(l);
     }
 
-    // Regras de negocio do lancamento manual.
-    private void validar(LancamentoRequest req) {
+    // Regra do lancamento manual: a categoria precisa combinar com o tipo.
+    private void validarCategoria(LancamentoRequest req) {
         if (!req.categoria().compativelCom(req.tipo())) {
             throw new ValidacaoException("categoria", "Categoria incompatível com o tipo do lançamento.");
         }
+    }
+
+    // Regras de todo lancamento, manual ou gerado por venda: pago tem forma e nao fica no futuro
+    // (pagamento e algo que ja aconteceu); a data tem um piso contra erro de digitacao no ano.
+    private void validarSituacaoEData(LancamentoRequest req) {
         if (req.status() == StatusLancamento.PAGO && req.forma() == null) {
             throw new ValidacaoException("forma", "Informe como foi pago.");
+        }
+        if (req.data().isBefore(DATA_MINIMA)) {
+            throw new ValidacaoException("data", "A data deve ser a partir de 01/01/2000.");
+        }
+        if (req.status() == StatusLancamento.PAGO && req.data().isAfter(LocalDate.now(clock))) {
+            throw new ValidacaoException("data", "Um lançamento pago não pode ter data futura.");
         }
     }
 
