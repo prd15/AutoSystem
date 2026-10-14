@@ -10,4 +10,9 @@ public record AcessoResponse(String email, Perfil perfil, Boolean ativo) {
     public static AcessoResponse from(Usuario u) {
         return new AcessoResponse(u.getEmail(), u.getPerfil(), u.getAtivo());
     }
+
+    // Conta de administrador vista por quem nao e admin: sem o e-mail de login.
+    public static AcessoResponse protegida(Usuario u) {
+        return new AcessoResponse(null, u.getPerfil(), u.getAtivo());
+    }
 }

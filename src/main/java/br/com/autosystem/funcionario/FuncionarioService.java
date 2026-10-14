@@ -43,15 +43,24 @@ public class FuncionarioService {
 
     @Transactional(readOnly = true)
     public List<FuncionarioResponse> listar() {
+        return listar(null);
+    }
+
+    // Conta de administrador e "conta administrativa protegida" para quem nao e admin: o e-mail de
+    // login vem nulo (perfil e situacao continuam), como a tela ja espera (docs/13).
+    @Transactional(readOnly = true)
+    public List<FuncionarioResponse> listar(UsuarioPrincipal principal) {
         List<Funcionario> funcionarios = repository.findAllByOrderByNomeAsc();
+        boolean veContasAdmin = ehAdmin(principal);
 
         // Carrega as contas de login vinculadas de uma vez (sem N+1) e indexa por funcionario.
-        // TODO(card B3): quando houver login, mascarar o e-mail de contas admin para quem nao
-        // for admin (acesso = {perfil: admin, email: null, ativo}).
         List<Long> ids = funcionarios.stream().map(Funcionario::getId).toList();
         Map<Long, AcessoResponse> acessos = ids.isEmpty() ? Map.of()
                 : usuarioRepository.findByFuncionarioIdIn(ids).stream()
-                        .collect(Collectors.toMap(Usuario::getFuncionarioId, AcessoResponse::from));
+                        .collect(Collectors.toMap(Usuario::getFuncionarioId,
+                                conta -> veContasAdmin || conta.getPerfil() != Perfil.ADMIN
+                                        ? AcessoResponse.from(conta)
+                                        : AcessoResponse.protegida(conta)));
 
         return funcionarios.stream()
                 .map(f -> FuncionarioResponse.from(f, acessos.get(f.getId())))
@@ -106,6 +115,12 @@ public class FuncionarioService {
         // Ao editar, o funcionario pode ja ter conta de login; devolve o 'acesso' atual (ou null).
         AcessoResponse acesso = conta == null ? null : AcessoResponse.from(conta);
         return FuncionarioResponse.from(salvo, acesso);
+    }
+
+    // Sem principal (chamada interna ou teste de contrato sem o filtro de seguranca) vale como admin,
+    // como no restante do modulo; pela API o principal sempre vem.
+    private static boolean ehAdmin(UsuarioPrincipal principal) {
+        return principal == null || principal.getPerfil() == Perfil.ADMIN;
     }
 
     private void bloquearAcesso(Usuario conta, UsuarioPrincipal principal) {
