@@ -21,7 +21,7 @@ public class UsuarioService {
     @Transactional(readOnly = true)
     public List<UsuarioResponse> listar(String busca) {
         List<Usuario> usuarios = (busca == null || busca.isBlank())
-                ? usuarioRepository.findAll()
+                ? usuarioRepository.findAllByOrderByNomeAsc()
                 : usuarioRepository.findByNomeContainingIgnoreCaseOrderByNomeAsc(busca.trim());
         return usuarios.stream().map(UsuarioResponse::from).toList();
     }
