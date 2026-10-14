@@ -355,6 +355,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(corpoVendaPorId(veiculoId, outroAlan.getId(), null)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.venda.vendedor_id").value(outroAlan.getId().intValue()))
                 .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"));
 
         assertThat(jdbc.queryForObject("SELECT vendedor_id FROM vendas WHERE veiculo_id = ?", Long.class, veiculoId))
