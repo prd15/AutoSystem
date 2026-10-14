@@ -50,6 +50,9 @@ public record FinanciamentoRequest(
         @NotNull(message = "Informe a data da primeira parcela.")
         LocalDate inicio,
 
-        StatusFinanciamento status
+        StatusFinanciamento status,
+
+        // Identifica o vendedor (admin/gerente), inclusive entre homonimos; tem prioridade sobre o nome.
+        Long vendedorId
 ) {
 }

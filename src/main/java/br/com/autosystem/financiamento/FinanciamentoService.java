@@ -234,19 +234,27 @@ public class FinanciamentoService {
     }
 
     // Vendedor logado registra sempre em nome próprio (o campo do corpo é ignorado, como na venda);
-    // admin/gerente informam o nome, que precisa resolver para um vendedor ativo, ou deixam vazio.
+    // admin/gerente informam o vendedor_id ou o nome, que precisa resolver para um vendedor ativo,
+    // ou deixam vazio.
     private Funcionario vendedorDo(FinanciamentoRequest req, EscopoVendas escopo) {
         if (!escopo.irrestrito()) {
-            return funcionarioRepository.findById(escopo.funcionarioId())
+            Funcionario proprio = funcionarioRepository.findById(escopo.funcionarioId())
                     .orElseThrow(() -> new AcessoNegadoException(
                             "Sua conta não está vinculada a um funcionário, então não é possível registrar financiamentos."));
+            // Como na venda: so vendedor ativo registra em nome proprio (um mecanico com perfil de
+            // vendedor, por exemplo, nao).
+            if (proprio.getCargo() != Cargo.VENDEDOR || proprio.getStatus() != StatusFuncionario.ATIVO) {
+                throw new AcessoNegadoException(
+                        "Sua conta não é de um vendedor ativo, então não é possível registrar financiamentos em seu nome.");
+            }
+            return proprio;
         }
-        if (req.vendedor() == null || req.vendedor().isBlank()) {
+        if (req.vendedorId() == null && (req.vendedor() == null || req.vendedor().isBlank())) {
             return null;
         }
-        return VendedorAtivo.porNome(
+        return VendedorAtivo.porIdOuNome(
                 funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO),
-                req.vendedor().trim());
+                req.vendedorId(), req.vendedor(), "Nenhum vendedor ativo com este nome.");
     }
 
     private Financiamento travar(Long id) {

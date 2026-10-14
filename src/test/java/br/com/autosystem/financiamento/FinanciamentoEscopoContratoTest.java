@@ -13,6 +13,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -136,5 +137,58 @@ class FinanciamentoEscopoContratoTest extends IntegracaoTest {
                                 {"valor_veiculo":100000.00,"entrada":20000.00,"parcelas":48,"taxa_mensal":0.0189}"""))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.financiado").value(80000.00));
+    }
+
+    // ---- vendedor pelo vendedor_id e vendedor logado que nao e vendedor ativo ----
+
+    private String corpoContrato(Long veiculoId, String vendedorJson) {
+        return """
+                {"cliente_id":%d,"veiculo_id":%d,%s"banco":"Itaú","valor_veiculo":100000.00,
+                 "entrada":20000.00,"valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}
+                """.formatted(cliente, veiculoId, vendedorJson,
+                java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).plusDays(10));
+    }
+
+    @Test
+    void gerente_comVendedorIdDeHomonimo_contratoNoVendedorCerto() throws Exception {
+        Long outroAlan = vendedorAtivo("Alan Ferreira");
+
+        mockMvc.perform(post("/api/financiamentos").session(login("gerente@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoContrato(veiculo("DDD0004"), "\"vendedor_id\":" + outroAlan + ",")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"));
+
+        assertThat(jdbc.queryForObject("SELECT vendedor_id FROM financiamentos ORDER BY id DESC LIMIT 1", Long.class))
+                .isEqualTo(outroAlan);
+    }
+
+    @Test
+    void gerente_soPeloNomeDeHomonimos_422() throws Exception {
+        vendedorAtivo("Alan Ferreira");
+
+        mockMvc.perform(post("/api/financiamentos").session(login("gerente@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoContrato(veiculo("EEE0005"), "\"vendedor\":\"Alan Ferreira\",")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor").value(
+                        "Há mais de um vendedor ativo com este nome. Escolha o vendedor na lista (vendedor_id)."));
+    }
+
+    // Um mecanico com conta de perfil vendedor nao registra financiamento em nome proprio.
+    @Test
+    void contaVendedorDeFuncionarioQueNaoEVendedor_403() throws Exception {
+        Long mecanico = jdbc.queryForObject("""
+                INSERT INTO funcionarios (nome, cpf, telefone, cargo, comissao, status, data_admissao)
+                VALUES ('Mecanico Teste', '24681357928', '34999990000', 'mecanico', 0, 'ativo', DATE '2025-01-01')
+                RETURNING id""", Long.class);
+        conta("mecanico@autosystem.com.br", Perfil.VENDEDOR, mecanico);
+
+        mockMvc.perform(post("/api/financiamentos").session(login("mecanico@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoContrato(veiculo("FFF0006"), "")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.erro").value(
+                        "Sua conta não é de um vendedor ativo, então não é possível registrar financiamentos em seu nome."));
     }
 }
