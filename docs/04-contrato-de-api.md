@@ -59,10 +59,13 @@ vale na hora, sem esperar a sessão expirar:
 O front trata esse `401` como qualquer sessão expirada (volta para o login).
 
 Sem sessão em rota protegida → `401 { "erro": "Autenticação necessária." }`. Logado sem
-permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Swagger
-(`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login. No perfil `prod` o
-Swagger fica desligado (`404`) e o actuator expõe só o `health`, com o detalhe por componente apenas
-para administrador ([15 — Operação em produção](15-operacao-em-producao.md)).
+permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Escrita com o
+token CSRF ausente ou vencido → `403 { "erro": "Não foi possível validar a sua sessão. Recarregue a
+página e tente novamente." }`. Os três saem no mesmo `ProblemDetail` (`application/problem+json`)
+dos demais erros da API (ver [Padrão de erro](#padrão-de-erro)), embora sejam barrados antes dos
+controllers. Swagger (`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login.
+No perfil `prod` o Swagger fica desligado (`404`) e o actuator expõe só o `health`, com o detalhe
+por componente apenas para administrador ([15 — Operação em produção](15-operacao-em-producao.md)).
 
 > O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
 > `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.
@@ -78,7 +81,19 @@ nulos quando a operação não tem sessão (seed).
 
 **Valores de enum** (`status`, `combustivel`, `cambio`, `forma_pagamento`): valor fora da lista
 devolve `422` com `campos.<campo>` = "Valor inválido. Valores aceitos: a, b, c." — igual a
-qualquer outra validação de campo. JSON realmente malformado continua `400`.
+qualquer outra validação de campo. **Tipo errado no corpo** também é erro de campo (`422`):
+data fora do formato → "Informe uma data no formato AAAA-MM-DD."; texto num campo numérico →
+"Informe um número."; booleano → "Informe true ou false.". JSON realmente malformado (ou com o
+tipo errado na raiz, sem campo para apontar) continua `400`.
+
+**Parâmetro de query/path com tipo errado** → `400`, dizendo qual parâmetro e o que ele espera:
+`GET /api/veiculos/abc` → "O parâmetro 'id' deve ser um número."; `?de=31/12/2026` → "O
+parâmetro 'de' deve ser uma data no formato AAAA-MM-DD.".
+
+**Filtros de período** (`de`/`ate` em vendas, relatórios, lançamentos, comissões e no painel
+financeiro): opcionais e inclusivos. Data inicial depois da final → `422` com `erro` e
+`campos.ate` = "A data final não pode ser anterior à data inicial." (antes devolvia lista vazia,
+que passava por "não houve movimento").
 
 ## Veículos
 
@@ -793,7 +808,7 @@ formulário, que já sabem exibir mensagem com `role="alert"`.
 | Código | Uso |
 |---|---|
 | `200` / `201` / `204` | Sucesso |
-| `400` | Requisição inválida: parâmetro de query/path fora da faixa (`meses`), tipo errado, ausente, enum inválido ou JSON malformado |
+| `400` | Requisição inválida: parâmetro de query/path fora da faixa (`meses`), com tipo errado ou ausente, ou JSON malformado |
 | `404` | Registro inexistente |
 | `409` | Conflito de regra: placa duplicada, CPF duplicado, veículo já vendido, exclusão bloqueada |
 | `422` | Validação de campo |
