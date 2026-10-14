@@ -391,8 +391,11 @@ Executa **em uma transação** (`store.ts:1026-1105`) — qualquer erro desfaz t
 6. Lançamento **entrada**: categoria `venda`, "Venda {marca} {modelo}", valor = `valor_venda`,
    data = `data_venda`, `pago`, forma `financiamento` | `consorcio` | `pix` (à vista = pix)
 7. Lançamento **saída**: categoria `comissao`, "Comissão {vendedor} · {marca} {modelo}", valor =
-   `valor_venda` × comissão % do vendedor (2 casas), vence no último dia do mês da venda,
-   `pendente`, com o vendedor. Vendedor com 0 % não gera comissão (não há o que pagar).
+   `valor_venda` × comissão % do vendedor (2 casas), `pendente`, com o vendedor. Vence no
+   **dia de pagamento das Configurações** (`financeiro.dia_pagamento_comissao`) do mês da venda —
+   ou no último dia, se o mês for mais curto; `31` = sempre o último dia, que é o padrão (a
+   decisão do P.O. de 18/09). Venda feita depois desse dia: vence no mesmo dia do mês seguinte (a
+   comissão não nasce vencida). Vendedor com 0 % não gera comissão (não há o que pagar).
 
 Resposta `201` em envelope, com os KPIs já recalculados (mesmo escopo do `GET /api/indicadores`):
 
@@ -561,13 +564,21 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
   "concessionaria": { "nome": "Concessionária Central", "cnpj": null, "telefone": null, "email": null, "cidade": null, "uf": null },
   "comercial": { "comissao_padrao": 1.50, "limite_desconto": 10.00, "comissao_maxima": 10.00,
                  "venda_dias_retroativos": 30, "venda_acrescimo_maximo": 20.00 },
-  "financeiro": { "dia_pagamento_comissao": 30, "prazo_primeira_parcela": 30 },
+  "financeiro": { "dia_pagamento_comissao": 31, "prazo_primeira_parcela": 30 },
   "consorcio": { "lance_fixo_minimo": 20.00, "lance_fixo_maximo": 30.00, "lance_embutido_maximo": 30.00 }
 }
 ```
 
 `comissao_padrao`/`limite_desconto` em % (número, 2 casas). `limite_desconto` é o teto usado pelo
-`POST /api/vendas` (card D1). Semente inicial com esses valores.
+`POST /api/vendas` (card D1). Semente inicial com esses valores. O que cada um faz:
+
+- `comercial.comissao_padrao`: comissão com que um vendedor nasce quando o cadastro do funcionário
+  não informa a dele (antes nascia com 0%). Quem já era vendedor e é editado sem comissão mantém a
+  que tinha.
+- `financeiro.dia_pagamento_comissao` (1 a 31): dia em que vence a comissão gerada pela venda (ver
+  "Venda completa", item 7). Padrão `31` = último dia do mês (migration `V16`; a linha que ninguém
+  editou pela tela passou de 30 para 31, para o comportamento continuar o da decisão do P.O.).
+- `financeiro.prazo_primeira_parcela`: prazo máximo, em dias, da primeira parcela do financiamento.
 
 **Limites das decisões do P.O.** (migration `V13`, valores iniciais da decisão; o admin muda pelo `PUT`):
 
@@ -594,9 +605,9 @@ criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago).
 | Método | Rota | Notas |
 |---|---|---|
 | `GET` | `/api/lancamentos` | Params: `de`, `ate` (sobre `data`), `tipo`, `categoria`, `status` (`pago`\|`pendente`\|`atrasado`), `busca` (descrição + rótulo da categoria + vendedor, sem diferenciar maiúsculas). Ordem: `data` desc, id desc |
-| `POST` | `/api/lancamentos` | Lançamento manual. Corpo `{tipo, categoria, descricao, valor, data, status, forma, veiculo_id}`. `venda_id`/`vendedor` sempre nulos |
-| `PUT` | `/api/lancamentos/{id}` | Mesmo corpo. Se `venda_id` != null, aplica **só** `status`, `forma` e `data`. `404` · `422` |
-| `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; `status`=pago e, se estava vencido, `pago_em`=hoje (senão o vencimento). `404` · `422` `campos.forma` |
+| `POST` | `/api/lancamentos` | Lançamento manual. Corpo `{tipo, categoria, descricao, valor, data, status, forma, veiculo_id}`. `data` a partir de 01/01/2000 (`422` "A data deve ser a partir de 01/01/2000."); lançamento `pago` não pode ter data futura (`422` "Um lançamento pago não pode ter data futura.") — pendente pode. `venda_id`/`vendedor` sempre nulos |
+| `PUT` | `/api/lancamentos/{id}` | Mesmo corpo. Se `venda_id` != null, aplica **só** `status`, `forma` e `data` — com as mesmas regras de situação e data do manual (pago sem forma → `422`). `404` · `422` |
+| `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; `status`=pago e `pago_em`=**hoje** (o dia em que o dinheiro saiu ou entrou, vencido ou não; o vencimento não muda). `404` · `409` "Este lançamento já está pago." · `422` `campos.forma` |
 | `DELETE` | `/api/lancamentos/{id}` | `204`; `404` "Lançamento não encontrado."; `409` "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada." quando `venda_id` != null |
 
 Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor}`.
@@ -614,7 +625,7 @@ derivado: pendente com `data` (= vencimento) anterior a hoje.
 | Rota | Devolve |
 |---|---|
 | `GET /api/financeiro/resumo?de=&ate=` | `{entradas, saidas, saldo, a_receber, a_pagar, atrasados, pendentes, previsto_entradas, previsto_saidas}`. **Assimetria proposital:** `entradas`/`saidas`/`saldo` e `previsto_*` olham os **pagos do período** (previsto = pagos + pendentes do período); `a_receber`/`a_pagar`/`atrasados`/`pendentes` olham **todos os pendentes** (ignoram o período) |
-| `GET /api/financeiro/fluxo-mensal?meses=6` | Últimos N meses até o atual (mês sem movimento incluído), só **pagos**. Item `{mes, rotulo, entradas, saidas, saldo, acumulado}`; `acumulado` = soma corrida desde o 1º mês |
+| `GET /api/financeiro/fluxo-mensal?meses=6` | Últimos N meses até o atual (mês sem movimento incluído), só **pagos**. `meses` de 1 a 36 (fora disso, `400` "O parâmetro 'meses' deve estar entre 1 e 36"). Item `{mes, rotulo, entradas, saidas, saldo, acumulado}`; `acumulado` = soma corrida desde o 1º mês |
 | `GET /api/financeiro/saidas-por-categoria?de=&ate=` | Só saídas **pagas** do período, somadas por categoria, `{categoria, valor}`, valor desc |
 
 ### Comissões

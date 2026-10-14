@@ -143,7 +143,7 @@ Registro único com as configurações da concessionária, criado na migration `
 | `cnpj`, `telefone`, `email`, `cidade`, `uf` | texto | dados opcionais da loja |
 | `comissao_padrao` | `NUMERIC(5,2) NOT NULL` | padrão 1,50% |
 | `limite_desconto` | `NUMERIC(5,2) NOT NULL` | padrão 10% |
-| `dia_pagamento_comissao` | `INTEGER NOT NULL` | dia de pagamento |
+| `dia_pagamento_comissao` | `INTEGER NOT NULL` | dia em que vence a comissão da venda (padrão 31 = último dia do mês) |
 | `prazo_primeira_parcela` | `INTEGER NOT NULL` | prazo em dias; a primeira parcela do financiamento fica depois de hoje e até este prazo |
 | `comissao_maxima` | `NUMERIC(5,2) NOT NULL` | `V13`: teto da comissão do vendedor, padrão 10% |
 | `venda_dias_retroativos` | `INTEGER NOT NULL` | `V13`: dias atrás que a data da venda pode estar, padrão 30 (0 a 365) |
@@ -287,6 +287,9 @@ SQL fique desatualizada novamente:
 | `V11__vendas_completas.sql` | vendas só com `vendedor_id` (texto migrado e removido), `forma_pagamento`, `financiamento_id` e `consorcio_id` |
 | `V12__consorcio_lance_fixo_embutido.sql` | `consorcio_grupos` ganha `lance_fixo_percentual` e `lance_embutido_maximo` (em %); `consorcios.tipo_lance` passa a aceitar `embutido` |
 | `V13__configuracoes_limites_po.sql` | `configuracoes` ganha os limites da decisão do P.O. (comissão máxima, dias retroativos e acréscimo máximo da venda, faixa do lance fixo, teto do lance embutido); recalcula o `valor_lance` das cotas com lance fixo anterior à V12 |
+| `V14__acesso_de_funcionario_inativo.sql` | funcionário inativo fica sem acesso ativo: desativa as contas de quem já estava inativo |
+| `V15__percentual_original_lance_fixo.sql` | `consorcios.percentual_lance` (percentual do lance fixo escolhido na adesão; nulo no histórico) |
+| `V16__dia_pagamento_comissao_fim_do_mes.sql` | `configuracoes.dia_pagamento_comissao` passa a valer (vencimento da comissão) com padrão `31` = último dia do mês; a linha não editada pela tela vai de 30 para 31 |
 
 Os enums são persistidos como `VARCHAR` com `CHECK`, conforme a decisão de stack do documento
 [08](08-decisao-stack-back-end.md).
