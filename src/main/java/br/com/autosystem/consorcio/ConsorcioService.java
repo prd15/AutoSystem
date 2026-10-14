@@ -113,7 +113,9 @@ public class ConsorcioService {
     @Transactional
     public ConsorcioResponse atualizar(Long id, ConsorcioRequest req, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
-        Consorcio cota = repository.findById(id)
+        // Travada, como na venda que usa a cota: editar ao mesmo tempo que a venda espera a venda
+        // terminar e ja enxerga a cota encerrada (sem a trava, reabria a cota por cima).
+        Consorcio cota = repository.travarPorId(id)
                 .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
         if (!alvo.alcanca(cota.getVendedor() == null ? null : cota.getVendedor().getId())) {
             throw new AcessoNegadoException("Você só pode alterar os consórcios registrados em seu nome.");
