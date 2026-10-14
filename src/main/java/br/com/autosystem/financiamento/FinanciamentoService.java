@@ -18,6 +18,7 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
 import org.springframework.stereotype.Service;
@@ -97,6 +98,11 @@ public class FinanciamentoService {
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
         Veiculo veiculo = veiculoRepository.findById(req.veiculoId())
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
+        // Contrato para financiar a compra de um carro que ja foi vendido nao tem o que pagar (a venda
+        // com financiamento novo ja confere isso ao travar o veiculo).
+        if (veiculo.getStatus() == StatusVeiculo.VENDIDO) {
+            throw new BusinessException("Este veículo já foi vendido.");
+        }
         exigirVeiculoSemFinanciamento(veiculo);
 
         Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), req.banco(), req.valorVeiculo(),
