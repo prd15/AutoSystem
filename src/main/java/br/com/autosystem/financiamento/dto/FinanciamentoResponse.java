@@ -10,11 +10,13 @@ import java.time.LocalDate;
 
 // Saída em snake_case. Traz os campos do contrato como o store usa (ids, vendedor, status, valores)
 // e também veiculo/cliente embutidos (formato do FinanciamentoDTO de frontend/src/api/tipos.ts),
-// para a tela listar sem uma segunda chamada. "vendedor" é o nome do funcionário vinculado ou null.
+// para a tela listar sem uma segunda chamada. "vendedor_id" e "vendedor" são o id e o nome do
+// funcionário vinculado, ou null; é o id que separa homônimos.
 public record FinanciamentoResponse(
         Long id,
         Long clienteId,
         Long veiculoId,
+        Long vendedorId,
         String vendedor,
         String banco,
         BigDecimal valorVeiculo,
@@ -41,6 +43,7 @@ public record FinanciamentoResponse(
         Cliente c = f.getCliente();
         return new FinanciamentoResponse(
                 f.getId(), c.getId(), v.getId(),
+                f.getVendedor() == null ? null : f.getVendedor().getId(),
                 f.getVendedor() == null ? null : f.getVendedor().getNome(),
                 f.getBanco(), f.getValorVeiculo(), f.getEntrada(), f.getValorFinanciado(),
                 f.getParcelas(), f.getTaxaMensal(), f.getValorParcela(), f.getValorTotalFinanciamento(),

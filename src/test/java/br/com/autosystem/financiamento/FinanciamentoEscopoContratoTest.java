@@ -157,6 +157,7 @@ class FinanciamentoEscopoContratoTest extends IntegracaoTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(corpoContrato(veiculo("DDD0004"), "\"vendedor_id\":" + outroAlan + ",")))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vendedor_id").value(outroAlan.intValue()))
                 .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"));
 
         assertThat(jdbc.queryForObject("SELECT vendedor_id FROM financiamentos ORDER BY id DESC LIMIT 1", Long.class))
