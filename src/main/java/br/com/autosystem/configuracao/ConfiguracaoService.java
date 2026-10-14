@@ -97,6 +97,12 @@ public class ConfiguracaoService {
         return carregar().getLimiteDesconto();
     }
 
+    // Comissao com que um vendedor novo nasce quando o cadastro nao informa a dele (FuncionarioService).
+    @Transactional(readOnly = true)
+    public BigDecimal comissaoPadrao() {
+        return carregar().getComissaoPadrao();
+    }
+
     // Dia do mes em que vence a comissao gerada pela venda (LancamentoService).
     @Transactional(readOnly = true)
     public int diaPagamentoComissao() {

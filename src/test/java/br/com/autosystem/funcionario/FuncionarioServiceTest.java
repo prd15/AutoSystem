@@ -189,4 +189,52 @@ class FuncionarioServiceTest {
         assertThat(service.criar(reqAdmitidoEm(LocalDate.of(1950, 1, 1))).dataAdmissao())
                 .isEqualTo(LocalDate.of(1950, 1, 1));
     }
+
+    // ---- comissao padrao das Configuracoes ----
+
+    private FuncionarioRequest vendedorSemComissao() {
+        return new FuncionarioRequest("Patrícia Gomes", "123.456.789-09", "(34) 99999-1001", "patricia@x.com",
+                Cargo.VENDEDOR, null, StatusFuncionario.ATIVO, LocalDate.of(2025, 2, 10));
+    }
+
+    @Test
+    void criar_vendedorSemComissao_nasceComAComissaoPadraoDasConfiguracoes() {
+        when(repository.findByCpf(any())).thenReturn(Optional.empty());
+        when(repository.save(any(Funcionario.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(configuracaoService.comissaoPadrao()).thenReturn(new BigDecimal("1.5"));
+
+        assertThat(service.criar(vendedorSemComissao()).comissao()).isEqualByComparingTo("1.50");
+    }
+
+    @Test
+    void atualizar_vendedorSemComissao_mantemAComissaoQueJaTinha() {
+        Funcionario atual = new Funcionario();
+        atual.setId(7L);
+        atual.setCpf("12345678909");
+        atual.setCargo(Cargo.VENDEDOR);
+        atual.setComissao(new BigDecimal("2.50"));
+        when(repository.findById(7L)).thenReturn(Optional.of(atual));
+        when(repository.findByCpf("12345678909")).thenReturn(Optional.of(atual));
+        when(repository.save(any(Funcionario.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(usuarioRepository.findByFuncionarioId(7L)).thenReturn(Optional.empty());
+
+        assertThat(service.atualizar(7L, vendedorSemComissao()).comissao()).isEqualByComparingTo("2.50");
+        verify(configuracaoService, never()).comissaoPadrao();
+    }
+
+    @Test
+    void atualizar_quemPassaASerVendedorSemComissao_recebeAPadrao() {
+        Funcionario atual = new Funcionario();
+        atual.setId(7L);
+        atual.setCpf("12345678909");
+        atual.setCargo(Cargo.FINANCEIRO);
+        atual.setComissao(BigDecimal.ZERO);
+        when(repository.findById(7L)).thenReturn(Optional.of(atual));
+        when(repository.findByCpf("12345678909")).thenReturn(Optional.of(atual));
+        when(repository.save(any(Funcionario.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(usuarioRepository.findByFuncionarioId(7L)).thenReturn(Optional.empty());
+        when(configuracaoService.comissaoPadrao()).thenReturn(new BigDecimal("1.50"));
+
+        assertThat(service.atualizar(7L, vendedorSemComissao()).comissao()).isEqualByComparingTo("1.50");
+    }
 }
