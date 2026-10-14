@@ -11,8 +11,18 @@ public class ValidacaoException extends RuntimeException {
     private final transient Map<String, String> campos;
 
     public ValidacaoException(String campo, String mensagem) {
-        super("Verifique os campos destacados e tente novamente.");
+        this("Verifique os campos destacados e tente novamente.", campo, mensagem);
+    }
+
+    private ValidacaoException(String erro, String campo, String mensagem) {
+        super(erro);
         this.campos = Map.of(campo, mensagem);
+    }
+
+    // Parametro de filtro (query), que nao tem formulario com o campo a destacar: o 'erro' ja traz
+    // a propria mensagem do campo.
+    public static ValidacaoException deFiltro(String campo, String mensagem) {
+        return new ValidacaoException(mensagem, campo, mensagem);
     }
 
     public Map<String, String> getCampos() {

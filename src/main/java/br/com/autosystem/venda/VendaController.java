@@ -1,5 +1,6 @@
 package br.com.autosystem.venda;
 
+import br.com.autosystem.commons.Periodo;
 import br.com.autosystem.commons.security.EscopoVendedor;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
 import br.com.autosystem.venda.dto.VendaComFinanciamentoRequest;
@@ -41,6 +42,7 @@ public class VendaController {
             @AuthenticationPrincipal UsuarioPrincipal principal,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
+        Periodo.exigirValido(de, ate);
         return service.listar(de, ate, escopoVendedor.escopo(principal));
     }
 

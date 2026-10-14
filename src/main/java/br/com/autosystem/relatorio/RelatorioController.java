@@ -1,5 +1,6 @@
 package br.com.autosystem.relatorio;
 
+import br.com.autosystem.commons.Periodo;
 import br.com.autosystem.relatorio.dto.RelatorioResponse;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +26,7 @@ public class RelatorioController {
     public RelatorioResponse relatorio(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
+        Periodo.exigirValido(de, ate);
         return service.relatorio(de, ate);
     }
 }

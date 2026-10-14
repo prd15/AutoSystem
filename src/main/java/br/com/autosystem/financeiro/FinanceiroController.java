@@ -1,5 +1,6 @@
 package br.com.autosystem.financeiro;
 
+import br.com.autosystem.commons.Periodo;
 import br.com.autosystem.financeiro.dto.FluxoMensalResponse;
 import br.com.autosystem.financeiro.dto.ResumoFinanceiroResponse;
 import br.com.autosystem.financeiro.dto.SaidaPorCategoriaResponse;
@@ -27,6 +28,7 @@ public class FinanceiroController {
     public ResumoFinanceiroResponse resumo(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
+        Periodo.exigirValido(de, ate);
         return service.resumo(de, ate);
     }
 
@@ -39,6 +41,7 @@ public class FinanceiroController {
     public List<SaidaPorCategoriaResponse> saidasPorCategoria(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
+        Periodo.exigirValido(de, ate);
         return service.saidasPorCategoria(de, ate);
     }
 }

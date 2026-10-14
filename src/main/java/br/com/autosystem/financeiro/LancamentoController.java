@@ -1,5 +1,6 @@
 package br.com.autosystem.financeiro;
 
+import br.com.autosystem.commons.Periodo;
 import br.com.autosystem.financeiro.dto.LancamentoRequest;
 import br.com.autosystem.financeiro.dto.LancamentoResponse;
 import br.com.autosystem.financeiro.dto.QuitarRequest;
@@ -41,6 +42,7 @@ public class LancamentoController {
             @RequestParam(required = false) String categoria,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String busca) {
+        Periodo.exigirValido(de, ate);
         return service.listar(de, ate, tipo, categoria, status, busca);
     }
 
