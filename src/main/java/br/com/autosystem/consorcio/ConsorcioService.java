@@ -252,23 +252,33 @@ public class ConsorcioService {
         return valor.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
     }
 
-    // Vendedor logado: sempre ele mesmo (o corpo é ignorado, como na venda). Admin/gerente: o nome é
-    // obrigatório e precisa resolver para um vendedor ativo — salvo na edição, quando é o mesmo
-    // vendedor já vinculado à cota (que pode ter sido desligado depois da adesão).
+    // Vendedor logado: sempre ele mesmo (o corpo é ignorado, como na venda), e precisa ser vendedor
+    // ativo. Admin/gerente: vendedor_id ou nome é obrigatório e precisa resolver para um vendedor
+    // ativo — salvo na edição, quando é o mesmo vendedor já vinculado à cota (que pode ter sido
+    // desligado depois da adesão).
     private Funcionario vendedorDo(ConsorcioRequest req, EscopoVendas escopo, Funcionario atual) {
         if (!escopo.irrestrito()) {
-            return funcionarioRepository.findById(escopo.funcionarioId())
+            Funcionario proprio = funcionarioRepository.findById(escopo.funcionarioId())
                     .orElseThrow(() -> new AcessoNegadoException(SEM_VINCULO));
+            // Como na venda: so vendedor ativo registra em nome proprio.
+            if (proprio.getCargo() != Cargo.VENDEDOR || proprio.getStatus() != StatusFuncionario.ATIVO) {
+                throw new AcessoNegadoException(
+                        "Sua conta não é de um vendedor ativo, então não é possível registrar consórcios em seu nome.");
+            }
+            return proprio;
         }
-        if (req.vendedor() == null || req.vendedor().isBlank()) {
+        boolean semNome = req.vendedor() == null || req.vendedor().isBlank();
+        if (req.vendedorId() == null && semNome) {
             throw new ValidacaoException("vendedor", "Selecione um vendedor.");
         }
-        String nome = req.vendedor().trim();
-        if (atual != null && nome.equalsIgnoreCase(atual.getNome())) {
+        if (atual != null && (req.vendedorId() != null
+                ? req.vendedorId().equals(atual.getId())
+                : req.vendedor().trim().equalsIgnoreCase(atual.getNome()))) {
             return atual;
         }
-        return VendedorAtivo.porNome(
-                funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO), nome);
+        return VendedorAtivo.porIdOuNome(
+                funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO),
+                req.vendedorId(), req.vendedor(), "Nenhum vendedor ativo com este nome.");
     }
 
     // store.gerarNumeroCota: sorteia um número de 5 dígitos livre; se o sorteio insistir em cair em

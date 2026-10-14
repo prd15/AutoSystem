@@ -13,6 +13,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -130,5 +131,54 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(delete("/api/consorcios/{id}", cotaDoAlan).session(login("gerente@autosystem.com.br")).with(csrf()))
                 .andExpect(status().isNoContent());
+    }
+
+    // ---- vendedor pelo vendedor_id e vendedor logado que nao e vendedor ativo ----
+
+    private String corpoPorId(Long vendedorId) {
+        return """
+                {"cliente_id":%d,"vendedor_id":%d,"administradora":"AutoSystem Consórcios","grupo":"GRP-2026-02",
+                 "valor_carta":100000.00,"parcelas":80,"data_adesao":"%s","tipo_lance":"sem_lance"}
+                """.formatted(cliente, vendedorId, java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO));
+    }
+
+    @Test
+    void gerente_comVendedorIdDeHomonimo_cotaNoVendedorCerto() throws Exception {
+        Long outroAlan = vendedorAtivo("Alan Ferreira");
+
+        mockMvc.perform(post("/api/consorcios").session(login("gerente@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(corpoPorId(outroAlan)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"));
+
+        assertThat(jdbc.queryForObject("SELECT vendedor_id FROM consorcios ORDER BY id DESC LIMIT 1", Long.class))
+                .isEqualTo(outroAlan);
+    }
+
+    // Na edicao, o mesmo vendedor_id da cota continua valendo mesmo que ele tenha sido desligado.
+    @Test
+    void gerente_editaCotaComOMesmoVendedorIdJaDesligado_200() throws Exception {
+        Long vendedorDaCota = jdbc.queryForObject("SELECT vendedor_id FROM consorcios WHERE id = ?", Long.class, cotaDaBeatriz);
+        jdbc.update("UPDATE funcionarios SET status = 'inativo' WHERE id = ?", vendedorDaCota);
+
+        mockMvc.perform(put("/api/consorcios/{id}", cotaDaBeatriz).session(login("gerente@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(corpoPorId(vendedorDaCota)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendedor").value("Beatriz Ramos"));
+    }
+
+    @Test
+    void contaVendedorDeFuncionarioQueNaoEVendedor_403() throws Exception {
+        Long mecanico = jdbc.queryForObject("""
+                INSERT INTO funcionarios (nome, cpf, telefone, cargo, comissao, status, data_admissao)
+                VALUES ('Mecanico Teste', '24681357928', '34999990000', 'mecanico', 0, 'ativo', DATE '2025-01-01')
+                RETURNING id""", Long.class);
+        conta("mecanico@autosystem.com.br", Perfil.VENDEDOR, mecanico);
+
+        mockMvc.perform(post("/api/consorcios").session(login("mecanico@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo("Alan Ferreira")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.erro").value(
+                        "Sua conta não é de um vendedor ativo, então não é possível registrar consórcios em seu nome."));
     }
 }
