@@ -5,6 +5,7 @@ import br.com.autosystem.auth.dto.LoginRequest;
 import br.com.autosystem.auth.dto.SenhaRequest;
 import br.com.autosystem.auth.dto.UsuarioLogadoResponse;
 import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
+import br.com.autosystem.commons.exception.ServicoIndisponivelException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.security.ContextoDeSessao;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
@@ -15,6 +16,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -57,6 +59,9 @@ public class AuthController {
         } catch (DisabledException e) {
             // So chega aqui com a senha certa (AutenticacaoConfig): conta inativa sem a senha e 401.
             throw new UsuarioInativoException("Este usuário está inativo.");
+        } catch (InternalAuthenticationServiceException e) {
+            // Falha ao consultar a conta (banco fora do ar), e nao senha errada.
+            throw new ServicoIndisponivelException("Não foi possível entrar agora. Tente novamente em instantes.", e);
         } catch (AuthenticationException e) {
             // Mesma mensagem para e-mail inexistente e senha errada (nao revela se o e-mail existe).
             throw new CredenciaisInvalidasException("E-mail ou senha incorretos.");
