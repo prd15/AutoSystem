@@ -188,6 +188,11 @@ registrada e não pode voltar ao estoque.".
 
 A tela usa esses dados para montar o diálogo de bloqueio, então vale devolvê-los.
 
+Veículo com **contrato de financiamento** (de qualquer situação, inclusive cancelado) também não é
+excluído: `409` "Este veículo tem contrato de financiamento registrado e não pode ser excluído.". A
+exclusão e a edição (`PUT`) travam a linha do veículo como o registro de venda faz, então uma venda
+simultânea não é desfeita por uma edição que leu o carro antes dela.
+
 ### `GET /api/veiculos/marcas`
 
 Lista de marcas distintas em ordem alfabética (`store.ts:352`), para o filtro.
@@ -869,3 +874,10 @@ formulário, que já sabem exibir mensagem com `role="alert"`.
 | `409` | Conflito de regra: placa duplicada, CPF duplicado, veículo já vendido, exclusão bloqueada |
 | `422` | Validação de campo |
 | `500` | Erro inesperado — mensagem genérica para o usuário, detalhe no log |
+
+Quando duas requisições ao mesmo tempo passam pela conferência da regra e o banco recusa a segunda,
+a resposta é a mesma mensagem da regra (e não "registro duplicado"): placa, CPF de cliente e de
+funcionário, e-mail de login, funcionário que já tem acesso, veículo já vendido, financiamento ou
+cota já usados em outra venda, veículo com financiamento ativo. Sem regra própria, chave estrangeira
+violada responde "Este registro está ligado a outros dados e não pode ser removido ou alterado." e
+unicidade, "Já existe um registro com esses dados.".

@@ -127,7 +127,7 @@ class VeiculoServiceTest {
 
     @Test
     void atualizar_veiculoComVenda_paraStatusNaoVendido_lancaBusiness_eNaoSalva() {
-        when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
         when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.of(new Venda()));
 
         assertThatThrownBy(() -> service.atualizar(1L, reqStatus(StatusVeiculo.DISPONIVEL, "")))
@@ -139,7 +139,7 @@ class VeiculoServiceTest {
 
     @Test
     void atualizar_veiculoComVenda_mantendoVendido_ehPermitido() {
-        when(repository.findById(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.VENDIDO)));
         when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.of(new Venda()));
         when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -151,7 +151,7 @@ class VeiculoServiceTest {
     @Test
     void atualizar_veiculoSemVenda_paraVendido_lancaValidacao_comCampoStatus_eNaoSalva() {
         Veiculo disponivel = veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL);
-        when(repository.findById(1L)).thenReturn(Optional.of(disponivel));
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(disponivel));
         when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
 
         ValidacaoException ex = catchThrowableOfType(
@@ -179,14 +179,14 @@ class VeiculoServiceTest {
 
     @Test
     void excluir_inexistente_lancaEntityNotFound() {
-        when(repository.existsById(99L)).thenReturn(false);
+        when(repository.travarPorId(99L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.excluir(99L)).isInstanceOf(EntityNotFoundException.class);
         verify(repository, never()).deleteById(any());
     }
 
     @Test
     void excluir_semVendaRegistrada_removeOVeiculo() {
-        when(repository.existsById(1L)).thenReturn(true);
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL)));
         when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
 
         service.excluir(1L);
@@ -196,7 +196,7 @@ class VeiculoServiceTest {
 
     @Test
     void excluir_comVendaRegistrada_lancaVeiculoComVenda_comDadosDaVenda_eNaoRemove() {
-        when(repository.existsById(1L)).thenReturn(true);
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL)));
         when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.of(venda()));
 
         assertThatThrownBy(() -> service.excluir(1L))
@@ -211,6 +211,32 @@ class VeiculoServiceTest {
                 });
 
         verify(repository, never()).deleteById(any());
+    }
+
+    // Contrato de financiamento prende o veiculo (FK RESTRICT): antes, o 409 generico do banco.
+    @Test
+    void excluir_comFinanciamento_lancaBusiness_eNaoRemove() {
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL)));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
+        when(repository.temFinanciamento(1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.excluir(1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Este veículo tem contrato de financiamento registrado e não pode ser excluído.");
+        verify(repository, never()).deleteById(any());
+    }
+
+    // A edicao trava a linha do veiculo, como a venda: uma nao grava por cima da outra.
+    @Test
+    void atualizar_travaALinhaDoVeiculo_naoUsaOFindByIdSemTrava() {
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL)));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
+        when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.atualizar(1L, reqStatus(StatusVeiculo.RESERVADO, ""));
+
+        verify(repository).travarPorId(1L);
+        verify(repository, never()).findById(any());
     }
 
     @Test

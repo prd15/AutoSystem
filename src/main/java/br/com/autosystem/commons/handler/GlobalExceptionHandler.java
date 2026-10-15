@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -304,10 +305,37 @@ public class GlobalExceptionHandler {
         } else if (detalhe.contains("consorcios_numero_cota_key")) {
             // Dois cadastros simultaneos sortearam o mesmo numero: basta tentar de novo.
             pd.setProperty("erro", "Não foi possível reservar o número da cota. Tente novamente.");
+        } else if (detalhe.contains("funcionarios_cpf_key")) {
+            String msg = "Já existe um funcionário cadastrado com este CPF.";
+            pd.setProperty("erro", msg);
+            pd.setProperty("campos", Map.of("cpf", msg));
+        } else if (detalhe.contains("usuarios_email_key")) {
+            String msg = "Este e-mail já está sendo utilizado por outro usuário.";
+            pd.setProperty("erro", msg);
+            pd.setProperty("campos", Map.of("email", msg));
+        } else if (detalhe.contains("usuarios_funcionario_id_key")) {
+            pd.setProperty("erro", "Este funcionário já possui acesso ao sistema.");
+        } else if (detalhe.contains("venda_unica_por_financiamento")) {
+            pd.setProperty("erro", "Este financiamento já foi usado em outra venda.");
+        } else if (detalhe.contains("venda_unica_por_consorcio")) {
+            pd.setProperty("erro", "Esta cota de consórcio já foi usada em outra venda.");
+        } else if (SQL_CHAVE_ESTRANGEIRA.equals(sqlState(ex))) {
+            // Excluir ou mudar algo que outro registro usa (FK RESTRICT) sem regra propria no service.
+            pd.setProperty("erro", "Este registro está ligado a outros dados e não pode ser removido ou alterado.");
+        } else if (SQL_UNICIDADE.equals(sqlState(ex))) {
+            pd.setProperty("erro", "Já existe um registro com esses dados.");
         } else {
             pd.setProperty("erro", "Operação viola uma restrição de integridade (registro duplicado ou em uso).");
         }
         return pd;
+    }
+
+    // Codigos SQLSTATE do Postgres para chave estrangeira e unicidade violadas.
+    private static final String SQL_CHAVE_ESTRANGEIRA = "23503";
+    private static final String SQL_UNICIDADE = "23505";
+
+    private static String sqlState(DataIntegrityViolationException ex) {
+        return ex.getMostSpecificCause() instanceof SQLException sql ? sql.getSQLState() : null;
     }
 
     @ExceptionHandler(Exception.class)
