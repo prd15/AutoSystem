@@ -74,3 +74,93 @@ for (const perfil of ["admin", "gerente", "vendedor"]) test(`Estoque ${perfil}: 
   assert.equal(arvore(tree).some(no => no.type === "ExcluirDialog"), perfil !== "vendedor")
   runtime.unmount()
 })
+test("menu mobile disponibiliza logout e chama a saída da sessão", async () => {
+  const runtime = hooks()
+  let saidas = 0
+
+  const modulo = carregar("components/app-shell.tsx", {
+    react: runtime.react,
+    "./use-contagem-clientes": {
+      useContagemClientes: () => ({ total: 0 }),
+    },
+    "@/app-context": {
+      ROTAS: {
+        estoque: { titulo: "Estoque" },
+      },
+      useApp: () => ({
+        rota: "estoque",
+        rotasPermitidas: ["estoque"],
+      }),
+    },
+    "@/auth-context": {
+      useAuth: () => ({
+        usuario: {
+          id: 1,
+          perfil: "admin",
+          nome: "Usuário Teste",
+        },
+        sair: () => {
+          saidas++
+        },
+      }),
+    },
+    "@/components/theme-provider": {
+      useTheme: () => ({ tema: "light" }),
+    },
+    "@/features/financiamentos/use-financiamentos": {
+      FinanciamentosProvider: "FinanciamentosProvider",
+      useFinanciamentos: () => ({ dados: [], carregando: false }),
+    },
+    "@/features/financeiro/resumo-financeiro-context": {
+      ResumoFinanceiroProvider: "ResumoFinanceiroProvider",
+      useResumoFinanceiro: () => ({}),
+    },
+    "@/features/consorcios/use-consorcios": {
+      useConsorcios: () => ({ consorcios: [], carregado: false }),
+    },
+    "@/features/vendas/vendas-context": {
+      useVendas: () => ({
+        indicadores: null,
+        erroIndicadores: null,
+      }),
+    },
+    "@/lib/utils": {
+      cn: (...classes) => classes.filter(Boolean).join(" "),
+    },
+    "@/lib/plataforma": {
+      teclaMod: () => "Ctrl",
+    },
+  })
+
+  let tree
+
+  runtime.render(() => {
+    const wrapper = modulo.AppShell({ children: "Página" })
+    const no = wrapper.props.children.props.children
+    tree = no.type(no.props)
+    return tree
+  })
+
+  const elementos = arvore(tree)
+
+  const gatilhoMobile = elementos.find(
+    (no) => no.props?.["aria-label"] === "Abrir menu do usuário"
+  )
+
+  assert.ok(gatilhoMobile, "O cabeçalho deve oferecer o menu mobile")
+  assert.match(gatilhoMobile.props.className, /md:hidden/)
+
+  const opcaoSair = elementos.find(
+    (no) =>
+      no.type === "DropdownMenuItem" &&
+      texto(no).includes("Sair do sistema")
+  )
+
+  assert.ok(opcaoSair, "O menu mobile deve oferecer a opção de sair")
+
+  opcaoSair.props.onSelect()
+
+  assert.equal(saidas, 1, "A opção deve chamar a saída da sessão")
+
+  runtime.unmount()
+})

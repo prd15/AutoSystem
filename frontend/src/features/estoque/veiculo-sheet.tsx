@@ -1,3 +1,5 @@
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { corValida, temLetra } from "@/lib/validacoes-cadastro"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -123,12 +125,16 @@ function validar(f: Form): Erros {
     e.marca = "Informe a marca."
   } else if (f.marca.trim().length > 50) {
     e.marca = "A marca deve ter até 50 caracteres."
+  } else if (!temLetra(f.marca)) {
+    e.marca = "A marca deve ter pelo menos uma letra."
   }
 
   if (!f.modelo.trim()) {
     e.modelo = "Informe o modelo."
   } else if (f.modelo.trim().length > 50) {
     e.modelo = "O modelo deve ter até 50 caracteres."
+  } else if (!temLetra(f.modelo)) {
+    e.modelo = "O modelo deve ter pelo menos uma letra."
   }
 
   if (f.versao.trim().length > 50) {
@@ -147,6 +153,8 @@ function validar(f: Form): Erros {
     e.cor = "Informe a cor."
   } else if (f.cor.trim().length > 30) {
     e.cor = "A cor deve ter até 30 caracteres."
+  } else if (!corValida(f.cor)) {
+    e.cor = "A cor deve ter apenas letras, espaços e hífen."
   }
 
   const km = paraNumero(f.quilometragem)
@@ -223,7 +231,9 @@ export function VeiculoSheet({
   const [tocado, setTocado] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const tentativa = useRef(0)
+  const trava = useRef(false)
   useLayoutEffect(() => {
+    trava.current = false
     tentativa.current++
     return () => { tentativa.current++ }
   }, [aberto, veiculo])
@@ -265,9 +275,10 @@ export function VeiculoSheet({
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!aberto || salvando) return
+    if (!aberto || trava.current) return
+    const origem = geracaoDaSessao()
     const numeroTentativa = ++tentativa.current
-    const vigente = () => tentativa.current === numeroTentativa
+    const vigente = () => tentativa.current === numeroTentativa && pertenceASessaoAtual(origem)
 
     const encontrados = validar(form)
 
@@ -302,6 +313,7 @@ export function VeiculoSheet({
       status: form.status,
     }
 
+    trava.current = true
     setSalvando(true)
 
     try {
@@ -350,12 +362,12 @@ export function VeiculoSheet({
         })
       }
     } finally {
-      if (vigente()) setSalvando(false)
+      if (vigente()) { trava.current = false; setSalvando(false) }
     }
   }
 
   return (
-    <Sheet open={aberto} onOpenChange={onOpenChange}>
+    <Sheet open={aberto} onOpenChange={valor => { if (!trava.current) onOpenChange(valor) }}>
       <SheetContent className="glass shadow-pop flex w-full flex-col gap-0 border-l-0 p-0 sm:max-w-[560px]">
         <form
           onSubmit={salvar}
@@ -374,9 +386,9 @@ export function VeiculoSheet({
             </SheetDescription>
           </SheetHeader>
 
-          <div className="scroll-mac flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <fieldset disabled={salvando} className="scroll-mac min-w-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Marca" erro={erros.marca}>
+              <Field id="campo-marca" label="Marca" erro={erros.marca}>
                 {(p) => (
                   <>
                     <Input
@@ -402,7 +414,7 @@ export function VeiculoSheet({
                 )}
               </Field>
 
-              <Field label="Modelo" erro={erros.modelo}>
+              <Field id="campo-modelo" label="Modelo" erro={erros.modelo}>
                 {(p) => (
                   <Input
                     {...p}
@@ -417,7 +429,7 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
+              <Field id="campo-versao"
                 label="Versão"
                 erro={erros.versao}
                 opcional
@@ -435,7 +447,7 @@ export function VeiculoSheet({
                 )}
               </Field>
 
-              <Field label="Ano" erro={erros.ano}>
+              <Field id="campo-ano" label="Ano" erro={erros.ano}>
                 {(p) => (
                   <Input
                     {...p}
@@ -455,7 +467,7 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Cor" erro={erros.cor}>
+              <Field id="campo-cor" label="Cor" erro={erros.cor}>
                 {(p) => (
                   <Input
                     {...p}
@@ -470,7 +482,7 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
+              <Field id="campo-quilometragem"
                 label="Quilometragem"
                 erro={erros.quilometragem}
               >
@@ -499,7 +511,7 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Combustível" erro={erros.combustivel}>
+              <Field id="campo-combustivel" label="Combustível" erro={erros.combustivel}>
                 {(p) => (
                   <Select
                     value={form.combustivel}
@@ -529,7 +541,7 @@ export function VeiculoSheet({
                 )}
               </Field>
 
-              <Field label="Câmbio" erro={erros.cambio}>
+              <Field id="campo-cambio" label="Câmbio" erro={erros.cambio}>
                 {(p) => (
                   <Select
                     value={form.cambio}
@@ -561,7 +573,7 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
+              <Field id="campo-placa"
                 label="Placa"
                 erro={erros.placa}
                 opcional
@@ -586,7 +598,7 @@ export function VeiculoSheet({
                 )}
               </Field>
 
-              <Field label="Preço" erro={erros.preco}>
+              <Field id="campo-preco" label="Preço" erro={erros.preco}>
                 {(p) => (
                   <div className="relative">
                     <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13px]">
@@ -615,7 +627,7 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1">
-              <Field label="Status" erro={erros.status}>
+              <Field id="campo-status" label="Status" erro={erros.status}>
                 {(p) => (
                   <Select
                     value={form.status}
@@ -646,7 +658,7 @@ export function VeiculoSheet({
                 )}
               </Field>
             </div>
-          </div>
+          </fieldset>
 
           <SheetFooter className="flex-row items-center justify-end gap-2 border-t px-6 py-4">
             <Button

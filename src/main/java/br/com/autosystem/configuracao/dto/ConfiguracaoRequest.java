@@ -91,7 +91,7 @@ public record ConfiguracaoRequest(
             Integer diaPagamentoComissao,
 
             @NotNull(message = "Informe o prazo da primeira parcela")
-            @Min(value = 0, message = "O prazo da primeira parcela não pode ser negativo")
+            @Min(value = 1, message = "O prazo da primeira parcela deve ser de pelo menos 1 dia")
             @Max(value = 365, message = "O prazo da primeira parcela deve ser no máximo 365 dias")
             Integer prazoPrimeiraParcela
     ) {

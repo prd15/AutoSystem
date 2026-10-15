@@ -1,0 +1,49 @@
+/** Espelha commons/Formatos.java; não transforma o texto digitado. */
+export const nomePessoaValido = (valor: string) => /^\s*\p{L}[\p{L} .'’-]*$/u.test(valor)
+export const temLetra = (valor: string) => /^.*\p{L}.*$/u.test(valor)
+export const corValida = (valor: string) => /^\s*\p{L}[\p{L} -]*$/u.test(valor)
+export const nomeCompleto = (nome: string, sobrenome = "") => [nome.trim(), sobrenome.trim()].filter(Boolean).join(" ")
+
+export function erroNome(valor: string) {
+  if (!valor.trim()) return "Informe o nome."
+  if (valor.length > 100) return "O nome deve ter no máximo 100 caracteres."
+  if (!nomePessoaValido(valor)) return "Use letras, espaços, hífen, apóstrofos ou ponto no nome."
+}
+
+export function erroComissao(valor: number, teto: number, original?: number) {
+  if (!Number.isFinite(valor) || valor < 0 || valor > 100) return "Informe uma comissão entre 0 e 100%."
+  if (Math.abs(valor * 100 - Math.round(valor * 100)) > 0.000001) return "A comissão deve ter no máximo duas casas decimais."
+  // Compara centavos de percentual, preservando a exceção histórica do servidor.
+  const arredondada = Math.floor(valor * 100 + 0.50000001) / 100
+  if (arredondada > teto && arredondada !== original) return `A comissão não pode passar de ${teto.toFixed(2).replace(".", ",")}%.`
+}
+
+/** Aritmética de calendário sem conversão da data civil para o fuso do navegador. */
+export function somarDiasISO(data: string, dias: number) {
+  const resultado = new Date(`${data}T12:00:00Z`)
+  resultado.setUTCDate(resultado.getUTCDate() + dias)
+  return resultado.toISOString().slice(0, 10)
+}
+
+export function erroAdesao(data: string, hoje: string, editando: boolean) {
+  if (!data) return "Informe a data de adesão."
+  if (!editando && data < hoje) return "A data de adesão não pode ser anterior a hoje."
+}
+
+export function erroPrimeiraParcela(data: string, hoje: string, prazo: number) {
+  if (!data) return "Informe a data da primeira parcela."
+  if (data <= hoje) return "A data da primeira parcela deve ser depois de hoje."
+  const limite = somarDiasISO(hoje, prazo)
+  if (data > limite) return `A primeira parcela deve ser em até ${prazo} dias (até ${limite.split("-").reverse().join("/")}).`
+}
+
+export function errosLimitesVenda(data: string, valor: number | null, preco: number, hoje: string, dias: number, acrescimo: number) {
+  const erros: Record<string, string> = {}
+  const minima = somarDiasISO(hoje, -dias)
+  if (!data) erros.data = "Informe a data da venda."
+  else if (data > hoje) erros.data = "A data da venda não pode ser futura."
+  else if (data < minima) erros.data = `A venda pode ser retroativa em até ${dias} dias (desde ${minima.split("-").reverse().join("/")}).`
+  const tetoCentavos = Math.floor(Math.round(preco * 100) * (100 + acrescimo) / 100 + 0.50000001)
+  if (valor !== null && Math.round(valor * 100) > tetoCentavos) erros.valor = `O valor da venda pode exceder o preço do veículo em até ${acrescimo.toFixed(2).replace(".", ",")}%.`
+  return erros
+}

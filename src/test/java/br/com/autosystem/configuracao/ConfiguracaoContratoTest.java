@@ -95,4 +95,19 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isUnprocessableEntity());
     }
+
+    @Test
+    void prazoPrimeiraParcela_minimoUmDia_rejeitaZeroESalvaUm() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto QA"},
+                 "comercial":{"comissao_padrao":1.50,"limite_desconto":10.00},
+                 "financeiro":{"dia_pagamento_comissao":30,"prazo_primeira_parcela":%d}}""";
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted(0)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos['financeiro.prazo_primeira_parcela']")
+                        .value("O prazo da primeira parcela deve ser de pelo menos 1 dia"));
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted(1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(1));
+    }
 }

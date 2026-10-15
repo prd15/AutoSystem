@@ -6,7 +6,7 @@ class ApiError extends Error {
   constructor(campos, status = 422) { super("Confira os campos"); this.campos = campos; this.status = status }
 }
 
-function fixture(tipo) {
+function fixture(tipo, limites = { dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) {
   const runtime = hooks(), pedidos = [], eventos = []
   const formato = carregar("lib/format.ts")
   const enviar = payload => { const p = diferida(); pedidos.push({ ...p, payload }); return p.promise }
@@ -17,7 +17,7 @@ function fixture(tipo) {
   }
   const mocks = {
     "@/lib/utils": { cn: (...partes) => partes.join(" ") },
-    react: runtime.react, "@/lib/format": formato, sonner: { toast: { success() { eventos.push("sucesso") }, error() { eventos.push("erro") } } },
+    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => limites }, "@/lib/format": formato, sonner: { toast: { success() { eventos.push("sucesso") }, error() { eventos.push("erro") } } },
     "@/api": { ApiError, financeiroApi: financeiro, veiculosApi: { listar: async () => ({ itens: [] }), criar: enviar, atualizar: (_id, payload) => enviar(payload) } },
     "@/api/client": { ApiError }, "@/api/financeiro": { financeiroApi: financeiro }, "@/api/clientes": { clientesApi: {} },
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
@@ -36,7 +36,7 @@ function fixture(tipo) {
   const controle = label => tipo === "financiamento"
     ? arvore(tree).find(n => n?.props?.id === `fin-${label}`)
     : arvore(field(label).props.children({ id: label })).find(n => ["Input", "Select", "select"].includes(n?.type))
-  return { runtime, pedidos, eventos, flush, field, controle,
+  return { runtime, pedidos, eventos, flush, field, controle, get tree() { return tree },
     async mudar(label, value) { const c = controle(label); if (c.props.onValueChange) c.props.onValueChange(value); else c.props.onChange({ target: { value } }); await flush() },
     async abrir(aberto) { props = { ...props, aberto }; runtime.render(); await flush() },
     enviar() {
@@ -52,6 +52,55 @@ function fixture(tipo) {
     },
   }
 }
+
+test("Card 129: veículo exige letra em marca/modelo e aceita modelo alfanumérico e cor com hífen", async () => {
+  const f = fixture("estoque"); await f.preparar()
+  await f.mudar("Marca", "123"); await f.mudar("Modelo", "---"); await f.mudar("Cor", "Azul 3")
+  await f.enviar(); await f.flush()
+  assert.match(f.field("Marca").props.erro, /letra/)
+  assert.match(f.field("Modelo").props.erro, /letra/)
+  assert.match(f.field("Cor").props.erro, /hífen/)
+  assert.equal(f.pedidos.length, 0)
+  await f.mudar("Marca", "BMW"); await f.mudar("Modelo", "320i"); await f.mudar("Cor", "Azul-marinho")
+  const envio = f.enviar(); assert.equal(f.pedidos[0].payload.modelo, "320i")
+  const duplicado = f.enviar(); assert.equal(f.pedidos.length, 1)
+  f.pedidos[0].resolve({}); await Promise.all([envio, duplicado]); f.runtime.unmount()
+})
+
+test("Card 129: descrição exige letra e respeita 200 caracteres", async () => {
+  const f = fixture("lancamento"); await f.preparar()
+  await f.mudar("Descrição", "123---"); await f.enviar(); await f.flush()
+  assert.match(f.field("Descrição").props.erro, /letra/); assert.equal(f.pedidos.length, 0)
+  await f.mudar("Descrição", "a".repeat(201)); await f.enviar(); await f.flush()
+  assert.match(f.field("Descrição").props.erro, /200/)
+  await f.mudar("Descrição", "Despesa #123"); const envio = f.enviar(); const duplicado = f.enviar()
+  assert.equal(f.pedidos.length, 1); f.pedidos[0].resolve({}); await Promise.all([envio, duplicado]); f.runtime.unmount()
+})
+
+test("Card 129: financiamento independente bloqueia hoje e acima do prazo antes de enviar", async () => {
+  const f = fixture("financiamento"); await f.preparar()
+  const formato = carregar("lib/format.ts"), regras = carregar("lib/validacoes-cadastro.ts")
+  await f.mudar("inicio", formato.hojeISO()); await f.enviar(); await f.flush()
+  assert.equal(f.pedidos.length, 0); assert.match(f.erros().join(" "), /depois de hoje/)
+  await f.mudar("inicio", regras.somarDiasISO(formato.hojeISO(), 31)); await f.enviar(); await f.flush()
+  assert.equal(f.pedidos.length, 0); assert.match(f.erros().join(" "), /30 dias/)
+  await f.mudar("inicio", regras.somarDiasISO(formato.hojeISO(), 30)); const envio = f.enviar()
+  assert.equal(f.pedidos.length, 1); f.pedidos[0].resolve({ id: 1, parcelas: 12, valor_parcela: 100 }); await envio; f.runtime.unmount()
+})
+
+test("financiamento sem limites permite retry e cancelamento; bloqueia somente registro", async () => {
+  let tentativas = 0
+  const f = fixture("financiamento", { dados: null, erro: "API indisponível", recarregar() { tentativas++ } }); await f.preparar()
+  const campos = arvore(f.tree).find(no => no.type === "fieldset")
+  assert.equal(campos.props.disabled, false)
+  const retry = arvore(campos).find(no => no.type === "Button" && texto(no) === "Tentar novamente")
+  retry.props.onClick(); assert.equal(tentativas, 1)
+  const cancelar = arvore(f.tree).find(no => no.type === "Button" && texto(no) === "Cancelar")
+  assert.equal(cancelar.props.disabled, false)
+  const registrar = arvore(f.tree).find(no => no.type === "Button" && texto(no) === "Cadastrar financiamento")
+  assert.equal(registrar.props.disabled, true)
+  await f.enviar(); assert.equal(f.pedidos.length, 0); f.runtime.unmount()
+})
 
 test("FIN-02 ciclo Estoque: 409 → Marca vazia → submit inválido → correção parcial → nova tentativa válida", async () => {
   const f = fixture("estoque"); await f.preparar()

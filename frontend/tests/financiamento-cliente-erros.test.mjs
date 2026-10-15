@@ -11,7 +11,7 @@ function fixture() {
   const formato = carregar("lib/format.ts")
   const formulario = carregar("features/clientes/cliente-form.tsx", { "@/lib/format": formato, "@/lib/utils": { cn: () => "" } })
   const modulo = carregar("features/financiamentos/financiamento-sheet.tsx", {
-    react: runtime.react, "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
+    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
     "@/features/clientes/cliente-form": formulario, "@/lib/opcoes": { BANCOS: [], PARCELAS_FINANCIAMENTO: [] },
     "@/api/clientes": { clientesApi: { criar(payload) { const p = diferida(); pedidos.push({ ...p, payload }); return p.promise } } },
     "@/api/financeiro": { financeiroApi: {} }, "@/api/client": { ApiError },
@@ -80,6 +80,7 @@ test("Estoque: editar Marca preserva erro de placa duplicada até a própria Pla
   const runtime = hooks()
   const modulo = carregar("features/estoque/veiculo-sheet.tsx", {
     react: runtime.react,
+    "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) },
     "@/lib/opcoes": carregar("lib/opcoes.ts"),
     "@/lib/format": carregar("lib/format.ts"),
     "@/api": { ApiError, veiculosApi: { atualizar: async () => { throw new ApiError({ placa: "Placa duplicada" }) } } },
@@ -100,6 +101,7 @@ test("Estoque: 422 atrasado de formulário fechado não invalida a reabertura", 
   const runtime = hooks(), pedido = diferida(), eventos = []
   const modulo = carregar("features/estoque/veiculo-sheet.tsx", {
     react: runtime.react,
+    "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) },
     "@/lib/opcoes": carregar("lib/opcoes.ts"),
     "@/lib/format": carregar("lib/format.ts"),
     "@/api": { ApiError, veiculosApi: { atualizar: () => pedido.promise } },
