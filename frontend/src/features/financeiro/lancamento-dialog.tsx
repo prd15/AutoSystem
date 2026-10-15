@@ -1,3 +1,5 @@
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { temLetra } from "@/lib/validacoes-cadastro"
 import { useLayoutEffect, useRef, useState } from "react"
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react"
 import { toast } from "sonner"
@@ -95,6 +97,8 @@ const ROTULO_FORMA: Record<FormaPagamento, string> = {
 function validar(f: Form): Erros {
   const e: Erros = {}
   if (!f.descricao.trim()) e.descricao = "Descreva o lançamento."
+  else if (f.descricao.length > 200) e.descricao = "A descrição deve ter no máximo 200 caracteres."
+  else if (!temLetra(f.descricao)) e.descricao = "A descrição deve ter pelo menos uma letra."
   const valor = paraNumero(f.valor)
   if (f.valor.trim() === "") e.valor = "Informe o valor."
   else if (valor === null || valor <= 0) e.valor = "O valor deve ser maior que zero."
@@ -121,7 +125,9 @@ export function LancamentoDialog({
   const [erros, setErros] = useErrosFormulario(form)
   const [salvando, setSalvando] = useState(false)
   const tentativa = useRef(0)
+  const trava = useRef(false)
   useLayoutEffect(() => {
+    trava.current = false
     tentativa.current++
     setSalvando(false)
     return () => { tentativa.current++ }
@@ -178,9 +184,10 @@ export function LancamentoDialog({
 
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!aberto || salvando) return
+    if (!aberto || trava.current) return
+    const origem = geracaoDaSessao()
     const numeroTentativa = ++tentativa.current
-    const vigente = () => tentativa.current === numeroTentativa
+    const vigente = () => tentativa.current === numeroTentativa && pertenceASessaoAtual(origem)
 
     const encontrados = validar(form)
     setErros(atuais => ({ ...atuais, ...encontrados }))
@@ -197,6 +204,7 @@ export function LancamentoDialog({
       veiculo_id: form.veiculo_id ? Number(form.veiculo_id) : null,
     }
 
+    trava.current = true
     setSalvando(true)
 
     try {
@@ -250,7 +258,7 @@ export function LancamentoDialog({
         )
       }
     } finally {
-      if (vigente()) setSalvando(false)
+      if (vigente()) { trava.current = false; setSalvando(false) }
     }
   }
 

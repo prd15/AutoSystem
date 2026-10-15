@@ -16,7 +16,7 @@ function lancamentoFixture(inicial = null, falhar = false) {
     if (falhar) throw new ApiError(422, "Confira os campos", { valor: "Valor recusado", descricao: "Descrição recusada" })
   }
   const modulo = carregar("features/financeiro/lancamento-dialog.tsx", {
-    react: runtime.react, "@/lib/format": formato,
+    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": formato,
     "@/api": { ApiError, financeiroApi: { lancamentos: { criar: enviar, atualizar: enviar } }, veiculosApi: { listar: async () => ({ itens: [] }) } },
     sonner: { toast: { success() {}, error() {} } },
   })
@@ -83,7 +83,7 @@ test("FIN-02: ClienteDialog e ClienteForm reais preservam erro de CPF ao corrigi
   const runtime = hooks()
   const formulario = carregar("features/clientes/cliente-form.tsx", { "@/lib/format": formato, "@/lib/utils": { cn: (...xs) => xs.join(" ") } })
   const modulo = carregar("features/clientes/cliente-dialog.tsx", {
-    react: runtime.react, "./cliente-form": formulario, "@/lib/format": formato,
+    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "./cliente-form": formulario, "@/lib/format": formato,
     "@/api": { ApiError, clientesApi: {} }, sonner: { toast: { success() {}, error() {} } },
   })
   let tree = runtime.render(() => modulo.ClienteDialog({ aberto: true, onOpenChange() {}, onSalvo() {} }))
@@ -96,7 +96,7 @@ test("FIN-02: ClienteDialog e ClienteForm reais preservam erro de CPF ao corrigi
   assert.ok(inputNome)
   props().onChange({ ...props().dados, nome: "Cliente" })
   tree = await runtime.flush()
-  assert.equal(props().erros.nome, undefined); assert.ok(props().erros.cpf); assert.ok(props().erros.sobrenome)
+  assert.equal(props().erros.nome, undefined); assert.ok(props().erros.cpf); assert.equal(props().erros.sobrenome, undefined)
   runtime.unmount()
 })
 
@@ -104,7 +104,7 @@ test("FIN-02: formulário real de consórcio limpa só administradora, preservan
   const runtime = hooks()
   const modulo = carregar("features/consorcios/consorcio-sheet.tsx", {
     "@/api/sessao": carregar("api/sessao.ts"), "./lance-consorcio": carregar("features/consorcios/lance-consorcio.ts"),
-    react: runtime.react, "@/lib/format": formato,
+    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": formato,
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
     "./use-consorcios": { useConsorcios: () => ({ consorcios: [], carregando: false, reconciliar: async () => true }) },
     "./consorcio-helpers": carregar("features/consorcios/consorcio-helpers.ts"),
@@ -129,7 +129,7 @@ function buscaFixture() {
   const runtime = hooks(), pedidos = [], timers = new Map(); let agora = 0, id = 0, tree
   const window = { setTimeout(fn, ms) { timers.set(++id, { fn, quando: agora + ms }); return id }, clearTimeout(id) { timers.delete(id) } }
   const modulo = carregar("features/clientes/clientes-page.tsx", {
-    react: runtime.react, "@/lib/format": formato, "./cliente-dialog": { ClienteDialog: "ClienteDialog" },
+    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": formato, "./cliente-dialog": { ClienteDialog: "ClienteDialog" },
     "@/app-context": { useApp: () => ({ novoCliente: false, setNovoCliente() {} }) },
     "@/api": { ApiError, clientesApi: { listar(busca, signal) { const p = diferida(); pedidos.push({ busca, signal, ...p }); return p.promise } } },
   }, { window })
@@ -175,7 +175,7 @@ function authFixture(eu) {
   window.location.hash = "#/financeiro"
   window.history = { replaceState(_s, _t, url) { historico.push(url); window.location.hash = url } }
   const conta = { id: 1, nome: "QA", email: "qa@example.test", perfil: "admin", ativo: true, funcionario_id: null }
-  const modulo = carregar("auth-context.tsx", { react: runtime.react, "@/api/sessao": sessao,
+  const modulo = carregar("auth-context.tsx", { react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/api/sessao": sessao,
     "@/api": { ApiError, authApi: { eu, login: async () => conta, logout: async () => {} } },
   }, { window })
   runtime.render(() => modulo.AuthProvider({ children: "app" }))

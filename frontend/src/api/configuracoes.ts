@@ -1,7 +1,8 @@
 import { api } from "./client"
 import type { ConfiguracoesDTO, ConfiguracoesEntrada } from "./tipos"
+import { validarRespostaConfiguracoes } from "./configuracoes-contrato"
 
 export const configuracoesApi = {
-  obter: (signal?: AbortSignal) => api.get<ConfiguracoesDTO>("/configuracoes", undefined, signal),
-  salvar: (dados: ConfiguracoesEntrada) => api.put<ConfiguracoesDTO>("/configuracoes", dados),
+  obter: async (signal?: AbortSignal) => validarRespostaConfiguracoes(await api.get<ConfiguracoesDTO>("/configuracoes", undefined, signal)),
+  salvar: async (dados: ConfiguracoesEntrada) => validarRespostaConfiguracoes(await api.put<ConfiguracoesDTO>("/configuracoes", dados)),
 }

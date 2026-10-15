@@ -650,7 +650,7 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 | `comercial.comissao_maxima` (%) | 10,00 | Teto da `comissao` do funcionário vendedor |
 | `comercial.venda_dias_retroativos` (dias, 0–365) | 30 | Quantos dias atrás a `data_venda` pode estar |
 | `comercial.venda_acrescimo_maximo` (%) | 20,00 | Quanto o `valor_venda` pode passar do preço do veículo |
-| `financeiro.prazo_primeira_parcela` (dias, 0–365) | 30 | Primeira parcela do financiamento: depois de hoje e até este prazo |
+| `financeiro.prazo_primeira_parcela` (dias, 1–365) | 30 | Primeira parcela do financiamento: depois de hoje e até este prazo. Card #129: mínimo de 1 dia autorizado pelo P.O.; PUT com zero retorna 422 |
 | `consorcio.lance_fixo_minimo` / `lance_fixo_maximo` (%) | 20,00 / 30,00 | Faixa que limita o percentual de lance fixo do grupo |
 | `consorcio.lance_embutido_maximo` (%) | 30,00 | Teto do lance embutido (vale o menor entre este e o do grupo) |
 

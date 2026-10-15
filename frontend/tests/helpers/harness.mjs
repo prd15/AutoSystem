@@ -52,6 +52,9 @@ export function carregar(arquivo, mocks = {}, globais = {}) {
   const require = nome => {
     if (Object.hasOwn(mocks, nome)) return mocks[nome]
     if (nome === "@/components/use-erros-formulario") return carregar("components/use-erros-formulario.ts", { react: mocks.react })
+    if (nome === "@/lib/validacoes-cadastro") return carregar("lib/validacoes-cadastro.ts")
+    if (nome === "@/api/configuracoes-contrato" || nome === "./configuracoes-contrato") return carregar("api/configuracoes-contrato.ts")
+    if (nome === "@/api/sessao") return carregar("api/sessao.ts")
     if (nome === "react/jsx-runtime") return { jsx, jsxs: jsx }
     if (nome.startsWith("@/components/") || nome.startsWith("@/features/") || nome === "lucide-react") return new Proxy({}, { get: (_, prop) => prop })
     throw new Error(`Import sem mock: ${nome}`)
