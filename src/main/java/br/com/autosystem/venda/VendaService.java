@@ -178,7 +178,7 @@ public class VendaService {
         BigDecimal valorVenda = dinheiro(req.valorVenda());
         validarDesconto(veiculo.getPreco(), valorVenda, forma);
         validarAcrescimoEData(veiculo.getPreco(), valorVenda, req.dataVenda());
-        Funcionario vendedor = vendedorDaVenda(req.vendedor(), alvo);
+        Funcionario vendedor = vendedorDaVenda(req.vendedor(), req.vendedorId(), alvo);
         Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
 
         if (forma == FormaPagamentoVenda.AVISTA
@@ -220,7 +220,7 @@ public class VendaService {
         validarDesconto(veiculo.getPreco(), valorVenda, FormaPagamentoVenda.FINANCIAMENTO);
         validarAcrescimoEData(veiculo.getPreco(), valorVenda, req.dataVenda());
         Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
-        Funcionario vendedor = vendedorDaVenda(req.vendedor(), alvo);
+        Funcionario vendedor = vendedorDaVenda(req.vendedor(), req.vendedorId(), alvo);
 
         // O cliente novo so e criado depois das regras do contrato, como no POST /api/vendas.
         Financiamento financiamento = financiamentoService.criarParaVenda(req.financiamento(), valorVenda, veiculo,
@@ -268,17 +268,21 @@ public class VendaService {
     }
 
     // Vendedor da venda: funcionario de cargo vendedor e status ativo. Vendedor logado e sempre ele
-    // proprio (se foi desligado, nao registra); admin/gerente informam o nome, que precisa resolver
-    // para exatamente um vendedor ativo (homonimos sao recusados: a venda nasceria no vendedor errado).
-    private Funcionario vendedorDaVenda(String nomeDoCorpo, EscopoVendas escopo) {
+    // proprio (se foi desligado, nao registra); admin/gerente informam o vendedor_id ou o nome, que
+    // precisa resolver para exatamente um vendedor ativo (com homonimos, so o vendedor_id resolve:
+    // pelo nome a venda poderia nascer no vendedor errado).
+    private Funcionario vendedorDaVenda(String nomeDoCorpo, Long idDoCorpo, EscopoVendas escopo) {
         if (!escopo.irrestrito()) {
             return funcionarioRepository.findById(escopo.funcionarioId())
                     .filter(f -> f.getCargo() == Cargo.VENDEDOR && f.getStatus() == StatusFuncionario.ATIVO)
                     .orElseThrow(() -> new ValidacaoException("vendedor", VENDEDOR_INVALIDO));
         }
-        return VendedorAtivo.porNome(
+        if (idDoCorpo == null && (nomeDoCorpo == null || nomeDoCorpo.isBlank())) {
+            throw new ValidacaoException("vendedor", "O vendedor é obrigatório");
+        }
+        return VendedorAtivo.porIdOuNome(
                 funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO),
-                nomeDoCorpo.trim(), VENDEDOR_INVALIDO);
+                idDoCorpo, nomeDoCorpo, VENDEDOR_INVALIDO);
     }
 
     // Regras do financiamento existente (store.ts:1025-1067), na ordem do front. Trava o contrato:

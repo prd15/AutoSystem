@@ -26,7 +26,7 @@ class FinanciamentoRequestValidationTest {
     private FinanciamentoRequest valido() {
         return new FinanciamentoRequest(1L, 2L, "Alan Ferreira", "Itaú", new BigDecimal("109500.00"),
                 new BigDecimal("25000.00"), new BigDecimal("84500.00"), 48, new BigDecimal("0.0189"),
-                LocalDate.of(2026, 10, 5), StatusFinanciamento.ATIVO);
+                LocalDate.of(2026, 10, 5), StatusFinanciamento.ATIVO, null);
     }
 
     @Test
@@ -37,7 +37,7 @@ class FinanciamentoRequestValidationTest {
     @Test
     void cadastroSemClienteVeiculoBancoEInicio_apontaCadaCampo() {
         var req = new FinanciamentoRequest(null, null, null, " ", new BigDecimal("109500.00"),
-                new BigDecimal("25000.00"), new BigDecimal("84500.00"), 48, new BigDecimal("0.0189"), null, null);
+                new BigDecimal("25000.00"), new BigDecimal("84500.00"), 48, new BigDecimal("0.0189"), null, null, null);
 
         assertThat(validator.validate(req))
                 .extracting(v -> v.getPropertyPath().toString())
@@ -48,7 +48,7 @@ class FinanciamentoRequestValidationTest {
     void taxaComMaisDeSeisCasas_geraViolacao() {
         var req = new FinanciamentoRequest(1L, 2L, null, "Itaú", new BigDecimal("109500.00"),
                 new BigDecimal("25000.00"), new BigDecimal("84500.00"), 48, new BigDecimal("0.0189001"),
-                LocalDate.of(2026, 10, 5), null);
+                LocalDate.of(2026, 10, 5), null, null);
 
         assertThat(validator.validate(req))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("taxaMensal"));

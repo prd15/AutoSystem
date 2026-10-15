@@ -131,7 +131,7 @@ class VendaServiceTest {
     // financiamento_id 5 quando a forma e financiamento (ver financiamentoAprovado), senao nenhum.
     private VendaRequest req(String valor, FormaPagamentoVenda forma) {
         return new VendaRequest(1L, 2L, null, "Alan Ferreira", new BigDecimal(valor),
-                LocalDate.of(2026, 9, 10), forma, forma == FormaPagamentoVenda.FINANCIAMENTO ? 5L : null, null);
+                LocalDate.of(2026, 9, 10), forma, forma == FormaPagamentoVenda.FINANCIAMENTO ? 5L : null, null, null);
     }
 
     // Contrato aprovado do mesmo cliente e veiculo, sem vendedor: usavel na venda.
@@ -322,7 +322,7 @@ class VendaServiceTest {
     void registrar_vendedorQueNaoEhVendedorAtivo_lancaValidacaoComAMensagemDoFront_eNaoSalva() {
         when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(veiculo(StatusVeiculo.DISPONIVEL)));
         var req = new VendaRequest(1L, 2L, null, "Fulano", new BigDecimal("95000.00"),
-                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null);
+                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null, null);
 
         ValidacaoException ex = catchThrowableOfType(() -> service.registrar(req), ValidacaoException.class);
         assertThat(ex.getCampos()).containsEntry("vendedor", "Selecione um vendedor ativo cadastrado.");
@@ -334,7 +334,7 @@ class VendaServiceTest {
         when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(veiculo(StatusVeiculo.DISPONIVEL)));
         var novo = new ClienteRequest("Bia", "52998224725", "34999990000", null);
         var req = new VendaRequest(1L, 2L, novo, "Alan Ferreira", new BigDecimal("95000.00"),
-                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null);
+                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null, null);
 
         ValidacaoException ex = catchThrowableOfType(() -> service.registrar(req), ValidacaoException.class);
         assertThat(ex.getCampos()).containsKey("cliente_id");

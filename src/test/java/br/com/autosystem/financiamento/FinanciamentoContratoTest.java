@@ -98,6 +98,7 @@ class FinanciamentoContratoTest extends IntegracaoTest {
         criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", "ativo", null))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ativo"))
+                .andExpect(jsonPath("$.vendedor_id").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.vendedor").value(org.hamcrest.Matchers.nullValue()));
     }
 

@@ -36,7 +36,7 @@ class RelogioDaValidacaoTest {
 
     private static VendaRequest vendaEm(LocalDate data) {
         return new VendaRequest(1L, 2L, null, "Alan Ferreira", new BigDecimal("95000.00"), data,
-                FormaPagamentoVenda.AVISTA, null, null);
+                FormaPagamentoVenda.AVISTA, null, null, null);
     }
 
     @Test
@@ -70,7 +70,7 @@ class RelogioDaValidacaoTest {
     void vendaComFinanciamento_usaOMesmoRelogio() {
         Validator validador = validadorCom(Clock.fixed(NOITE_EM_BRASILIA, Fuso.PADRAO));
         var corpo = new VendaComFinanciamentoRequest(1L, 2L, null, "Alan Ferreira", new BigDecimal("95000.00"),
-                AMANHA, null);
+                AMANHA, null, null);
 
         assertThat(validador.validate(corpo))
                 .extracting(v -> v.getPropertyPath().toString())

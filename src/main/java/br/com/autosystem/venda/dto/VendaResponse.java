@@ -11,10 +11,11 @@ import java.time.LocalDate;
 // front) e a diferenca (valor negociado - preco de tabela). Negativo = desconto, positivo = agio,
 // zero = venda no preco de tabela. Decisao b) do P.O. de 18/09/2026; a tela de Vendas mostra
 // "Desconto" quando o valor e negativo e "Acima da tabela" quando e positivo.
-// "vendedor" e o nome do funcionario vinculado (o banco guarda so o id).
+// "vendedor_id" e "vendedor" sao o id e o nome do funcionario vinculado; e o id que separa homonimos.
 public record VendaResponse(
         Long id,
         LocalDate dataVenda,
+        Long vendedorId,
         String vendedor,
         BigDecimal valorVenda,
         FormaPagamentoVenda formaPagamento,
@@ -36,6 +37,7 @@ public record VendaResponse(
         return new VendaResponse(
                 v.getId(),
                 v.getDataVenda(),
+                v.getVendedor().getId(),
                 v.getVendedor().getNome(),
                 v.getValorVenda(),
                 v.getFormaPagamento(),

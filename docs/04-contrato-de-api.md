@@ -94,7 +94,8 @@ para administrador ([15 — Operação em produção](15-operacao-em-producao.md
 **Filtra-vendedor:** quando o logado é `vendedor`, `GET /api/vendas` traz só as vendas dele e os
 indicadores (`vendas_no_mes`, `faturamento_mes`, mês anterior e a série mensal) contam só as
 dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. A venda guarda o
-vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o nome do funcionário.
+vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o id e o nome do funcionário
+(`vendedor_id`, `vendedor`).
 
 **Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações)
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
@@ -361,15 +362,15 @@ Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, m
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
 ```json
-{ "id": 3, "data_venda": "2026-09-07", "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
+{ "id": 3, "data_venda": "2026-09-07", "vendedor_id": 2, "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
   "forma_pagamento": "financiamento", "financiamento_id": 4, "consorcio_id": null,
   "veiculo": { "id": 1, "marca": "Honda", "modelo": "Civic EXL", "ano": 2021, "placa": "RKA2B31", "preco": 129900.00 },
   "cliente": { "id": 2, "nome": "Rodrigo Pacheco Lima" },
   "diferenca": 0.00, "criado_em": "2026-09-07" }
 ```
 
-`vendedor` é o nome do funcionário vinculado (o banco guarda só `vendedor_id`; renomear o
-funcionário reflete nas vendas dele).
+`vendedor_id` e `vendedor` são o id e o nome do funcionário vinculado (renomear o funcionário
+reflete nas vendas dele). É o id que identifica a pessoa: dois vendedores podem ter o mesmo nome.
 
 `diferenca` = `valor_venda` − `preco` de tabela: **negativo é desconto**, positivo é ágio e zero é
 venda no preço de tabela. A tela de Vendas usa o sinal para rotular "Desconto" ou "Acima da tabela".
@@ -394,7 +395,7 @@ Origem: `store.registrarVenda` (`store.ts:988`). Todos os perfis; o vendedor log
 em nome próprio. Corpo:
 
 ```json
-{ "veiculo_id": 1, "cliente_id": 2, "vendedor": "Alan Ferreira", "valor_venda": 129900.00,
+{ "veiculo_id": 1, "cliente_id": 2, "vendedor_id": 2, "valor_venda": 129900.00,
   "data_venda": "2026-09-07", "forma_pagamento": "financiamento", "financiamento_id": 4, "consorcio_id": null }
 ```
 
@@ -465,10 +466,22 @@ também em `POST /api/vendas/com-financiamento`), logo depois da regra de descon
 | Data da venda de no máximo N dias **atrás** | `comercial.venda_dias_retroativos` (**30**) | `422` `campos.data_venda` "A data da venda pode ser de no máximo 30 dias atrás (a partir de dd/MM/aaaa)." |
 
 **Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
-nome dele e o `vendedor` do corpo é ignorado — senão daria para registrar no nome de outra pessoa e
-transferir a comissão; se ele foi desligado, recebe o `422` de vendedor. Admin e gerente escolhem o
-vendedor pelo corpo, e o `vendedor_id` é resolvido pelo nome entre os vendedores ativos. Conta de
-vendedor sem funcionário vinculado recebe `403` antes de qualquer consulta:
+nome dele e o vendedor do corpo é ignorado (não precisa mandar) — senão daria para registrar no nome
+de outra pessoa e transferir a comissão; se ele foi desligado, recebe o `422` de vendedor. Admin e
+gerente escolhem o vendedor pelo corpo:
+
+- **`vendedor_id`** (recomendado): o `id` de `GET /api/funcionarios/vendedores-ativos`. Identifica a
+  pessoa mesmo entre homônimos e tem prioridade sobre o nome. Id que não é de vendedor ativo →
+  `422` `campos.vendedor_id` "Selecione um vendedor ativo cadastrado.".
+- **`vendedor`** (nome, aceito para compatibilidade): resolvido entre os vendedores ativos. Nome
+  inexistente → `422` `campos.vendedor` "Selecione um vendedor ativo cadastrado."; nome de mais de um
+  vendedor ativo → `422` `campos.vendedor` "Há mais de um vendedor ativo com este nome. Escolha o
+  vendedor na lista (vendedor_id).".
+- Nenhum dos dois → `422` `campos.vendedor` "O vendedor é obrigatório".
+
+Vale igual no `POST /api/vendas/com-financiamento`, no `POST /api/financiamentos` e no
+`POST`/`PUT /api/consorcios`. Conta de vendedor sem funcionário vinculado recebe `403` antes de
+qualquer consulta:
 
 ```json
 { "erro": "Sua conta não está vinculada a um funcionário, então não é possível registrar vendas." }
@@ -499,7 +512,7 @@ Origem: `store.registrarVendaComNovoFinanciamento` (`store.ts:1193`). Venda cria
 na hora. Todos os perfis; vendedor logado registra em nome próprio. Corpo:
 
 ```json
-{ "veiculo_id": 1, "cliente_id": 2, "vendedor": "Alan Ferreira", "valor_venda": 112000.00,
+{ "veiculo_id": 1, "cliente_id": 2, "vendedor_id": 2, "valor_venda": 112000.00,
   "data_venda": "2026-09-07",
   "financiamento": { "banco": "Itaú", "valor_veiculo": 112000.00, "entrada": 25000.00,
                      "parcelas": 48, "taxa_mensal": 0.0189, "inicio": "2026-10-05" } }
@@ -611,7 +624,9 @@ proteção contra erro de digitação, não regra de negócio, e não foram para
 
 Card C1 (implementado). Todas as rotas exigem **admin ou gerente** (matriz do B3). `data` é
 derivada: **`pago_em` quando pago, senão `vencimento`** (o back guarda os dois separados). Ao
-criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago).
+criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago). Cada lançamento traz o
+vendedor por id e por nome (`vendedor_id`, `vendedor`), nulos quando não há vendedor (lançamento
+manual).
 
 ### Lançamentos
 
@@ -623,7 +638,7 @@ criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago).
 | `PATCH` | `/api/lancamentos/{id}/quitar` | Corpo `{ "forma": "pix" }`; `status`=pago e, se estava vencido, `pago_em`=hoje (senão o vencimento). `404` · `422` `campos.forma` |
 | `DELETE` | `/api/lancamentos/{id}` | `204`; `404` "Lançamento não encontrado."; `409` "Este lançamento foi gerado por uma venda. Para removê-lo, a venda precisaria ser cancelada." quando `venda_id` != null |
 
-Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor}`.
+Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor_id, vendedor}`.
 `tipo` ∈ (`entrada`\|`saida`); `categoria` compatível com o tipo (entrada: `venda`, `oficina`,
 `financiamento`, `outros`; saída: `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`,
 `marketing`, `impostos`, `outros`) — senão `422` `campos.categoria`. `forma` obrigatória quando
@@ -648,8 +663,8 @@ Card C2 (implementado). **Admin e gerente** (matriz do B3). Lê os lançamentos 
 
 | Método | Rota | Notas |
 |---|---|---|
-| `GET` | `/api/comissoes?de=&ate=` | Comissões do período (sobre `data`) agrupadas pelo nome do vendedor (`"—"` quando não há vendedor), ordem `gerada` desc. Item `{vendedor, vendas, faturamento, gerada, paga, pendente, itens}` |
-| `POST` | `/api/comissoes/pagar` | Corpo `{ "vendedor": "Alan Ferreira", "forma": "pix" }`. Numa transação, **todas** as comissões pendentes do vendedor (qualquer período) viram pagas com a forma e `pago_em` = hoje. `200 { "total_pago": 1800.00 }` — `0.00` se não havia pendente. `422` `campos.vendedor` "Informe o vendedor." · `campos.forma` "Informe como foi pago." (ou forma fora da lista) |
+| `GET` | `/api/comissoes?de=&ate=` | Comissões do período (sobre `data`) agrupadas **pelo `vendedor_id`** (`"—"` e `vendedor_id: null` quando não há vendedor), ordem `gerada` desc. Item `{vendedor_id, vendedor, vendas, faturamento, gerada, paga, pendente, itens}`. Dois vendedores com o mesmo nome aparecem em grupos separados |
+| `POST` | `/api/comissoes/pagar` | Corpo `{ "vendedor_id": 2, "forma": "pix" }`. Numa transação, **todas** as comissões pendentes daquele vendedor (qualquer período) viram pagas com a forma e `pago_em` = hoje. `200 { "total_pago": 1800.00 }` — `0.00` se não havia pendente. O nome (`"vendedor": "Alan Ferreira"`) ainda é aceito no lugar do id quando é de um vendedor só; com homônimos → `422` `campos.vendedor` "Há mais de um vendedor com este nome. Informe o vendedor_id de quem vai receber.", e nada é pago. `422` `campos.vendedor` "Informe o vendedor." (sem id nem nome) · `campos.forma` "Informe como foi pago." (ou forma fora da lista) |
 
 `vendas` = quantidade de lançamentos de comissão; `faturamento` = soma do `valor_venda` das vendas
 ligadas; `gerada` = soma de todos; `paga`/`pendente` por status; `itens` no formato do
@@ -672,7 +687,11 @@ parcela = P·i / (1 − (1+i)^−n) (taxa 0 → P/n) com 2 casas; total = parcel
 
 Corpo do `POST`: `{cliente_id, veiculo_id, vendedor, banco, valor_veiculo, entrada, valor_financiado,
 parcelas, taxa_mensal, inicio, status}`. `taxa_mensal` é **fração mensal** (`0.0189` = 1,89% a.m.).
-`vendedor` é o nome (admin/gerente; precisa ser um vendedor ativo — `422` `campos.vendedor`) ou nulo.
+`vendedor_id` ou `vendedor` (nome) escolhe o vendedor (admin/gerente, mesmas regras da venda), ou
+nenhum dos dois para contrato sem vendedor. O vendedor logado registra sempre em nome próprio e
+precisa ser **vendedor ativo**: conta de vendedor ligada a funcionário de outro cargo (ou inativo) →
+`403` "Sua conta não é de um vendedor ativo, então não é possível registrar financiamentos em seu
+nome.".
 `status` inicial ∈ (`em_analise`\|`aprovado`\|`ativo`), padrão `em_analise`. Regras (`422` no campo,
 mensagens do front): "Informe um valor de veículo válido." · "A entrada deve ser menor que o valor
 do veículo." · "O valor financiado deve ser maior que zero." · "O valor financiado deve corresponder
@@ -686,7 +705,7 @@ com a venda → `422` `campos.inicio` "A data da primeira parcela deve ser depoi
 parcela deve ser em até 30 dias (até dd/MM/aaaa).".
 
 ```json
-{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor": "Patrícia Gomes", "banco": "Itaú",
+{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor_id": 1, "vendedor": "Patrícia Gomes", "banco": "Itaú",
   "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
   "taxa_mensal": 0.018900, "valor_parcela": 2693.56, "valor_total_financiamento": 129290.88,
   "inicio": "2026-09-05", "parcelas_pagas": 1, "status": "ativo",
@@ -696,6 +715,7 @@ parcela deve ser em até 30 dias (até dd/MM/aaaa).".
 
 A resposta traz os campos do contrato como o `store.ts` usa **e** `veiculo`/`cliente` embutidos
 (formato do `FinanciamentoDTO` de `frontend/src/api/tipos.ts`) — as duas formas do front atendidas.
+`vendedor_id` e `vendedor` são o id e o nome do vendedor do contrato, ou `null` quando não há.
 
 Simulação — corpo `{valor_veiculo, entrada, parcelas, taxa_mensal}`, mesmas validações (menos a do
 financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
@@ -724,8 +744,10 @@ Corpo: `{cliente_id, vendedor, administradora, grupo, valor_carta, parcelas, dat
 tipo_lance, valor_lance, percentual_lance}`. `status` inicial ∈ (`em_analise`\|`ativo`\|`contemplado`), padrão
 `em_analise`; no `PUT` aceita também `cancelado` (`encerrado` não se escolhe). `tipo_lance` ∈
 (`sem_lance`\|`livre`\|`fixo`\|`embutido`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
-`vendedor`: nome de um vendedor ativo (admin/gerente; obrigatório) — o vendedor logado é sempre ele
-mesmo. Regras (`422` no campo, mensagens da tela): "Selecione um cliente." · "Selecione um
+`vendedor_id` ou `vendedor` (nome): um vendedor ativo (admin/gerente; obrigatório, mesmas regras da
+venda) — na edição, o vendedor já ligado à cota continua valendo mesmo se foi desligado. O vendedor
+logado é sempre ele mesmo e precisa ser **vendedor ativo** (`403` "Sua conta não é de um vendedor
+ativo, então não é possível registrar consórcios em seu nome."). Regras (`422` no campo, mensagens da tela): "Selecione um cliente." · "Selecione um
 vendedor." · "Informe a administradora." · "Selecione um grupo de consórcio." · "Informe o valor da
 carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a quantidade de parcelas." ·
 "Informe a data de adesão." · "Informe o valor do lance.". `404` cliente.
@@ -774,7 +796,7 @@ parcela do plano continuam calculados sobre a carta cheia. Exemplo (grupo com fi
 embutidos, `credito_liquido` = R$ 90.000.
 
 ```json
-{ "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor": "Beatriz Ramos",
+{ "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor_id": 3, "vendedor": "Beatriz Ramos",
   "administradora": "AutoSystem Consórcios", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
   "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
   "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04", "status": "ativo",
@@ -782,6 +804,10 @@ embutidos, `credito_liquido` = R$ 90.000.
   "veiculo_id": null,
   "cliente": { "id": 5, "nome": "Letícia Barbosa Faria" } }
 ```
+
+`vendedor_id` e `vendedor` são o id e o nome do vendedor da cota, mesmo que ele tenha sido desligado.
+Com homônimos, é pelo id que a tela de edição sabe quem está na cota: devolver o mesmo `vendedor_id`
+no `PUT` mantém o vendedor.
 
 ## Paginação — decisão pendente
 

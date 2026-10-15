@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -144,7 +145,7 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
                         .content(corpoVenda(veiculoId, "Alan Ferreira")))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.vendedor")
-                        .value("H\u00e1 mais de um vendedor ativo com este nome. Selecione pelo identificador."));
+                        .value("H\u00e1 mais de um vendedor ativo com este nome. Escolha o vendedor na lista (vendedor_id)."));
     }
 
     // Nao existe regra de escopo em lancamentos, nem rota GET /api/lancamentos/{id}: o que barra o
@@ -332,5 +333,86 @@ class VendaEscopoVendedorContratoTest extends IntegracaoTest {
         venda.setValorVenda(new BigDecimal("95000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         return vendaRepository.save(venda);
+    }
+
+    // ---- vendedor pelo vendedor_id ----
+
+    private String corpoVendaPorId(Long veiculoId, Long vendedorId, String nome) {
+        return """
+                {"veiculo_id":%d,"cliente_id":%d,"vendedor_id":%d,%s"valor_venda":100000.00,
+                 "data_venda":"%s","forma_pagamento":"avista"}"""
+                .formatted(veiculoId, cliente.getId(), vendedorId, nome == null ? "" : "\"vendedor\":\"" + nome + "\",",
+                        LocalDate.now(clock));
+    }
+
+    // Com homonimos, o vendedor_id resolve o que o nome nao resolve.
+    @Test
+    void admin_comVendedorIdDeHomonimo_201NoVendedorCerto() throws Exception {
+        Funcionario outroAlan = vendedor("Alan Ferreira", "44444444444");
+        Long veiculoId = veiculoDisponivel("KKK0011").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("admin@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVendaPorId(veiculoId, outroAlan.getId(), null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.venda.vendedor_id").value(outroAlan.getId().intValue()))
+                .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"));
+
+        assertThat(jdbc.queryForObject("SELECT vendedor_id FROM vendas WHERE veiculo_id = ?", Long.class, veiculoId))
+                .isEqualTo(outroAlan.getId());
+    }
+
+    @Test
+    void admin_vendedorIdTemPrioridadeSobreONome() throws Exception {
+        Funcionario beatriz = funcionarioRepository.findAll().stream()
+                .filter(f -> f.getNome().equals("Beatriz Ramos")).findFirst().orElseThrow();
+        Long veiculoId = veiculoDisponivel("LLL0012").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("admin@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVendaPorId(veiculoId, beatriz.getId(), "Alan Ferreira")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.venda.vendedor").value("Beatriz Ramos"));
+    }
+
+    @Test
+    void admin_vendedorIdDeQuemNaoEVendedorAtivo_422NoCampoVendedorId() throws Exception {
+        Funcionario desligado = vendedor("Vendedor Desligado", "55555555555");
+        desligado.setStatus(StatusFuncionario.INATIVO);
+        funcionarioRepository.save(desligado);
+        Long veiculoId = veiculoDisponivel("MMM0013").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("admin@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpoVendaPorId(veiculoId, desligado.getId(), null)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor_id").value("Selecione um vendedor ativo cadastrado."));
+    }
+
+    @Test
+    void admin_semVendedorNemVendedorId_422() throws Exception {
+        Long veiculoId = veiculoDisponivel("NNN0014").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("admin@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"veiculo_id":%d,"cliente_id":%d,"valor_venda":100000.00,"data_venda":"%s",
+                                 "forma_pagamento":"avista"}""".formatted(veiculoId, cliente.getId(), LocalDate.now(clock))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor").value("O vendedor é obrigatório"));
+    }
+
+    // O vendedor logado registra em nome proprio e nao precisa mandar vendedor nem vendedor_id.
+    @Test
+    void vendedorLogado_semVendedorNoCorpo_201NoProprioNome() throws Exception {
+        Long veiculoId = veiculoDisponivel("PPP0015").getId();
+
+        mockMvc.perform(post("/api/vendas").session(login("alan@autosystem.com.br")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"veiculo_id":%d,"cliente_id":%d,"valor_venda":100000.00,"data_venda":"%s",
+                                 "forma_pagamento":"avista"}""".formatted(veiculoId, cliente.getId(), LocalDate.now(clock))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.venda.vendedor").value("Alan Ferreira"));
     }
 }

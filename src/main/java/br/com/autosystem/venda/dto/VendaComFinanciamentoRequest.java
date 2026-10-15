@@ -5,7 +5,6 @@ import br.com.autosystem.financiamento.dto.FinanciamentoDaVendaRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Size;
@@ -26,7 +25,8 @@ public record VendaComFinanciamentoRequest(
         @Valid
         ClienteRequest cliente,
 
-        @NotBlank(message = "O vendedor é obrigatório")
+        // Nome do vendedor (admin/gerente). Obrigatório quando não vem o vendedor_id; o vendedor
+        // logado registra sempre em nome próprio e não precisa mandar nenhum dos dois.
         @Size(max = 100, message = "O vendedor deve ter no máximo 100 caracteres")
         String vendedor,
 
@@ -41,6 +41,9 @@ public record VendaComFinanciamentoRequest(
 
         @NotNull(message = "Informe os dados do financiamento.")
         @Valid
-        FinanciamentoDaVendaRequest financiamento
+        FinanciamentoDaVendaRequest financiamento,
+
+        // Identifica o vendedor (admin/gerente), inclusive entre homonimos; tem prioridade sobre o nome.
+        Long vendedorId
 ) implements ClienteDaVenda.Corpo {
 }
