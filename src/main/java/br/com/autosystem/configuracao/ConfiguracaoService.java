@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Locale;
 
 @Service
 public class ConfiguracaoService {
@@ -32,9 +33,9 @@ public class ConfiguracaoService {
         c.setNome(dados.nome().trim());
         c.setCnpj(vazioParaNull(dados.cnpj()));
         c.setTelefone(vazioParaNull(dados.telefone()));
-        c.setEmail(vazioParaNull(dados.email()) == null ? null : dados.email().trim().toLowerCase());
+        c.setEmail(vazioParaNull(dados.email()) == null ? null : dados.email().trim().toLowerCase(Locale.ROOT));
         c.setCidade(vazioParaNull(dados.cidade()));
-        c.setUf(vazioParaNull(dados.uf()) == null ? null : dados.uf().trim().toUpperCase());
+        c.setUf(vazioParaNull(dados.uf()) == null ? null : dados.uf().trim().toUpperCase(Locale.ROOT));
 
         var comercial = req.comercial();
         c.setComissaoPadrao(comercial.comissaoPadrao().setScale(2, RoundingMode.HALF_UP));
@@ -95,6 +96,18 @@ public class ConfiguracaoService {
     @Transactional(readOnly = true)
     public BigDecimal limiteDesconto() {
         return carregar().getLimiteDesconto();
+    }
+
+    // Comissao com que um vendedor novo nasce quando o cadastro nao informa a dele (FuncionarioService).
+    @Transactional(readOnly = true)
+    public BigDecimal comissaoPadrao() {
+        return carregar().getComissaoPadrao();
+    }
+
+    // Dia do mes em que vence a comissao gerada pela venda (LancamentoService).
+    @Transactional(readOnly = true)
+    public int diaPagamentoComissao() {
+        return carregar().getDiaPagamentoComissao();
     }
 
     // Limites das decisoes do P.O., lidos a cada operacao (so o admin os altera, em PUT /api/configuracoes).

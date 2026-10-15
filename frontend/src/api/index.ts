@@ -1,4 +1,4 @@
-export { api, ApiError, EVENTO_SESSAO_INVALIDA } from "./client"
+export { api, ApiError, EVENTO_SESSAO_INVALIDA, EVENTO_PERMISSAO_NEGADA } from "./client"
 export * from "./tipos"
 export { authApi } from "./auth"
 export { configuracoesApi } from "./configuracoes"

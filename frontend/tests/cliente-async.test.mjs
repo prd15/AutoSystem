@@ -44,12 +44,12 @@ test("Cliente: 422 mantém ambos os campos não modificados e limpar um preserva
   f.runtime.unmount()
 })
 
-test("Cliente: tentativa mais recente vence resposta anterior fora de ordem", async () => {
-  const f = fixture(); await f.preencher(); const antigo = f.enviar(); await f.flush()
-  await f.mudar({ cpf: "111.444.777-35" }); const novo = f.enviar(); await f.flush()
-  f.pedidos[1].reject(new ApiError({ telefone: "Erro atual" })); await novo; await f.flush()
-  f.pedidos[0].reject(new ApiError({ cpf: "Erro antigo" }, 409)); await antigo; await f.flush()
-  assert.deepEqual(f.campos().erros, { telefone: "Erro atual" }); assert.deepEqual(f.eventos, ["erro"])
+test("Cliente: duplo envio síncrono ou após render não cria nova requisição", async () => {
+  const f = fixture(); await f.preencher(); const envio = f.enviar(); const duplicado = f.enviar(); await f.flush()
+  await f.mudar({ cpf: "111.444.777-35" }); await f.enviar(); await f.flush()
+  assert.equal(f.pedidos.length, 1)
+  f.pedidos[0].reject(new ApiError({ telefone: "Erro atual" })); await Promise.all([envio, duplicado]); await f.flush()
+  assert.equal(f.campos().erros.telefone, "Erro atual"); assert.deepEqual(f.eventos, ["erro"])
   f.runtime.unmount()
 })
 
@@ -72,12 +72,11 @@ test("Cliente: alterar e restaurar CPF, ou alterar sobrenome, invalida o erro do
   assert.deepEqual(f.campos().erros, {}); f.runtime.unmount()
 })
 
-test("Cliente: nova tentativa inválida libera o formulário e invalida finally e sucesso anteriores", async () => {
+test("Cliente: tentativa inválida durante envio não libera a trava", async () => {
   const f = fixture(); await f.preencher(); const anterior = f.enviar(); await f.flush()
-  assert.equal(f.botao().disabled, true)
   await f.mudar({ cpf: "" }); await f.enviar(); await f.flush()
-  assert.equal(f.botao().disabled, false); assert.ok(f.campos().erros.cpf)
-  f.pedidos[0].resolve({}); await anterior; await f.flush()
-  assert.equal(f.botao().disabled, false); assert.ok(f.campos().erros.cpf); assert.deepEqual(f.eventos, [])
+  assert.equal(f.botao().disabled, true); assert.equal(f.pedidos.length, 1)
+  f.pedidos[0].reject(new ApiError({ telefone: "Erro atual" })); await anterior; await f.flush()
+  assert.equal(f.botao().disabled, false); assert.equal(f.campos().erros.telefone, "Erro atual")
   f.runtime.unmount()
 })

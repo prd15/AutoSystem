@@ -4,7 +4,7 @@ export const ROTULO_STATUS = {
   em_analise: "Em análise", ativo: "Ativo", contemplado: "Contemplado",
   cancelado: "Cancelado", encerrado: "Encerrado",
 }
-export const ROTULO_TIPO_LANCE = { sem_lance: "Sem lance", livre: "Lance livre", fixo: "Lance fixo" }
+export const ROTULO_TIPO_LANCE = { sem_lance: "Sem lance", livre: "Lance livre", fixo: "Lance fixo", embutido: "Lance embutido" }
 export const STATUS_INICIAIS = ["em_analise", "ativo", "contemplado"] as const
 export const STATUS_EDITAVEIS = [...STATUS_INICIAIS, "cancelado"] as const
 export const PARCELAS = [36, 48, 60, 72, 80, 100, 120]
@@ -34,11 +34,13 @@ export function dinheiroDaMascara(valor: string) {
 
 // Lista explícita: nunca envia identidade, veículo ou valores calculados.
 export function entradaDaCota(cota: ConsorcioDTO, status: StatusConsorcioEditavel): ConsorcioEntrada {
+  if (cota.tipo_lance === "fixo" && cota.percentual_lance != null && !Number.isFinite(cota.percentual_lance)) throw new Error("Percentual inválido. Atualize a lista antes de alterar esta cota.")
   return {
     cliente_id: cota.cliente_id, vendedor: cota.vendedor,
     administradora: cota.administradora, grupo: cota.grupo,
     valor_carta: cota.valor_carta, parcelas: cota.parcelas,
     data_adesao: cota.data_adesao, status,
     tipo_lance: cota.tipo_lance, valor_lance: cota.valor_lance,
+    ...(cota.tipo_lance === "fixo" ? { percentual_lance: cota.percentual_lance } : {}),
   }
 }

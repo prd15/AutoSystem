@@ -51,7 +51,7 @@ BEGIN
     END IF;
 
     -- As quatro vendas e os veiculos vendidos sao os mesmos do front. Vem depois dos funcionarios
-    -- porque a venda guarda o vendedor por id (V11). Entram a vista; as duas financiadas ganham o
+    -- porque a venda guarda o vendedor por id (V11). Entram a vista; as tres financiadas ganham o
     -- contrato no bloco de financiamentos, que e semeado depois.
     IF NOT EXISTS (SELECT 1 FROM vendas) THEN
 
@@ -99,7 +99,7 @@ BEGIN
              venda_id, veiculo_id)
         SELECT 'entrada', 'venda', 'Venda ' || ve.marca || ' ' || ve.modelo,
                v.valor_venda, v.data_venda, v.data_venda, 'pago',
-               CASE WHEN ve.placa IN ('SDF4J77', 'HJK2Q45') THEN 'financiamento' ELSE 'pix' END,
+               CASE WHEN ve.placa IN ('SDF4J77', 'HJK2Q45', 'GTR3E18') THEN 'financiamento' ELSE 'pix' END,
                v.id, v.veiculo_id
         FROM vendas v
         JOIN veiculos ve ON ve.id = v.veiculo_id;
@@ -241,12 +241,13 @@ BEGIN
         JOIN veiculos v ON v.placa = d.placa
         LEFT JOIN funcionarios f ON f.nome = d.vendedor;
 
-        -- As duas vendas do seed pagas por financiamento (as mesmas cuja entrada no caixa tem forma
-        -- financiamento) passam a apontar para o contrato do proprio veiculo.
+        -- As tres vendas do seed pagas por financiamento (as mesmas cuja entrada no caixa tem forma
+        -- financiamento) passam a apontar para o contrato do proprio veiculo. Sem isso o HB20 ficava
+        -- vendido a vista com um contrato ativo que nenhuma venda usava.
         UPDATE vendas SET forma_pagamento = 'financiamento', financiamento_id = fi.id
         FROM financiamentos fi
         JOIN veiculos v ON v.id = fi.veiculo_id
-        WHERE fi.veiculo_id = vendas.veiculo_id AND v.placa IN ('SDF4J77', 'HJK2Q45');
+        WHERE fi.veiculo_id = vendas.veiculo_id AND v.placa IN ('SDF4J77', 'HJK2Q45', 'GTR3E18');
 
     END IF;
 

@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -211,5 +212,102 @@ class LancamentoContratoTest extends IntegracaoTest {
         venda.setValorVenda(new BigDecimal("100000.00"));
         venda.setDataVenda(LocalDate.of(2026, 9, 10));
         return vendaRepository.save(venda).getId();
+    }
+
+    // ---- situacao, datas e quitacao ----
+
+    private Long lancamentoDeVenda(StatusLancamento status) {
+        Lancamento l = new Lancamento();
+        l.setTipo(TipoLancamento.ENTRADA);
+        l.setCategoria(CategoriaLancamento.VENDA);
+        l.setDescricao("Venda Honda Civic");
+        l.setValor(new BigDecimal("100000.00"));
+        l.setVencimento(LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO));
+        l.setStatus(status);
+        if (status == StatusLancamento.PAGO) {
+            l.setPagoEm(l.getVencimento());
+            l.setForma(FormaPagamento.PIX);
+        }
+        l.setVendaId(seedVenda());
+        return lancamentoRepository.save(l).getId();
+    }
+
+    private String hoje() {
+        return LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).toString();
+    }
+
+    // Antes passava: no gerado por venda a regra "pago tem forma" nao rodava.
+    @Test
+    void put_geradoPorVenda_pagoSemForma_422() throws Exception {
+        Long id = lancamentoDeVenda(StatusLancamento.PENDENTE);
+
+        mockMvc.perform(put("/api/lancamentos/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo("entrada", "venda", "Venda", "1.00", hoje(), "pago", null)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.forma").value("Informe como foi pago."));
+
+        assertThat(lancamentoRepository.findById(id).orElseThrow().getStatus()).isEqualTo(StatusLancamento.PENDENTE);
+    }
+
+    @Test
+    void post_dataAntesDe2000_422() throws Exception {
+        mockMvc.perform(post("/api/lancamentos").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo("saida", "impostos", "Impostos", "100.00", "0202-09-20", "pendente", null)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.data").value("A data deve ser a partir de 01/01/2000."));
+    }
+
+    @Test
+    void post_pagoComDataFutura_422_masPendenteFuturoPode() throws Exception {
+        String amanha = LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).plusDays(1).toString();
+
+        mockMvc.perform(post("/api/lancamentos").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo("saida", "impostos", "Impostos", "100.00", amanha, "pago", "pix")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.data").value("Um lançamento pago não pode ter data futura."));
+        mockMvc.perform(post("/api/lancamentos").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo("saida", "impostos", "Impostos", "100.00", amanha, "pendente", null)))
+                .andExpect(status().isCreated());
+    }
+
+    // Pagamento adiantado: o dinheiro saiu hoje, entao pago_em e hoje (e nao o vencimento futuro).
+    @Test
+    void quitar_adiantado_pagaHoje() throws Exception {
+        long id = criar("saida", "impostos", "IPVA", "4620.00", "2999-01-01", "pendente", null);
+
+        mockMvc.perform(patch("/api/lancamentos/{id}/quitar", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"forma":"pix"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(hoje()));
+
+        Lancamento l = lancamentoRepository.findById(id).orElseThrow();
+        assertThat(l.getPagoEm().toString()).isEqualTo(hoje());
+        assertThat(l.getVencimento()).isEqualTo(LocalDate.of(2999, 1, 1));   // o vencimento nao muda
+    }
+
+    @Test
+    void quitar_jaPago_409_eNadaMuda() throws Exception {
+        long id = criar("saida", "impostos", "Impostos", "100.00", "2026-08-31", "pago", "pix");
+
+        mockMvc.perform(patch("/api/lancamentos/{id}/quitar", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"forma":"boleto"}"""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Este lançamento já está pago."));
+
+        Lancamento l = lancamentoRepository.findById(id).orElseThrow();
+        assertThat(l.getForma()).isEqualTo(FormaPagamento.PIX);
+        assertThat(l.getPagoEm()).isEqualTo(LocalDate.of(2026, 8, 31));
+    }
+
+    @Test
+    void post_comVeiculoInexistente_404() throws Exception {
+        mockMvc.perform(post("/api/lancamentos").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tipo":"saida","categoria":"oficina","descricao":"Revisão","valor":350.00,"data":"%s",
+                                 "status":"pendente","forma":null,"veiculo_id":99999}""".formatted(hoje())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Veículo não encontrado."));
     }
 }

@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useState } from "react"
+import { useLimitesCadastro } from "@/components/use-limites-cadastro"
+import { erroNome, erroComissao } from "@/lib/validacoes-cadastro"
+import { useErrosFormulario } from "@/components/use-erros-formulario"
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   BadgePercent,
   BriefcaseBusiness,
@@ -28,6 +32,7 @@ import {
 } from "@/api"
 import { useAuth } from "@/auth-context"
 import { EmptyState } from "@/components/empty-state"
+import { Field } from "@/components/field"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -55,6 +60,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { mascaraCPF, mascaraTelefone } from "@/lib/format"
+import { GerenciarAcessoDialog } from "./gerenciar-acesso-dialog"
+import { RedefinirSenhaDialog } from "./redefinir-senha-dialog"
+import { podeGerenciarAcesso } from "./use-operacao-acesso"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 const ROTULO_CARGO: Record<CargoFuncionario, string> = {
   gerente: "Gerente",
@@ -66,9 +75,9 @@ const ROTULO_CARGO: Record<CargoFuncionario, string> = {
 
 type ErrosCampos = Record<string, string>
 
-function ErroCampo({ mensagem }: { mensagem?: string }) {
+function ErroCampo({ mensagem, id }: { mensagem?: string; id?: string }) {
   return mensagem ? (
-    <p className="text-destructive text-[11.5px]">{mensagem}</p>
+    <p id={id} role="alert" className="text-destructive text-[11.5px]">{mensagem}</p>
   ) : null
 }
 
@@ -94,14 +103,6 @@ function dataBR(data: string) {
 
 function percentual(valor: number) {
   return `${valor.toFixed(2).replace(".", ",")}%`
-}
-
-function somenteLetras(valor: string) {
-  return valor.replace(/[^\p{L}\s]/gu, "").replace(/\s{2,}/g, " ")
-}
-
-function nomeValido(valor: string) {
-  return /^[\p{L}]+(?:\s+[\p{L}]+)*$/u.test(valor.trim())
 }
 
 function cpfValido(valor: string) {
@@ -204,13 +205,15 @@ export function FuncionariosPage() {
   const [senhaInicial, setSenhaInicial] = useState("")
   const [confirmarSenhaInicial, setConfirmarSenhaInicial] =
     useState("")
-  const [errosCadastro, setErrosCadastro] = useState<ErrosCampos>({})
+  const [errosCadastro, setErrosCadastro] = useErrosFormulario({ nome: `${nome} ${sobrenome}`, cpf, telefone, email, cargo, comissao, status: statusNovo, data_admissao: dataAdmissao, perfil: perfilAcesso, senha: senhaInicial, confirmar_senha: confirmarSenhaInicial })
   const [salvandoCadastro, setSalvandoCadastro] = useState(false)
 
   const [funcionarioSelecionado, setFuncionarioSelecionado] =
     useState<FuncionarioDTO | null>(null)
 
   const [editando, setEditando] = useState(false)
+  const [gerenciamento, setGerenciamento] = useState<"acesso" | "senha" | null>(null)
+  const [confirmarStatus, setConfirmarStatus] = useState(false)
 
   const [nomeEdicao, setNomeEdicao] = useState("")
   const [sobrenomeEdicao, setSobrenomeEdicao] = useState("")
@@ -224,7 +227,12 @@ export function FuncionariosPage() {
     useState<StatusFuncionario>("ativo")
   const [dataAdmissaoEdicao, setDataAdmissaoEdicao] =
     useState("")
-  const [errosEdicao, setErrosEdicao] = useState<ErrosCampos>({})
+  const [errosEdicao, setErrosEdicao] = useErrosFormulario({ nome: `${nomeEdicao} ${sobrenomeEdicao}`, cpf: cpfEdicao, telefone: telefoneEdicao, email: emailEdicao, cargo: cargoEdicao, comissao: comissaoEdicao, status: statusEdicao, data_admissao: dataAdmissaoEdicao })
+  const limites = useLimitesCadastro(aberto || editando)
+  const travaCadastro = useRef(false)
+  const travaEdicao = useRef(false)
+  const ativo = useRef(true)
+  useEffect(() => { ativo.current = true; return () => { ativo.current = false } }, [])
   const [salvandoEdicao, setSalvandoEdicao] = useState(false)
   const [alterandoStatus, setAlterandoStatus] = useState(false)
 
@@ -408,18 +416,23 @@ export function FuncionariosPage() {
     event: React.FormEvent
   ) => {
     event.preventDefault()
-    if (salvandoCadastro) return
-    setErrosCadastro({})
+    if (travaCadastro.current || !limites.dados) return
+    const origem = geracaoDaSessao()
+    const vigente = () => ativo.current && pertenceASessaoAtual(origem)
 
     const percentualComissao =
       cargo === "vendedor"
         ? Number(comissao.replace(",", "."))
         : 0
+    const mensagemNome = erroNome([nome.trim(), sobrenome.trim()].filter(Boolean).join(" "))
+    const mensagemComissao = erroComissao(percentualComissao, limites.dados.comercial.comissao_maxima)
+    if (mensagemNome || mensagemComissao) {
+      setErrosCadastro(atuais => ({ ...atuais, ...(mensagemNome ? { nome: mensagemNome } : {}), ...(mensagemComissao ? { comissao: mensagemComissao } : {}) }))
+      return
+    }
     const comissaoNegativa = percentualComissao < 0
 
     if (
-      !nomeValido(nome) ||
-      !nomeValido(sobrenome) ||
       !cpf.trim() ||
       !telefone.trim() ||
       !dataAdmissao ||
@@ -427,9 +440,9 @@ export function FuncionariosPage() {
       comissaoNegativa
     ) {
       if (comissaoNegativa) {
-        setErrosCadastro({
+        setErrosCadastro(atuais => ({ ...atuais,
           comissao: "A comissão não pode ser negativa.",
-        })
+        }))
       }
 
       toast.error(
@@ -440,7 +453,7 @@ export function FuncionariosPage() {
     }
 
     if (!cpfValido(cpf)) {
-      setErrosCadastro({ cpf: "CPF inválido. Confira os dígitos." })
+      setErrosCadastro(atuais => ({ ...atuais, cpf: "CPF inválido. Confira os dígitos." }))
       toast.error("CPF inválido. Confira os dígitos.")
       return
     }
@@ -472,7 +485,7 @@ export function FuncionariosPage() {
 
       if (senhaInicial !== confirmarSenhaInicial) {
         const mensagem = "A confirmação da senha inicial não confere."
-        setErrosCadastro({ confirmar_senha: mensagem })
+        setErrosCadastro(atuais => ({ ...atuais, confirmar_senha: mensagem }))
         toast.error(mensagem)
 
         return
@@ -480,7 +493,7 @@ export function FuncionariosPage() {
     }
 
     const dados: FuncionarioEntrada = {
-      nome: `${nome.trim()} ${sobrenome.trim()}`,
+      nome: [nome.trim(), sobrenome.trim()].filter(Boolean).join(" "),
       cpf: cpf.trim(),
       telefone: telefone.trim(),
       email: emailCorporativo(email) || null,
@@ -490,10 +503,12 @@ export function FuncionariosPage() {
       data_admissao: dataAdmissao,
     }
 
+    travaCadastro.current = true
     setSalvandoCadastro(true)
 
     try {
       const funcionario = await funcionariosApi.criar(dados)
+      if (!vigente()) return
 
       if (criarAcesso) {
         try {
@@ -504,10 +519,12 @@ export function FuncionariosPage() {
             ativo: statusNovo === "ativo",
           })
 
+          if (!vigente()) return
           toast.success("Funcionário e acesso cadastrados", {
             description: `${funcionario.nome} já pode entrar no AutoSystem.`,
           })
         } catch (erroAcesso) {
+          if (!vigente()) return
           toast.error("Funcionário cadastrado, mas o acesso não foi criado.", {
             description: mensagemDoErro(
               erroAcesso,
@@ -529,10 +546,12 @@ export function FuncionariosPage() {
       setAberto(false)
       recarregar()
     } catch (erro) {
-      if (erro instanceof ApiError) setErrosCadastro(erro.campos)
+      if (!vigente()) return
+      if (erro instanceof ApiError) setErrosCadastro(atuais => ({ ...atuais, ...erro.campos }))
       toast.error(mensagemDoErro(erro, "Não foi possível cadastrar o funcionário."))
     } finally {
-      setSalvandoCadastro(false)
+      travaCadastro.current = false
+      if (vigente()) setSalvandoCadastro(false)
     }
   }
 
@@ -560,6 +579,8 @@ export function FuncionariosPage() {
   }
 
   const fecharFuncionario = () => {
+    setGerenciamento(null)
+    setConfirmarStatus(false)
     setFuncionarioSelecionado(null)
     setEditando(false)
   }
@@ -569,10 +590,11 @@ export function FuncionariosPage() {
   ) => {
     event.preventDefault()
 
-    if (!funcionarioSelecionado || salvandoEdicao) {
+    if (!funcionarioSelecionado || travaEdicao.current || !limites.dados) {
       return
     }
-    setErrosEdicao({})
+    const origem = geracaoDaSessao()
+    const vigente = () => ativo.current && pertenceASessaoAtual(origem)
 
     const percentualComissao =
       cargoEdicao === "vendedor"
@@ -580,11 +602,15 @@ export function FuncionariosPage() {
             comissaoEdicao.replace(",", ".")
           )
         : 0
+    const mensagemNome = erroNome([nomeEdicao.trim(), sobrenomeEdicao.trim()].filter(Boolean).join(" "))
+    const mensagemComissao = erroComissao(percentualComissao, limites.dados.comercial.comissao_maxima, funcionarioSelecionado.comissao)
+    if (mensagemNome || mensagemComissao) {
+      setErrosEdicao(atuais => ({ ...atuais, ...(mensagemNome ? { nome: mensagemNome } : {}), ...(mensagemComissao ? { comissao: mensagemComissao } : {}) }))
+      return
+    }
     const comissaoNegativa = percentualComissao < 0
 
     if (
-      !nomeValido(nomeEdicao) ||
-      (sobrenomeEdicao.trim() !== "" && !nomeValido(sobrenomeEdicao)) ||
       !cpfEdicao.trim() ||
       !telefoneEdicao.trim() ||
       !dataAdmissaoEdicao ||
@@ -592,9 +618,9 @@ export function FuncionariosPage() {
       comissaoNegativa
     ) {
       if (comissaoNegativa) {
-        setErrosEdicao({
+        setErrosEdicao(atuais => ({ ...atuais,
           comissao: "A comissão não pode ser negativa.",
-        })
+        }))
       }
 
       toast.error(
@@ -604,8 +630,8 @@ export function FuncionariosPage() {
       return
     }
 
-    if (!cpfValido(cpfEdicao)) {
-      setErrosEdicao({ cpf: "CPF inválido. Confira os dígitos." })
+    if (cpfEdicao.replace(/\D/g, "") !== funcionarioSelecionado.cpf.replace(/\D/g, "") && !cpfValido(cpfEdicao)) {
+      setErrosEdicao(atuais => ({ ...atuais, cpf: "CPF inválido. Confira os dígitos." }))
       toast.error("CPF inválido. Confira os dígitos.")
       return
     }
@@ -614,6 +640,7 @@ export function FuncionariosPage() {
     const nomeCompleto = [nomeEdicao.trim(), sobrenomeEdicao.trim()]
       .filter(Boolean)
       .join(" ")
+    travaEdicao.current = true
     setSalvandoEdicao(true)
 
     try {
@@ -628,6 +655,7 @@ export function FuncionariosPage() {
         data_admissao: dataAdmissaoEdicao,
       })
 
+      if (!vigente()) return
       setFuncionarioSelecionado((atual) =>
         atual?.id === atualizado.id ? atualizado : atual
       )
@@ -637,10 +665,12 @@ export function FuncionariosPage() {
       })
       recarregar()
     } catch (erro) {
-      if (erro instanceof ApiError) setErrosEdicao(erro.campos)
+      if (!vigente()) return
+      if (erro instanceof ApiError) setErrosEdicao(atuais => ({ ...atuais, ...erro.campos }))
       toast.error(mensagemDoErro(erro, "Não foi possível atualizar o funcionário."))
     } finally {
-      setSalvandoEdicao(false)
+      travaEdicao.current = false
+      if (vigente()) setSalvandoEdicao(false)
     }
   }
 
@@ -676,11 +706,11 @@ export function FuncionariosPage() {
 
       if (novoStatus === "ativo") {
         toast.success("Funcionário ativado", {
-          description: `${funcionario.nome} está ativo novamente.`,
+          description: `${funcionario.nome} está ativo novamente. O acesso não foi reativado automaticamente.`,
         })
       } else {
         toast.success("Funcionário inativado", {
-          description: `${funcionario.nome} não aparecerá em novas vendas enquanto estiver inativo.`,
+          description: `${funcionario.nome} não aparecerá em novas vendas. Sua conta de login também foi desativada.`,
         })
       }
 
@@ -1112,30 +1142,30 @@ export function FuncionariosPage() {
             onSubmit={cadastrarFuncionario}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="scroll-mac flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            <div className="px-6" role="status">{limites.dados ? `Teto vigente de comissão: ${percentual(limites.dados.comercial.comissao_maxima)}. Comissões históricas inalteradas são preservadas.` : limites.erro ?? "Consultando limites administrativos..."}{limites.erro && <Button type="button" onClick={limites.recarregar}>Tentar novamente</Button>}</div>
+            <fieldset disabled={salvandoCadastro} className="scroll-mac min-w-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="nome-funcionario">Nome</Label>
                   <Input
-                    id="nome-funcionario"
+                    id="nome-funcionario" aria-invalid={Boolean(errosCadastro.nome)} aria-describedby={errosCadastro.nome ? "nome-funcionario-erro" : undefined}
                     value={nome}
-                    onChange={(event) => setNome(somenteLetras(event.target.value))}
+                    onChange={(event) => setNome(event.target.value)}
                     placeholder="Nome"
                     autoComplete="given-name"
                     required
                   />
-                  <ErroCampo mensagem={errosCadastro.nome} />
+                  <ErroCampo id="nome-funcionario-erro" mensagem={errosCadastro.nome} />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="sobrenome-funcionario">Sobrenome</Label>
+                  <Label htmlFor="sobrenome-funcionario">Sobrenome (opcional)</Label>
                   <Input
                     id="sobrenome-funcionario"
                     value={sobrenome}
-                    onChange={(event) => setSobrenome(somenteLetras(event.target.value))}
+                    onChange={(event) => setSobrenome(event.target.value)}
                     placeholder="Sobrenome"
                     autoComplete="family-name"
-                    required
                   />
                 </div>
               </div>
@@ -1146,7 +1176,7 @@ export function FuncionariosPage() {
                 </Label>
 
                 <Input
-                  id="cpf-funcionario"
+                  id="cpf-funcionario" aria-invalid={Boolean(errosCadastro.cpf)} aria-describedby={errosCadastro.cpf ? "cpf-funcionario-erro" : undefined}
                   value={cpf}
                   onChange={(event) =>
                     setCpf(mascaraCPF(event.target.value))
@@ -1156,7 +1186,7 @@ export function FuncionariosPage() {
                   autoComplete="off"
                   required
                 />
-                <ErroCampo mensagem={errosCadastro.cpf} />
+                <ErroCampo id="cpf-funcionario-erro" mensagem={errosCadastro.cpf} />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1166,7 +1196,7 @@ export function FuncionariosPage() {
                   </Label>
 
                   <Input
-                    id="telefone-funcionario"
+                    id="telefone-funcionario" aria-invalid={Boolean(errosCadastro.telefone)} aria-describedby={errosCadastro.telefone ? "telefone-funcionario-erro" : undefined}
                     value={telefone}
                     onChange={(event) =>
                       setTelefone(mascaraTelefone(event.target.value))
@@ -1176,16 +1206,13 @@ export function FuncionariosPage() {
                     autoComplete="tel"
                     required
                   />
-                  <ErroCampo mensagem={errosCadastro.telefone} />
+                  <ErroCampo id="telefone-funcionario-erro" mensagem={errosCadastro.telefone} />
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="data-admissao">
-                    Data de admissão
-                  </Label>
-
+                <Field id="data-admissao" label="Data de admissão" erro={errosCadastro.data_admissao}>
+                  {props => (
                   <Input
-                    id="data-admissao"
+                    {...props}
                     type="date"
                     value={dataAdmissao}
                     onChange={(event) =>
@@ -1195,8 +1222,8 @@ export function FuncionariosPage() {
                     }
                     required
                   />
-                  <ErroCampo mensagem={errosCadastro.data_admissao} />
-                </div>
+                  )}
+                </Field>
               </div>
 
               <div className="space-y-2">
@@ -1210,7 +1237,7 @@ export function FuncionariosPage() {
 
                 <div className="flex">
                   <Input
-                    id="email-funcionario"
+                    id="email-funcionario" aria-invalid={Boolean(errosCadastro.email)} aria-describedby={errosCadastro.email ? "email-funcionario-erro" : undefined}
                     type="text"
                     value={email}
                     onChange={(event) =>
@@ -1224,7 +1251,7 @@ export function FuncionariosPage() {
                     {DOMINIO_EMAIL}
                   </div>
                 </div>
-                <ErroCampo mensagem={errosCadastro.email} />
+                <ErroCampo id="email-funcionario-erro" mensagem={errosCadastro.email} />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1267,7 +1294,7 @@ export function FuncionariosPage() {
                       </SelectItem>
                     </SelectContent>
                   </Select>
-                  <ErroCampo mensagem={errosCadastro.cargo} />
+                  <ErroCampo id="cargo-funcionario-erro" mensagem={errosCadastro.cargo} />
                 </div>
 
                 <div className="space-y-2">
@@ -1276,7 +1303,7 @@ export function FuncionariosPage() {
                   </Label>
 
                   <Input
-                    id="comissao-funcionario"
+                    id="comissao-funcionario" aria-invalid={Boolean(errosCadastro.comissao)} aria-describedby={errosCadastro.comissao ? "comissao-funcionario-erro" : undefined}
                     inputMode="decimal"
                     value={comissao}
                     onChange={(event) => {
@@ -1299,7 +1326,7 @@ export function FuncionariosPage() {
                       ? "Percentual aplicado sobre as vendas realizadas."
                       : "Este cargo não utiliza comissão de venda."}
                   </p>
-                  <ErroCampo mensagem={errosCadastro.comissao} />
+                  <ErroCampo id="comissao-funcionario-erro" mensagem={errosCadastro.comissao} />
                 </div>
               </div>
 
@@ -1330,7 +1357,7 @@ export function FuncionariosPage() {
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <ErroCampo mensagem={errosCadastro.status} />
+                <ErroCampo id="status-funcionario-erro" mensagem={errosCadastro.status} />
               </div>
 
               <div className="rounded-xl border border-dashed p-4">
@@ -1442,7 +1469,7 @@ export function FuncionariosPage() {
                             {DOMINIO_EMAIL}
                           </div>
                         </div>
-                        <ErroCampo mensagem={errosCadastro.email} />
+                        <ErroCampo id="email-funcionario-erro" mensagem={errosCadastro.email} />
 
                         <p className="text-muted-foreground text-[11.5px]">
                           O domínio {DOMINIO_EMAIL} é preenchido automaticamente.
@@ -1498,7 +1525,7 @@ export function FuncionariosPage() {
                   )}
                 </div>
               </div>
-            </div>
+            </fieldset>
 
             <SheetFooter className="flex-row items-center justify-end gap-2 border-t px-6 py-4">
               <Button
@@ -1513,7 +1540,7 @@ export function FuncionariosPage() {
                 Cancelar
               </Button>
 
-              <Button type="submit" disabled={salvandoCadastro}>
+              <Button type="submit" disabled={salvandoCadastro || !limites.dados}>
                 <Plus className="size-4" />
                 {salvandoCadastro ? "Cadastrando..." : "Cadastrar funcionário"}
               </Button>
@@ -1569,19 +1596,20 @@ export function FuncionariosPage() {
                   onSubmit={salvarEdicao}
                   className="flex min-h-0 flex-1 flex-col"
                 >
-                  <div className="scroll-mac flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            <div className="px-6" role="status">{limites.dados ? `Teto vigente de comissão: ${percentual(limites.dados.comercial.comissao_maxima)}. Comissões históricas inalteradas são preservadas.` : limites.erro ?? "Consultando limites administrativos..."}{limites.erro && <Button type="button" onClick={limites.recarregar}>Tentar novamente</Button>}</div>
+                  <fieldset disabled={salvandoEdicao} className="scroll-mac min-w-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
                         <Label htmlFor="nome-edicao">Nome</Label>
                         <Input
-                          id="nome-edicao"
+                          id="nome-edicao" aria-invalid={Boolean(errosEdicao.nome)} aria-describedby={errosEdicao.nome ? "nome-edicao-erro" : undefined}
                           value={nomeEdicao}
-                          onChange={(event) => setNomeEdicao(somenteLetras(event.target.value))}
+                          onChange={(event) => setNomeEdicao(event.target.value)}
                           placeholder="Nome"
                           autoComplete="given-name"
                           required
                         />
-                        <ErroCampo mensagem={errosEdicao.nome} />
+                        <ErroCampo id="nome-edicao-erro" mensagem={errosEdicao.nome} />
                       </div>
 
                       <div className="space-y-2">
@@ -1589,7 +1617,7 @@ export function FuncionariosPage() {
                         <Input
                           id="sobrenome-edicao"
                           value={sobrenomeEdicao}
-                          onChange={(event) => setSobrenomeEdicao(somenteLetras(event.target.value))}
+                          onChange={(event) => setSobrenomeEdicao(event.target.value)}
                           placeholder="Sobrenome"
                           autoComplete="family-name"
                         />
@@ -1602,7 +1630,7 @@ export function FuncionariosPage() {
                       </Label>
 
                       <Input
-                        id="cpf-edicao"
+                        id="cpf-edicao" aria-invalid={Boolean(errosEdicao.cpf)} aria-describedby={errosEdicao.cpf ? "cpf-edicao-erro" : undefined}
                         value={cpfEdicao}
                         onChange={(event) =>
                           setCpfEdicao(
@@ -1611,7 +1639,7 @@ export function FuncionariosPage() {
                         }
                         required
                       />
-                      <ErroCampo mensagem={errosEdicao.cpf} />
+                      <ErroCampo id="cpf-edicao-erro" mensagem={errosEdicao.cpf} />
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1621,7 +1649,7 @@ export function FuncionariosPage() {
                         </Label>
 
                         <Input
-                          id="telefone-edicao"
+                          id="telefone-edicao" aria-invalid={Boolean(errosEdicao.telefone)} aria-describedby={errosEdicao.telefone ? "telefone-edicao-erro" : undefined}
                           value={telefoneEdicao}
                           onChange={(event) =>
                             setTelefoneEdicao(
@@ -1633,16 +1661,13 @@ export function FuncionariosPage() {
                           autoComplete="tel"
                           required
                         />
-                        <ErroCampo mensagem={errosEdicao.telefone} />
+                        <ErroCampo id="telefone-edicao-erro" mensagem={errosEdicao.telefone} />
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="admissao-edicao">
-                          Data de admissão
-                        </Label>
-
+                      <Field id="admissao-edicao" label="Data de admissão" erro={errosEdicao.data_admissao}>
+                        {props => (
                         <Input
-                          id="admissao-edicao"
+                          {...props}
                           type="date"
                           value={
                             dataAdmissaoEdicao
@@ -1654,8 +1679,8 @@ export function FuncionariosPage() {
                           }
                           required
                         />
-                        <ErroCampo mensagem={errosEdicao.data_admissao} />
-                      </div>
+                        )}
+                      </Field>
                     </div>
 
                     <div className="space-y-2">
@@ -1669,7 +1694,7 @@ export function FuncionariosPage() {
 
                       <div className="flex">
                         <Input
-                          id="email-edicao"
+                          id="email-edicao" aria-invalid={Boolean(errosEdicao.email)} aria-describedby={errosEdicao.email ? "email-edicao-erro" : undefined}
                           type="text"
                           value={emailEdicao}
                           onChange={(event) =>
@@ -1685,7 +1710,7 @@ export function FuncionariosPage() {
                           {DOMINIO_EMAIL}
                         </div>
                       </div>
-                      <ErroCampo mensagem={errosEdicao.email} />
+                      <ErroCampo id="email-edicao-erro" mensagem={errosEdicao.email} />
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1728,7 +1753,7 @@ export function FuncionariosPage() {
                             </SelectItem>
                           </SelectContent>
                         </Select>
-                        <ErroCampo mensagem={errosEdicao.cargo} />
+                        <ErroCampo id="cargo-edicao-erro" mensagem={errosEdicao.cargo} />
                       </div>
 
                       <div className="space-y-2">
@@ -1737,7 +1762,7 @@ export function FuncionariosPage() {
                         </Label>
 
                         <Input
-                          id="comissao-edicao"
+                          id="comissao-edicao" aria-invalid={Boolean(errosEdicao.comissao)} aria-describedby={errosEdicao.comissao ? "comissao-edicao-erro" : undefined}
                           inputMode="decimal"
                           value={
                             comissaoEdicao
@@ -1766,7 +1791,7 @@ export function FuncionariosPage() {
                             ? "Percentual aplicado sobre novas vendas."
                             : "Este cargo não utiliza comissão de venda."}
                         </p>
-                        <ErroCampo mensagem={errosEdicao.comissao} />
+                        <ErroCampo id="comissao-edicao-erro" mensagem={errosEdicao.comissao} />
                       </div>
                     </div>
 
@@ -1797,9 +1822,9 @@ export function FuncionariosPage() {
                           </SelectItem>
                         </SelectContent>
                       </Select>
-                      <ErroCampo mensagem={errosEdicao.status} />
+                      <ErroCampo id="status-edicao-erro" mensagem={errosEdicao.status} />
                     </div>
-                  </div>
+                  </fieldset>
 
                   <SheetFooter className="flex-row items-center justify-end gap-2 border-t px-6 py-4">
                     <Button
@@ -1813,7 +1838,7 @@ export function FuncionariosPage() {
                       Cancelar
                     </Button>
 
-                    <Button type="submit" disabled={salvandoEdicao}>
+                    <Button type="submit" disabled={salvandoEdicao || !limites.dados}>
                       {salvandoEdicao ? "Salvando..." : "Salvar alterações"}
                     </Button>
                   </SheetFooter>
@@ -1965,6 +1990,11 @@ export function FuncionariosPage() {
                                     ? "Acesso ativo"
                                     : "Acesso inativo"}
                               </p>
+                              <p className="text-muted-foreground">Inativar o funcionário bloqueia o login. Reativar o cadastro não reativa automaticamente o acesso.</p>
+                              {podeGerenciarAcesso(usuario?.perfil, funcionarioSelecionado) && <div className="flex flex-wrap gap-2 pt-2">
+                                <Button id={`gerenciar-acesso-${funcionarioSelecionado.id}`} type="button" variant="outline" size="sm" onClick={() => setGerenciamento("acesso")}>Gerenciar acesso</Button>
+                                {usuario?.funcionarioId !== funcionarioSelecionado.id ? <Button id={`redefinir-senha-${funcionarioSelecionado.id}`} type="button" variant="outline" size="sm" onClick={() => setGerenciamento("senha")}>Redefinir senha</Button> : <p>Para alterar sua senha, use Configurações, na seção da sua conta.</p>}
+                              </div>}
                             </div>
                           ) : (
                             <div className="mt-2 space-y-3">
@@ -2013,8 +2043,8 @@ export function FuncionariosPage() {
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={alternarStatus}
-                          disabled={alterandoStatus}
+                          onClick={() => setConfirmarStatus(true)}
+                          disabled={alterandoStatus || usuario?.funcionarioId === funcionarioSelecionado.id}
                         >
                           {funcionarioSelecionado.status === "ativo" ? (
                             <>
@@ -2154,7 +2184,7 @@ export function FuncionariosPage() {
               <p className="text-muted-foreground text-[11.5px]">
                 O acesso será criado {funcionarioParaAcesso?.status === "ativo"
                   ? "ativo"
-                  : "inativo"} conforme o status atual do funcionário. Alterações futuras de status não modificam a conta automaticamente.
+                  : "inativo"} conforme o status atual do funcionário. Inativar o funcionário também bloqueia seu login. Reativar o cadastro não reativa automaticamente o acesso.
               </p>
             </div>
 
@@ -2175,6 +2205,18 @@ export function FuncionariosPage() {
           </form>
         </SheetContent>
       </Sheet>
+      {funcionarioSelecionado && gerenciamento === "acesso" && <GerenciarAcessoDialog key={`acesso-${funcionarioSelecionado.id}`} funcionario={funcionarioSelecionado} onFechar={() => setGerenciamento(null)} onAtualizar={recarregar} onSalvo={acesso => {
+        const id = funcionarioSelecionado.id
+        setFuncionarioSelecionado(atual => atual?.id === id ? { ...atual, acesso } : atual)
+        setFuncionarios(atuais => atuais.map(item => item.id === id ? { ...item, acesso } : item))
+        setGerenciamento(null); recarregar(); toast.success("Acesso atualizado")
+      }} />}
+      {funcionarioSelecionado && gerenciamento === "senha" && <RedefinirSenhaDialog key={`senha-${funcionarioSelecionado.id}`} funcionario={funcionarioSelecionado} onFechar={() => setGerenciamento(null)} onAtualizar={recarregar} onSalvo={() => {
+        setGerenciamento(null); recarregar(); toast.success("Senha redefinida", { description: "As sessões anteriores perderão acesso na próxima requisição." })
+      }} />}
+      <Dialog open={confirmarStatus && !!funcionarioSelecionado} onOpenChange={setConfirmarStatus}>
+        <DialogContent><DialogHeader><DialogTitle>{funcionarioSelecionado?.status === "ativo" ? "Inativar funcionário" : "Reativar funcionário"}</DialogTitle><DialogDescription>{funcionarioSelecionado?.status === "ativo" ? "O funcionário ficará indisponível para novas vendas. Sua conta de login será desativada e as sessões abertas perderão acesso na próxima requisição." : "Reativar o cadastro não reativa automaticamente a conta de login. Gerencie o acesso separadamente."}</DialogDescription></DialogHeader><DialogFooter><Button type="button" variant="outline" onClick={() => setConfirmarStatus(false)}>Cancelar</Button><Button type="button" disabled={alterandoStatus} onClick={() => { setConfirmarStatus(false); void alternarStatus() }}>Confirmar</Button></DialogFooter></DialogContent>
+      </Dialog>
     </div>
   )
 }

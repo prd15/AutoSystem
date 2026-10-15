@@ -238,7 +238,15 @@ e a aplicação sobe com `DB_NAME=autosystem_restaurado`. A restauração está 
 ## O que fica de fora
 
 - **HTTPS.** A aplicação fala HTTP. Para expor fora da rede local é preciso um proxy com TLS na
-  frente; aí o cookie de sessão deve passar a ser `Secure`.
+  frente (Nginx, Caddy, Traefik). O perfil `prod` já lê os cabeçalhos `X-Forwarded-*` do proxy
+  (`server.forward-headers-strategy: native`): com o proxy repassando `X-Forwarded-Proto: https`, os
+  cookies de sessão (`JSESSIONID`) e do CSRF (`XSRF-TOKEN`) saem `Secure` sozinhos, sem mudar nada na
+  aplicação. O proxy precisa ficar na mesma rede privada da aplicação (o Tomcat só confia nesses
+  cabeçalhos vindos de endereços internos).
 - **Backup automático dentro do compose.** O agendamento é do `cron` da máquina (exemplo acima), e
   levar os arquivos para fora dela é de quem opera a instalação.
 - **Métricas e alertas**: só o `health` está exposto.
+- **Bloqueio de login por tentativas** (5 senhas erradas em 15 minutos bloqueiam o e-mail por 15
+  minutos, ver `docs/04`) vive na memória da aplicação: vale para uma instância só, que é o deploy
+  descrito aqui, e zera ao reiniciar. Com mais de uma instância atrás de um balanceador, cada uma
+  contaria as próprias tentativas.

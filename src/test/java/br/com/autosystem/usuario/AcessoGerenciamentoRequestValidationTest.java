@@ -67,13 +67,30 @@ class AcessoGerenciamentoRequestValidationTest {
     }
 
     @Test
-    void senha_curtaVaziaOuLongaDemais_geraViolacao() {
-        for (String senha : new String[]{"12345", "", "   ", "a".repeat(73)}) {
+    void senha_curtaOuVazia_geraViolacao() {
+        for (String senha : new String[]{"12345", "", "   "}) {
             assertThat(validator.validate(new SenhaAcessoRequest(senha)))
                     .as("senha '%s'", senha)
                     .anyMatch(v -> v.getPropertyPath().toString().equals("novaSenha")
                             && v.getMessage().equals("A nova senha deve ter pelo menos 6 caracteres."));
         }
+    }
+
+    // O teto e o do BCrypt, em bytes: 73 letras simples, ou 40 "ç" (80 bytes), passam do limite.
+    @Test
+    void senha_acimaDe72Bytes_geraViolacaoComOMotivo() {
+        for (String senha : new String[]{"a".repeat(73), "ç".repeat(40)}) {
+            assertThat(validator.validate(new SenhaAcessoRequest(senha)))
+                    .as("senha com %d caracteres", senha.length())
+                    .anyMatch(v -> v.getPropertyPath().toString().equals("novaSenha")
+                            && v.getMessage().equals(
+                            "A senha deve ter no máximo 72 caracteres (letras com acento contam como dois)."));
+        }
+    }
+
+    @Test
+    void senha_de72BytesComAcento_ehValida() {
+        assertThat(validator.validate(new SenhaAcessoRequest("ç".repeat(36)))).isEmpty();
     }
 
     @Test

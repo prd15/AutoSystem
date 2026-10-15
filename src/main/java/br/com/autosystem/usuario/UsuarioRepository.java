@@ -11,6 +11,9 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     // Consultas derivadas (Spring Data gera SQL parametrizado — sem risco de SQL Injection).
     Optional<Usuario> findByEmail(String email);
 
+    // Listagem sem busca na mesma ordem da busca (por nome), e nao na ordem fisica da tabela.
+    List<Usuario> findAllByOrderByNomeAsc();
+
     List<Usuario> findByNomeContainingIgnoreCaseOrderByNomeAsc(String nome);
 
     // Conta de login vinculada a um funcionario (card B2).

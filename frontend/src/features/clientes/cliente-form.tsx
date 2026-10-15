@@ -1,3 +1,4 @@
+import { erroNome, nomeCompleto } from "@/lib/validacoes-cadastro"
 import { Field } from "@/components/field"
 import { Input } from "@/components/ui/input"
 import { mascaraCPF, mascaraTelefone } from "@/lib/format"
@@ -17,14 +18,6 @@ export const clienteVazio: ClienteFormDados = {
   cpf: "",
   telefone: "",
   email: "",
-}
-
-function somenteLetras(valor: string) {
-  return valor.replace(/[^\p{L}\s]/gu, "").replace(/\s{2,}/g, " ")
-}
-
-function nomeValido(valor: string) {
-  return /^[\p{L}]+(?:\s+[\p{L}]+)*$/u.test(valor.trim())
 }
 
 function cpfValido(cpf: string) {
@@ -65,21 +58,8 @@ export function validarCliente(
 ): Partial<Record<keyof ClienteFormDados, string>> {
   const e: Partial<Record<keyof ClienteFormDados, string>> = {}
 
-  if (!c.nome.trim()) {
-    e.nome = "Informe o nome do cliente."
-  } else if (!nomeValido(c.nome)) {
-    e.nome = "Use apenas letras no nome."
-  } else if (c.nome.trim().length > 50) {
-    e.nome = "O nome deve ter até 50 caracteres."
-  }
-
-  if (!c.sobrenome?.trim()) {
-    e.sobrenome = "Informe o sobrenome do cliente."
-  } else if (!nomeValido(c.sobrenome)) {
-    e.sobrenome = "Use apenas letras no sobrenome."
-  } else if (c.sobrenome.trim().length > 49) {
-    e.sobrenome = "O sobrenome deve ter até 49 caracteres."
-  }
+  const mensagemNome = erroNome(nomeCompleto(c.nome, c.sobrenome))
+  if (mensagemNome) e.nome = mensagemNome
 
   const cpfAtual = c.cpf.replace(/\D/g, "")
   const cpfAnterior = cpfOriginal?.replace(/\D/g, "")
@@ -93,7 +73,7 @@ export function validarCliente(
 
   if (!c.telefone.trim()) {
     e.telefone = "Informe o telefone."
-  } else if (c.telefone.replace(/\D/g, "").length < 10) {
+  } else if (!/^(?:\D*\d){10,11}\D*$/.test(c.telefone) || c.telefone.length > 20) {
     e.telefone = "Telefone incompleto. Inclua o DDD."
   }
 
@@ -104,6 +84,7 @@ export function validarCliente(
     e.email = "E-mail em formato inválido."
   }
 
+  if (c.email.length > 100) e.email = "O e-mail deve ter no máximo 100 caracteres."
   return e
 }
 
@@ -139,24 +120,24 @@ export function ClienteForm({
             {...p}
             className={cn("bg-card", h)}
             value={dados.nome}
-            onChange={(e) => set("nome", somenteLetras(e.target.value))}
+            onChange={(e) => set("nome", e.target.value)}
             placeholder="Marina"
-            maxLength={50}
+            maxLength={100}
             autoComplete="given-name"
             autoFocus
           />
         )}
       </Field>
 
-      <Field label="Sobrenome" erro={erros.sobrenome}>
+      <Field label="Sobrenome" erro={erros.sobrenome} opcional>
         {(p) => (
           <Input
             {...p}
             className={cn("bg-card", h)}
             value={dados.sobrenome ?? ""}
-            onChange={(e) => set("sobrenome", somenteLetras(e.target.value))}
+            onChange={(e) => set("sobrenome", e.target.value)}
             placeholder="Alves Ribeiro"
-            maxLength={49}
+            maxLength={100}
             autoComplete="family-name"
           />
         )}

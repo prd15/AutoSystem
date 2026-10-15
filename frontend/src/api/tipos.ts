@@ -13,9 +13,11 @@ export type ContaEntrada = { nome: string; email: string };
 export type SenhaEntrada = { senha_atual: string; nova_senha: string };
 export type ConfiguracoesDTO = {
   concessionaria: { nome: string; cnpj: string | null; telefone: string | null; email: string | null; cidade: string | null; uf: string | null };
-  comercial: { comissao_padrao: Decimal; limite_desconto: Decimal };
+  comercial: { comissao_padrao: Decimal; limite_desconto: Decimal; comissao_maxima: Decimal; venda_dias_retroativos: number; venda_acrescimo_maximo: Decimal };
   financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number };
+  consorcio: LimitesConsorcioDTO;
 };
+export type LimitesConsorcioDTO = { lance_fixo_minimo: Decimal; lance_fixo_maximo: Decimal; lance_embutido_maximo: Decimal };
 export type ConfiguracoesEntrada = ConfiguracoesDTO;
 
 /** Data ISO sem hora: "2026-09-10". */
@@ -156,6 +158,9 @@ export type AcessoEntrada = {
   perfil?: PerfilAcesso;
   ativo?: boolean;
 };
+
+export type AcessoAtualizacaoEntrada = { email: string; perfil: PerfilAcesso; ativo: boolean };
+export type SenhaAcessoEntrada = { nova_senha: string };
 
 export type FuncionarioDTO = {
   id: number;
@@ -516,8 +521,10 @@ export type ConsorcioDTO = {
   valor_parcela: Decimal;
   data_adesao: DataISO;
   status: "em_analise" | "ativo" | "contemplado" | "cancelado" | "encerrado";
-  tipo_lance: "sem_lance" | "livre" | "fixo";
+  tipo_lance: "sem_lance" | "livre" | "fixo" | "embutido";
   valor_lance: Decimal | null;
+  percentual_lance: Decimal | null;
+  credito_liquido: Decimal;
   veiculo_id: number | null;
   cliente: Pick<ClienteDTO, "id" | "nome">;
 };
@@ -535,6 +542,7 @@ export type ConsorcioEntrada = {
   status?: StatusConsorcioEditavel;
   tipo_lance: ConsorcioDTO["tipo_lance"];
   valor_lance: Decimal | null;
+  percentual_lance?: Decimal | null;
 };
 export type GrupoConsorcioDTO = {
   codigo: string;
@@ -543,6 +551,8 @@ export type GrupoConsorcioDTO = {
   taxa_administracao: Decimal;
   fundo_reserva: Decimal;
   seguro: Decimal;
+  lance_fixo_percentual: Decimal;
+  lance_embutido_maximo: Decimal;
 };
 
 export type FinanciamentoEntrada = {

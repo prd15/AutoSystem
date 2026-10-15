@@ -25,8 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 // Modulo Funcionarios (card B1). Nao ha DELETE: desligar e mudar o status para 'inativo'.
-// TODO(card B3): restringir GET (lista) / POST / PUT a admin e gerente; a rota de
-// vendedores-ativos fica liberada a todos. Enquanto o login (B3) nao existe, tudo aberto.
+// Admin e gerente (matriz do SegurancaConfig); vendedores-ativos fica liberada a qualquer logado.
 @RestController
 @RequestMapping("/api/funcionarios")
 public class FuncionarioController {
@@ -40,8 +39,8 @@ public class FuncionarioController {
     }
 
     @GetMapping
-    public List<FuncionarioResponse> listar() {
-        return service.listar();
+    public List<FuncionarioResponse> listar(@AuthenticationPrincipal UsuarioPrincipal principal) {
+        return service.listar(principal);
     }
 
     @GetMapping("/vendedores-ativos")
@@ -55,8 +54,9 @@ public class FuncionarioController {
     }
 
     @PutMapping("/{id}")
-    public FuncionarioResponse atualizar(@PathVariable("id") Long id, @Valid @RequestBody FuncionarioRequest request) {
-        return service.atualizar(id, request);
+    public FuncionarioResponse atualizar(@PathVariable("id") Long id, @Valid @RequestBody FuncionarioRequest request,
+                                         @AuthenticationPrincipal UsuarioPrincipal principal) {
+        return service.atualizar(id, request, principal);
     }
 
     // Cria a conta de login do funcionario. A rota aceita admin/gerente, mas somente admin

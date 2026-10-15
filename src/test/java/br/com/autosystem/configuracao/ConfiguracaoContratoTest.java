@@ -36,7 +36,7 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         c.setUf(null);
         c.setComissaoPadrao(new BigDecimal("1.50"));
         c.setLimiteDesconto(new BigDecimal("10.00"));
-        c.setDiaPagamentoComissao(30);
+        c.setDiaPagamentoComissao(31);
         c.setPrazoPrimeiraParcela(30);
         repository.save(c);
     }
@@ -48,7 +48,7 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.concessionaria.nome").value("Concessionária Central"))
                 .andExpect(jsonPath("$.comercial.comissao_padrao").isNumber())
                 .andExpect(jsonPath("$.comercial.limite_desconto").isNumber())
-                .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(30))
+                .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(31))
                 .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(30));
     }
 
@@ -94,5 +94,20 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
 
         mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void prazoPrimeiraParcela_minimoUmDia_rejeitaZeroESalvaUm() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto QA"},
+                 "comercial":{"comissao_padrao":1.50,"limite_desconto":10.00},
+                 "financeiro":{"dia_pagamento_comissao":30,"prazo_primeira_parcela":%d}}""";
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted(0)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos['financeiro.prazo_primeira_parcela']")
+                        .value("O prazo da primeira parcela deve ser de pelo menos 1 dia"));
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted(1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(1));
     }
 }

@@ -1,3 +1,4 @@
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -37,9 +38,10 @@ export function ClienteDialog({
   onSalvo: () => void
 }) {
   const [dados, setDados] = useState<ClienteFormDados>(clienteVazio)
-  const [erros, setErros] = useErrosFormulario(dados)
+  const [erros, setErros] = useErrosFormulario({ ...dados, nome: `${dados.nome} ${dados.sobrenome ?? ""}` })
   const [salvando, setSalvando] = useState(false)
   const tentativa = useRef(0)
+  const trava = useRef(false)
   const ativo = useRef(false)
   const dadosAtuais = useRef(dados)
   const revisoes = useRef<Record<string, number>>({})
@@ -47,6 +49,7 @@ export function ClienteDialog({
 
   useLayoutEffect(() => {
     ativo.current = aberto
+    trava.current = false
     tentativa.current++
     setSalvando(false)
     return () => { ativo.current = false; tentativa.current++ }
@@ -87,10 +90,11 @@ export function ClienteDialog({
 
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!ativo.current) return
+    if (!ativo.current || trava.current) return
+    const origem = geracaoDaSessao()
     const numeroTentativa = ++tentativa.current
     const revisoesEnviadas = { ...revisoes.current }
-    const vigente = () => ativo.current && tentativa.current === numeroTentativa
+    const vigente = () => ativo.current && tentativa.current === numeroTentativa && pertenceASessaoAtual(origem)
 
     const encontrados = validarCliente(
       dados,
@@ -113,6 +117,7 @@ export function ClienteDialog({
       email: dados.email.trim() || null,
     }
 
+    trava.current = true
     setSalvando(true)
 
     try {
@@ -174,7 +179,7 @@ export function ClienteDialog({
         )
       }
     } finally {
-      if (vigente()) setSalvando(false)
+      if (vigente()) { trava.current = false; setSalvando(false) }
     }
   }
 
@@ -194,7 +199,7 @@ export function ClienteDialog({
             <DialogDescription className="text-[13px]">
               {editando
                 ? "Atualize os dados cadastrais do cliente."
-                : "Nome e sobrenome são obrigatórios. CPF único. E-mail é opcional."}
+                : "Informe o nome e um CPF único. Sobrenome e e-mail são opcionais."}
             </DialogDescription>
           </DialogHeader>
 

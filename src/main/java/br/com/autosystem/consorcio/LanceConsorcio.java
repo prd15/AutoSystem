@@ -22,6 +22,11 @@ final class LanceConsorcio {
         return percentual(carta, percentualFixo(percentualDoGrupo, faixaMinima, faixaMaxima));
     }
 
+    // Lance fixo com o percentual escolhido na tela: o valor e da carta, e o percentual precisa estar na faixa.
+    static BigDecimal fixoInformado(BigDecimal carta, BigDecimal percentualInformado) {
+        return percentual(carta, percentualInformado);
+    }
+
     static BigDecimal percentualFixo(BigDecimal percentualDoGrupo, BigDecimal faixaMinima, BigDecimal faixaMaxima) {
         return percentualDoGrupo.max(faixaMinima).min(faixaMaxima);
     }

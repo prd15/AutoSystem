@@ -9,12 +9,15 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 // Saída em snake_case, com os campos do tipo Consorcio do front (store.ts) e o cliente embutido
-// (para listar sem segunda chamada). "vendedor" é o nome do funcionário vinculado; "grupo", o código.
-// "credito_liquido" é o que sobra da carta para a compra: carta − lance, quando o lance é embutido.
+// (para listar sem segunda chamada). "vendedor_id" e "vendedor" são o id e o nome do funcionário
+// vinculado: é o id que separa homônimos e diz à edição qual vendedor está na cota, mesmo desligado.
+// "grupo" é o código. "credito_liquido" é o que sobra da carta para a compra: carta − lance, quando o
+// lance é embutido.
 public record ConsorcioResponse(
         Long id,
         int numeroCota,
         Long clienteId,
+        Long vendedorId,
         String vendedor,
         String administradora,
         String grupo,
@@ -29,6 +32,7 @@ public record ConsorcioResponse(
         StatusConsorcio status,
         TipoLance tipoLance,
         BigDecimal valorLance,
+        BigDecimal percentualLance,
         BigDecimal creditoLiquido,
         Long veiculoId,
         ClienteBreve cliente
@@ -40,11 +44,17 @@ public record ConsorcioResponse(
         Cliente cliente = c.getCliente();
         return new ConsorcioResponse(
                 c.getId(), c.getNumeroCota(), cliente.getId(),
+                c.getVendedor() == null ? null : c.getVendedor().getId(),
                 c.getVendedor() == null ? null : c.getVendedor().getNome(),
                 c.getAdministradora(), c.getGrupo().getCodigo(), c.getValorCarta(),
                 c.getTaxaAdministracao(), c.getFundoReserva(), c.getSeguro(), c.getValorTotalPlano(),
                 c.getParcelas(), c.getValorParcela(), c.getDataAdesao(), c.getStatus(), c.getTipoLance(),
-                c.getValorLance(), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
+                c.getValorLance(), percentualDoLance(c), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
                 new ClienteBreve(cliente.getId(), cliente.getNome()));
+    }
+
+    // Null no histórico sem percentual conhecido: nunca inferir o original do valor arredondado.
+    private static BigDecimal percentualDoLance(Consorcio c) {
+        return c.getTipoLance() == TipoLance.FIXO ? c.getPercentualLance() : null;
     }
 }

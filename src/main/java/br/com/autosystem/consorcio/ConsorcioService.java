@@ -40,6 +40,7 @@ import static br.com.autosystem.commons.Dinheiro.emReais;
 public class ConsorcioService {
 
     static final Set<Integer> PARCELAS_VALIDAS = Set.of(36, 48, 60, 72, 80, 100, 120);
+    private static final BigDecimal CARTA_MINIMA = new BigDecimal("10000.00");
     private static final String SEM_VINCULO =
             "Sua conta não está vinculada a um funcionário, então não é possível registrar consórcios.";
 
@@ -108,11 +109,13 @@ public class ConsorcioService {
         return ConsorcioResponse.from(repository.save(cota));
     }
 
-    // Recalcula taxas/total/parcela; número da cota e veículo vinculado não mudam.
+    // Recalcula plano apenas quando carta/grupo/parcelas mudam; status preserva o histórico.
     @Transactional
     public ConsorcioResponse atualizar(Long id, ConsorcioRequest req, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
-        Consorcio cota = repository.findById(id)
+        // Travada, como na venda que usa a cota: editar ao mesmo tempo que a venda espera a venda
+        // terminar e ja enxerga a cota encerrada (sem a trava, reabria a cota por cima).
+        Consorcio cota = repository.travarPorId(id)
                 .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
         if (!alvo.alcanca(cota.getVendedor() == null ? null : cota.getVendedor().getId())) {
             throw new AcessoNegadoException("Você só pode alterar os consórcios registrados em seu nome.");
@@ -152,39 +155,75 @@ public class ConsorcioService {
         }
         TipoLance tipoLance = req.tipoLance() != null ? req.tipoLance() : TipoLance.SEM_LANCE;
         BigDecimal carta = dinheiro(req.valorCarta());
-        BigDecimal valorLance = valorDoLance(tipoLance, req.valorLance(), carta, grupo,
-                configuracaoService.limites());
+        boolean mesmaCarta = cota.getId() != null && carta.compareTo(cota.getValorCarta()) == 0;
+        if (!mesmaCarta && carta.compareTo(CARTA_MINIMA) < 0) {
+            throw new ValidacaoException("valor_carta", "O valor mínimo da carta é R$ 10.000,00 para novas cotas ou alteração do valor.");
+        }
+        Limites limites = configuracaoService.limites();
+        boolean fixoHistorico = cota.getId() != null && cota.getTipoLance() == TipoLance.FIXO
+                && cota.getPercentualLance() == null && tipoLance == TipoLance.FIXO;
+        BigDecimal percentualLance = null;
+        BigDecimal valorLance;
+        if (fixoHistorico && req.percentualLance() == null) {
+            if (!mesmaCarta || !grupo.getCodigo().equals(cota.getGrupo().getCodigo())
+                    || (req.valorLance() != null && req.valorLance().compareTo(cota.getValorLance()) != 0)) {
+                throw new ValidacaoException("percentual_lance", "Percentual original não registrado. Informe explicitamente o percentual para alterar a carta, o grupo ou o lance; o valor histórico não será recalculado automaticamente.");
+            }
+            valorLance = cota.getValorLance();
+        } else {
+            if (tipoLance == TipoLance.FIXO) {
+                percentualLance = req.percentualLance() != null ? req.percentualLance()
+                        : cota.getTipoLance() == TipoLance.FIXO && cota.getPercentualLance() != null
+                        ? cota.getPercentualLance()
+                        : LanceConsorcio.percentualFixo(grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(), limites.lanceFixoMaximo());
+            }
+            valorLance = valorDoLance(tipoLance, req.valorLance(), percentualLance, carta, grupo, limites);
+        }
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
-        PlanoConsorcio plano = PlanoConsorcio.calcular(carta, grupo.getTaxaAdministracao(),
-                grupo.getFundoReserva(), grupo.getSeguro(), req.parcelas());
+        boolean preservarPlano = mesmaCarta && grupo.getCodigo().equals(cota.getGrupo().getCodigo())
+                && req.parcelas() == cota.getParcelas();
+        if (!preservarPlano) {
+            PlanoConsorcio plano = PlanoConsorcio.calcular(carta, grupo.getTaxaAdministracao(),
+                    grupo.getFundoReserva(), grupo.getSeguro(), req.parcelas());
+            cota.setTaxaAdministracao(grupo.getTaxaAdministracao());
+            cota.setFundoReserva(grupo.getFundoReserva());
+            cota.setSeguro(grupo.getSeguro());
+            cota.setValorTotalPlano(plano.valorTotalPlano());
+            cota.setValorParcela(plano.valorParcela());
+        }
 
         cota.setCliente(cliente);
         cota.setVendedor(vendedor);
         cota.setAdministradora(req.administradora().trim());
         cota.setGrupo(grupo);
         cota.setValorCarta(carta);
-        cota.setTaxaAdministracao(grupo.getTaxaAdministracao());
-        cota.setFundoReserva(grupo.getFundoReserva());
-        cota.setSeguro(grupo.getSeguro());
-        cota.setValorTotalPlano(plano.valorTotalPlano());
         cota.setParcelas(req.parcelas());
-        cota.setValorParcela(plano.valorParcela());
         cota.setDataAdesao(req.dataAdesao());
         cota.setStatus(status);
         cota.setTipoLance(tipoLance);
         cota.setValorLance(valorLance);
+        cota.setPercentualLance(percentualLance);
     }
 
-    // sem_lance: sem valor. fixo: o percentual e o do grupo, limitado a faixa das Configuracoes; o que
-    // vier no corpo e ignorado, como acontece com taxas, total e parcela. livre e embutido: o valor vem
+    // sem_lance: sem valor. fixo: percentual explícito ou preservado, dentro da faixa vigente.
+    // O padrão do grupo só inicializa cotas novas/mudança de modalidade. livre e embutido: o valor vem
     // da tela, e o embutido nao passa do menor teto entre o do grupo e o das Configuracoes, porque sai
     // da propria carta.
-    private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal carta,
-                                           GrupoConsorcio grupo, Limites limites) {
+    private static BigDecimal valorDoLance(TipoLance tipoLance, BigDecimal informado, BigDecimal percentualInformado,
+                                           BigDecimal carta, GrupoConsorcio grupo, Limites limites) {
         if (tipoLance == TipoLance.SEM_LANCE) {
             return null;
+        }
+        if (tipoLance == TipoLance.FIXO && percentualInformado != null) {
+            if (percentualInformado.compareTo(limites.lanceFixoMinimo()) < 0
+                    || percentualInformado.compareTo(limites.lanceFixoMaximo()) > 0) {
+                throw new ValidacaoException("percentual_lance", "O lance fixo deve ficar entre "
+                        + percentual(limites.lanceFixoMinimo()) + "% e " + percentual(limites.lanceFixoMaximo())
+                        + "% da carta.");
+            }
+            return LanceConsorcio.fixoInformado(carta, percentualInformado);
         }
         if (tipoLance == TipoLance.FIXO) {
             return LanceConsorcio.fixo(carta, grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(),
@@ -194,6 +233,10 @@ public class ConsorcioService {
             throw new ValidacaoException("valor_lance", "Informe o valor do lance.");
         }
         BigDecimal lance = dinheiro(informado);
+        if (tipoLance == TipoLance.LIVRE && lance.compareTo(carta) > 0) {
+            throw new ValidacaoException("valor_lance", "O lance livre não pode ser maior que o valor da carta ("
+                    + emReais(carta) + ").");
+        }
         if (tipoLance == TipoLance.EMBUTIDO) {
             BigDecimal percentualTeto = LanceConsorcio.percentualMaximoEmbutido(grupo.getLanceEmbutidoMaximo(),
                     limites.lanceEmbutidoMaximo());
@@ -211,23 +254,33 @@ public class ConsorcioService {
         return valor.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
     }
 
-    // Vendedor logado: sempre ele mesmo (o corpo é ignorado, como na venda). Admin/gerente: o nome é
-    // obrigatório e precisa resolver para um vendedor ativo — salvo na edição, quando é o mesmo
-    // vendedor já vinculado à cota (que pode ter sido desligado depois da adesão).
+    // Vendedor logado: sempre ele mesmo (o corpo é ignorado, como na venda), e precisa ser vendedor
+    // ativo. Admin/gerente: vendedor_id ou nome é obrigatório e precisa resolver para um vendedor
+    // ativo — salvo na edição, quando é o mesmo vendedor já vinculado à cota (que pode ter sido
+    // desligado depois da adesão).
     private Funcionario vendedorDo(ConsorcioRequest req, EscopoVendas escopo, Funcionario atual) {
         if (!escopo.irrestrito()) {
-            return funcionarioRepository.findById(escopo.funcionarioId())
+            Funcionario proprio = funcionarioRepository.findById(escopo.funcionarioId())
                     .orElseThrow(() -> new AcessoNegadoException(SEM_VINCULO));
+            // Como na venda: so vendedor ativo registra em nome proprio.
+            if (proprio.getCargo() != Cargo.VENDEDOR || proprio.getStatus() != StatusFuncionario.ATIVO) {
+                throw new AcessoNegadoException(
+                        "Sua conta não é de um vendedor ativo, então não é possível registrar consórcios em seu nome.");
+            }
+            return proprio;
         }
-        if (req.vendedor() == null || req.vendedor().isBlank()) {
+        boolean semNome = req.vendedor() == null || req.vendedor().isBlank();
+        if (req.vendedorId() == null && semNome) {
             throw new ValidacaoException("vendedor", "Selecione um vendedor.");
         }
-        String nome = req.vendedor().trim();
-        if (atual != null && nome.equalsIgnoreCase(atual.getNome())) {
+        if (atual != null && (req.vendedorId() != null
+                ? req.vendedorId().equals(atual.getId())
+                : req.vendedor().trim().equalsIgnoreCase(atual.getNome()))) {
             return atual;
         }
-        return VendedorAtivo.porNome(
-                funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO), nome);
+        return VendedorAtivo.porIdOuNome(
+                funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO),
+                req.vendedorId(), req.vendedor(), "Nenhum vendedor ativo com este nome.");
     }
 
     // store.gerarNumeroCota: sorteia um número de 5 dígitos livre; se o sorteio insistir em cair em

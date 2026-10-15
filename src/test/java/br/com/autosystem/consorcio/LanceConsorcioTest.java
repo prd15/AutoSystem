@@ -60,4 +60,10 @@ class LanceConsorcioTest {
         assertThat(LanceConsorcio.creditoLiquido(carta, TipoLance.FIXO, bd("30000.00"))).isEqualByComparingTo(carta);
         assertThat(LanceConsorcio.creditoLiquido(carta, TipoLance.SEM_LANCE, null)).isEqualByComparingTo(carta);
     }
+
+    @Test
+    void lanceFixoInformado_ehOPercentualEscolhidoSobreACarta() {
+        assertThat(LanceConsorcio.fixoInformado(bd("120000.00"), bd("22.50"))).isEqualByComparingTo("27000.00");
+        assertThat(LanceConsorcio.fixoInformado(bd("99999.99"), bd("30.00"))).isEqualByComparingTo("30000.00");
+    }
 }

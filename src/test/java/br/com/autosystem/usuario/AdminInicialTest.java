@@ -90,7 +90,18 @@ class AdminInicialTest {
 
         assertThatThrownBy(() -> runner("dono@loja.com.br", "x".repeat(tamanho)).run(null))
                 .isInstanceOf(ConfiguracaoDeProducaoException.class)
-                .hasMessage("ADMIN_SENHA deve ter entre 6 e 72 caracteres.");
+                .hasMessage("ADMIN_SENHA deve ter entre 6 e 72 caracteres (letras com acento contam como dois).");
+        verify(usuarioRepository, never()).save(any());
+    }
+
+    // O teto e o do BCrypt, em bytes: 40 "ç" sao 40 caracteres, mas 80 bytes.
+    @Test
+    void senhaComAcentoAcimaDe72Bytes_impedeASubida() {
+        when(usuarioRepository.count()).thenReturn(0L);
+
+        assertThatThrownBy(() -> runner("dono@loja.com.br", "ç".repeat(40)).run(null))
+                .isInstanceOf(ConfiguracaoDeProducaoException.class)
+                .hasMessage("ADMIN_SENHA deve ter entre 6 e 72 caracteres (letras com acento contam como dois).");
         verify(usuarioRepository, never()).save(any());
     }
 

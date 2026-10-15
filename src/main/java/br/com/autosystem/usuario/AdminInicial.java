@@ -1,6 +1,8 @@
 package br.com.autosystem.usuario;
 
 import br.com.autosystem.commons.config.ConfiguracaoDeProducaoException;
+import br.com.autosystem.commons.validacao.SenhaBcrypt;
+import br.com.autosystem.commons.validacao.SenhaBcryptValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,6 +11,8 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+
+import java.util.Locale;
 
 // Producao nao tem seed (card E2): sem isto a tabela de usuarios nasce vazia e ninguem entra, nem
 // para criar a primeira conta, que depende de um admin logado (POST /api/funcionarios/{id}/acesso).
@@ -21,9 +25,10 @@ public class AdminInicial implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(AdminInicial.class);
 
-    // Mesmos limites da senha inicial das demais contas (AcessoRequest); 72 e o teto do BCrypt.
+    // Mesmos limites da senha inicial das demais contas (AcessoRequest): 6 caracteres no minimo e no
+    // maximo os 72 bytes do BCrypt (SenhaBcrypt).
     private static final int SENHA_MINIMA = 6;
-    private static final int SENHA_MAXIMA = 72;
+    private static final int SENHA_MAXIMA = SenhaBcrypt.BYTES_MAXIMOS;
     private static final int EMAIL_MAXIMO = 150;
 
     private final UsuarioRepository usuarioRepository;
@@ -37,7 +42,7 @@ public class AdminInicial implements ApplicationRunner {
                         @Value("${autosystem.admin-inicial.senha:}") String senha) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
-        this.email = email == null ? "" : email.trim().toLowerCase();
+        this.email = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
         this.senha = senha == null ? "" : senha;
     }
 
@@ -52,8 +57,9 @@ public class AdminInicial implements ApplicationRunner {
         if (email.length() > EMAIL_MAXIMO) {
             throw falha("ADMIN_EMAIL deve ter no máximo " + EMAIL_MAXIMO + " caracteres.");
         }
-        if (senha.length() < SENHA_MINIMA || senha.length() > SENHA_MAXIMA) {
-            throw falha("ADMIN_SENHA deve ter entre " + SENHA_MINIMA + " e " + SENHA_MAXIMA + " caracteres.");
+        if (senha.length() < SENHA_MINIMA || !SenhaBcryptValidator.cabeNoBcrypt(senha)) {
+            throw falha("ADMIN_SENHA deve ter entre " + SENHA_MINIMA + " e " + SENHA_MAXIMA
+                    + " caracteres (letras com acento contam como dois).");
         }
 
         Usuario admin = new Usuario();

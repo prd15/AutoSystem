@@ -144,9 +144,11 @@ class VendaCompletaContratoTest extends IntegracaoTest {
     }
 
     // store.ts:1026-1105: entrada paga com o valor da venda (a vista = pix) e comissao pendente
-    // = valor × comissao do vendedor, 2 casas, vencendo no ultimo dia do mes da venda.
+    // = valor × comissao do vendedor, 2 casas, vencendo no dia de pagamento das Configuracoes: com o
+    // padrao (31), o ultimo dia do mes da venda.
     @Test
     void aVista_geraEntradaPagaPixEComissaoPendenteDoVendedor() throws Exception {
+        jdbc.update("UPDATE configuracoes SET dia_pagamento_comissao = 31");
         vender(corpo(nivus, clienteId(marina), "99999.99", "avista", null, null)).andExpect(status().isCreated());
 
         Long vendaId = jdbc.queryForObject("SELECT id FROM vendas", Long.class);
@@ -414,6 +416,19 @@ class VendaCompletaContratoTest extends IntegracaoTest {
                         .value("O financiamento precisa estar aprovado ou ativo para concluir a venda."));
     }
 
+    // O contrato existente financia o valor negociado, como na venda com financiamento novo: contrato
+    // de R$ 100.000 nao paga uma venda de R$ 105.000.
+    @Test
+    void financiamento_comValorDiferenteDaVenda_422_eNadaGravado() throws Exception {
+        Long contrato = financiamento(marina, nivus, alan, "aprovado");
+
+        vender(corpo(nivus, clienteId(marina), "105000.00", "financiamento", contrato, null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.financiamento_id").value(
+                        "O valor do veículo no financiamento (R$ 100.000,00) deve ser igual ao valor negociado na venda (R$ 105.000,00)."));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM vendas", Integer.class)).isZero();
+    }
+
     @Test
     void financiamento_comConsorcioJunto_422() throws Exception {
         Long contrato = financiamento(marina, nivus, alan, "ativo");
@@ -609,5 +624,21 @@ class VendaCompletaContratoTest extends IntegracaoTest {
         jdbc.update("UPDATE funcionarios SET nome = 'Alan F. Souza' WHERE id = ?", alan);
 
         mockMvc.perform(get("/api/vendas")).andExpect(jsonPath("$[0].vendedor").value("Alan F. Souza"));
+    }
+
+    // O dia de pagamento das Configuracoes vale: vence nesse dia do mes da venda, ou do mes seguinte
+    // se a venda ja passou dele (a comissao nao nasce vencida).
+    @Test
+    void comissao_venceNoDiaDePagamentoDasConfiguracoes() throws Exception {
+        int dia = HOJE.getDayOfMonth() == 1 ? 1 : HOJE.getDayOfMonth() - 1;   // um dia que ja passou (ou hoje, no dia 1)
+        jdbc.update("UPDATE configuracoes SET dia_pagamento_comissao = ?", dia);
+
+        vender(corpo(nivus, clienteId(marina), "100000.00", "avista", null, null)).andExpect(status().isCreated());
+
+        LocalDate vencimento = jdbc.queryForObject(
+                "SELECT vencimento FROM lancamentos WHERE categoria = 'comissao'", LocalDate.class);
+        LocalDate esperado = dia == HOJE.getDayOfMonth() ? HOJE
+                : HOJE.plusMonths(1).withDayOfMonth(Math.min(dia, YearMonth.from(HOJE.plusMonths(1)).lengthOfMonth()));
+        assertThat(vencimento).isEqualTo(esperado);
     }
 }

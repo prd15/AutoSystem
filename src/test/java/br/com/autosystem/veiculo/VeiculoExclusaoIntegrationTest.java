@@ -42,7 +42,7 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
         Long clienteId = novoCliente();
         vendaService.registrar(new VendaRequest(
                 veiculoId, clienteId, null, "Alan Ferreira", new BigDecimal("95000.00"),
-                DATA_VENDA, FormaPagamentoVenda.AVISTA, null, null));
+                DATA_VENDA, FormaPagamentoVenda.AVISTA, null, null, null));
 
         mockMvc.perform(delete("/api/veiculos/{id}", veiculoId))
                 .andExpect(status().isConflict())
@@ -84,5 +84,23 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
         c.setCpf("52998224725");
         c.setTelefone("34999990000");
         return clienteRepository.save(c).getId();
+    }
+
+    // Contrato de financiamento (FK RESTRICT) tambem impede a exclusao, agora com a mensagem da regra.
+    @Test
+    void excluir_veiculoComFinanciamento_retorna409_eNaoRemove() throws Exception {
+        Long veiculoId = novoVeiculo();
+        Long clienteId = novoCliente();
+        jdbc.update("""
+                INSERT INTO financiamentos (cliente_id, veiculo_id, banco, valor_veiculo, entrada, valor_financiado,
+                    parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
+                VALUES (?, ?, 'Itaú', 100000.00, 20000.00, 80000.00, 48, 0.018900, 2390.00, 114720.00,
+                    CURRENT_DATE + 10, 'cancelado')""", clienteId, veiculoId);
+
+        mockMvc.perform(delete("/api/veiculos/{id}", veiculoId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value(
+                        "Este veículo tem contrato de financiamento registrado e não pode ser excluído."));
+        assertThat(veiculoRepository.existsById(veiculoId)).isTrue();
     }
 }

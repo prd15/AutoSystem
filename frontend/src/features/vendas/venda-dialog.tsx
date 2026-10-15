@@ -1,3 +1,4 @@
+import { erroNome, erroPrimeiraParcela, errosLimitesVenda, somarDiasISO } from "@/lib/validacoes-cadastro"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   BadgePercent,
@@ -37,7 +38,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { api, ApiError, clientesApi, consorciosApi, financeiroApi, funcionariosApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { ApiError, clientesApi, configuracoesApi, consorciosApi, financeiroApi, funcionariosApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { ResumoCreditoConsorcio } from "@/features/consorcios/resumo-credito-consorcio"
 import { useLeituraVendas } from "./use-leitura-vendas"
 import { useVendas } from "./vendas-context"
 import { decimalNormalizado, errosDaVenda } from "./venda-contrato"
@@ -113,7 +115,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const base = useLeituraVendas("referencias-venda", carregarBase)
   const carregarClientes = useCallback((signal: AbortSignal) => clientesApi.listar(undefined, signal), [])
   const leituraClientes = useLeituraVendas("clientes-venda", carregarClientes, !novoCliente)
-  const carregarConfiguracao = useCallback((signal: AbortSignal) => api.get<{ comercial: { limite_desconto: number } }>("/configuracoes", undefined, signal), [])
+  const carregarConfiguracao = useCallback((signal: AbortSignal) => configuracoesApi.obter(signal), [])
   const configuracao = useLeituraVendas("configuracao-venda", carregarConfiguracao)
   const existente = formaPagamento === "financiamento" && modoFinanciamento === "existente"
   const contratos = useLeituraVendas("contratos-venda", financeiroApi.financiamentos.listar, existente && !novoCliente)
@@ -142,7 +144,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const financiamentoSelecionado = financiamentosCompativeis.find(f => f.id === financiamentoId)
   const consorcioSelecionado = consorciosCompativeis.find(c => c.id === consorcioId)
   const diferenca = veiculo && valorNum !== null ? valorNum - veiculo.preco : null
-  const bloqueado = base.carregando || !!base.erro || (!novoCliente && (leituraClientes.carregando || !!leituraClientes.erro)) || (existente && (contratos.carregando || !!contratos.erro)) || (formaPagamento === "consorcio" && (cotas.carregando || !!cotas.erro))
+  const bloqueado = configuracao.carregando || !!configuracao.erro || !configuracao.dados || base.carregando || !!base.erro || (!novoCliente && (leituraClientes.carregando || !!leituraClientes.erro)) || (existente && (contratos.carregando || !!contratos.erro)) || (formaPagamento === "consorcio" && (cotas.carregando || !!cotas.erro))
   const salvar = async (evento: React.FormEvent) => {
     evento.preventDefault()
     if (trava.current || bloqueado) return
@@ -155,6 +157,15 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
     if (!data) faltas.data = "Informe a data da venda."
     if (existente && (novoCliente || !financiamentoSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e um financiamento da API."
     if (formaPagamento === "consorcio" && (novoCliente || !consorcioSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e uma cota da API."
+    if (configuracao.dados && veiculo) Object.assign(faltas, errosLimitesVenda(data, valorNum, veiculo.preco, hojeISO(), configuracao.dados.comercial.venda_dias_retroativos, configuracao.dados.comercial.venda_acrescimo_maximo))
+    if (formaPagamento === "financiamento" && modoFinanciamento === "novo" && configuracao.dados) {
+      const mensagem = erroPrimeiraParcela(inicioFinanciamento, hojeISO(), configuracao.dados.financeiro.prazo_primeira_parcela)
+      if (mensagem) faltas.inicio = mensagem
+    }
+    if (novoCliente) {
+      const mensagem = erroNome(cliente.nome.trim())
+      if (mensagem) { setErrosCliente(atuais => ({ ...atuais, nome: mensagem })); return }
+    }
     setErros(atuais => ({ ...atuais, ...faltas })); setErroGeral(null)
     if (Object.keys(faltas).length) return
     trava.current = true
@@ -228,7 +239,8 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
 
           <div className="scroll-mac max-h-[65svh] space-y-5 overflow-y-auto px-6 py-5">
             <EstadoLeitura carregando={base.carregando} erro={base.erro} repetir={base.recarregar} />
-            {configuracao.erro && <p className="text-muted-foreground text-xs">Não foi possível consultar o limite. A validação será feita pelo servidor. <button type="button" className="underline" onClick={configuracao.recarregar}>Tentar novamente</button></p>}
+            {configuracao.erro && <p role="alert" className="text-muted-foreground text-xs">Não foi possível consultar os limites administrativos. Atualize para continuar. <button type="button" className="underline" onClick={configuracao.recarregar}>Tentar novamente</button></p>}
+            {configuracao.dados && <p className="text-muted-foreground text-xs">Limites vigentes: até {configuracao.dados.comercial.venda_dias_retroativos} dias retroativos e {percentual(configuracao.dados.comercial.venda_acrescimo_maximo)} de acréscimo sobre o preço do veículo.</p>}
             {erroGeral && <p role="alert" className="text-destructive text-sm">{erroGeral}</p>}
             {veiculoInicialId !== null && !base.carregando && !base.erro && !vendaveis.some(v => v.id === veiculoInicialId) && <p className="text-sm">O veículo escolhido no estoque não está mais disponível para venda.</p>}
             <fieldset disabled={salvando || base.carregando || !!base.erro} className="space-y-5 disabled:opacity-70">
@@ -711,7 +723,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
               <Field
                 label="Valor da venda"
                 erro={erros.valor}
-                dica={veiculo ? (diferenca !== null && diferenca > 0 ? 'Acima da tabela em ' + moeda(diferenca) : configuracao.dados ? 'Limite vigente para desconto à vista: ' + percentual(configuracao.dados.comercial.limite_desconto) + '. O servidor confirma no envio.' : 'Desconto somente à vista. O servidor confirma o limite vigente no envio.') : undefined}
+                dica={veiculo ? (diferenca !== null && diferenca > 0 ? 'Acima da tabela em ' + moeda(diferenca) + (configuracao.dados ? '. Acréscimo máximo: ' + percentual(configuracao.dados.comercial.venda_acrescimo_maximo) : '') : configuracao.dados ? 'Limite vigente para desconto à vista: ' + percentual(configuracao.dados.comercial.limite_desconto) + '. O servidor confirma no envio.' : 'Desconto somente à vista. O servidor confirma o limite vigente no envio.') : undefined}
               >
                 {(p) => (
                   <div className="relative">
@@ -747,6 +759,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                   <Input
                     {...p}
                     type="date"
+                    min={configuracao.dados ? somarDiasISO(hojeISO(), -configuracao.dados.comercial.venda_dias_retroativos) : undefined}
                     max={hojeISO()}
                     className="bg-card tabular h-10"
                     value={data}
@@ -1026,12 +1039,15 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                         <Field
                           label="Primeira parcela"
                           erro={erros.inicio}
+                          dica={configuracao.dados ? `Depois de hoje e em até ${configuracao.dados.financeiro.prazo_primeira_parcela} dias.` : undefined}
                         >
                           {(p) => (
                             <Input
                               {...p}
                               type="date"
                               className="bg-card tabular h-10"
+                              min={somarDiasISO(hojeISO(), 1)}
+                              max={configuracao.dados ? somarDiasISO(hojeISO(), configuracao.dados.financeiro.prazo_primeira_parcela) : undefined}
                               value={inicioFinanciamento}
                               onChange={(e) => {
                                 setInicioFinanciamento(
@@ -1291,7 +1307,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                           >
                             Cota #{c.numero_cota} ·{" "}
                             {c.administradora} ·{" "}
-                            {moeda(c.valor_carta)}
+                            Carta {moeda(c.valor_carta)} · Crédito líquido {moeda(c.credito_liquido)}
                           </option>
                         )
                       )}
@@ -1304,6 +1320,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                 "consorcio" &&
                 consorcioSelecionado && (
                   <div className="bg-card/60 hairline grid gap-2 rounded-xl p-3 text-[11.5px] sm:grid-cols-3">
+                    <div className="sm:col-span-3"><ResumoCreditoConsorcio cota={consorcioSelecionado} /></div>
                     <div>
                       <span className="text-muted-foreground block">
                         Cota
@@ -1313,17 +1330,6 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                         {
                           consorcioSelecionado.numero_cota
                         }
-                      </strong>
-                    </div>
-
-                    <div>
-                      <span className="text-muted-foreground block">
-                        Carta
-                      </span>
-                      <strong className="tabular">
-                        {moeda(
-                          consorcioSelecionado.valor_carta
-                        )}
                       </strong>
                     </div>
 

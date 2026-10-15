@@ -134,12 +134,10 @@ export const dataCurta = (
     .replace(".", "")
 }
 
-export const hojeISO = () => {
-  const hoje = new Date()
-
-  return `${String(hoje.getFullYear()).padStart(4, "0")}-${String(
-    hoje.getMonth() + 1
-  ).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`
+export const hojeISO = (agora = new Date()) => {
+  const partes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(agora)
+  const parte = (tipo: string) => partes.find(p => p.type === tipo)!.value
+  return `${parte("year")}-${parte("month")}-${parte("day")}`
 }
 
 export const diasDesde = (

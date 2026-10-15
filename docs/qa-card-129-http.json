@@ -1,0 +1,162 @@
+[
+  {
+    "cenario": "sem sessão",
+    "status": 401
+  },
+  {
+    "cenario": "GET configurações admin",
+    "status": 200
+  },
+  {
+    "cenario": "PUT prazo zero",
+    "status": 422
+  },
+  {
+    "cenario": "PUT completo com limites dinâmicos",
+    "status": 200
+  },
+  {
+    "cenario": "gerente consulta configurações",
+    "status": 200
+  },
+  {
+    "cenario": "gerente não altera configurações",
+    "status": 403
+  },
+  {
+    "cenario": "vendedor consulta configurações",
+    "status": 200
+  },
+  {
+    "cenario": "vendedor não altera configurações",
+    "status": 403
+  },
+  {
+    "cenario": "cliente nome único com apóstrofo",
+    "status": 201
+  },
+  {
+    "cenario": "cliente duplicado",
+    "status": 409
+  },
+  {
+    "cenario": "cliente nome numérico",
+    "status": 422
+  },
+  {
+    "cenario": "veículo 320i e Azul-marinho",
+    "status": 201
+  },
+  {
+    "cenario": "modelo sem letra",
+    "status": 422
+  },
+  {
+    "cenario": "enum inválido",
+    "status": 422
+  },
+  {
+    "cenario": "identificador malformado",
+    "status": 400
+  },
+  {
+    "cenario": "primeira parcela hoje",
+    "status": 422
+  },
+  {
+    "cenario": "primeira parcela acima de 1 dia",
+    "status": 422
+  },
+  {
+    "cenario": "primeira parcela no limite de 1 dia",
+    "status": 201
+  },
+  {
+    "cenario": "veículo Onix 1.0",
+    "status": 201
+  },
+  {
+    "cenario": "venda acréscimo acima do teto",
+    "status": 422
+  },
+  {
+    "cenario": "venda retroativa além do teto",
+    "status": 422
+  },
+  {
+    "cenario": "venda nos dois limites inclusivos",
+    "status": 201
+  },
+  {
+    "cenario": "venda de veículo já vendido",
+    "status": 409
+  },
+  {
+    "cenario": "grupos consórcio",
+    "status": 200
+  },
+  {
+    "cenario": "adesão ontem na criação",
+    "status": 422
+  },
+  {
+    "cenario": "grupos consórcio",
+    "status": 200
+  },
+  {
+    "cenario": "adesão ontem na criação",
+    "status": 422
+  },
+  {
+    "cenario": "adesão hoje",
+    "status": 201
+  },
+  {
+    "cenario": "adesão passada na edição",
+    "status": 200
+  },
+  {
+    "cenario": "descrição sem letra",
+    "status": 422
+  },
+  {
+    "cenario": "descrição com letra",
+    "status": 201
+  },
+  {
+    "cenario": "veículo para venda financiada",
+    "status": 201
+  },
+  {
+    "cenario": "vendedor: financiamento da venda acima do prazo",
+    "status": 422
+  },
+  {
+    "cenario": "vendedor: venda financiada no limite",
+    "status": 201
+  },
+  {
+    "cenario": "veículo para venda financiada",
+    "status": 201
+  },
+  {
+    "cenario": "vendedor: financiamento da venda acima do prazo",
+    "status": 422
+  },
+  {
+    "cenario": "vendedor: venda financiada no limite",
+    "status": 201
+  },
+  {
+    "cenario": "lista de funcionários admin",
+    "status": 200
+  },
+  {
+    "cenario": "comissão histórica inalterada acima do teto",
+    "status": 200
+  },
+  {
+    "cenario": "comissão histórica alterada acima do teto",
+    "status": 422
+  }
+]

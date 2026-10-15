@@ -1,3 +1,7 @@
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { useLimitesCadastro } from "@/components/use-limites-cadastro"
+import { erroPrimeiraParcela, somarDiasISO } from "@/lib/validacoes-cadastro"
+import { hojeISO } from "@/lib/format"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Plus, UserPlus, X } from "lucide-react"
 import { toast } from "sonner"
@@ -39,10 +43,6 @@ type Props = {
   onOpenChange: (aberto: boolean) => void
 }
 
-function hojeISO() {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function mascaraTaxa(valor: string) {
   const limpo = valor
     .replace(/[^\d,.]/g, "")
@@ -64,6 +64,7 @@ export function FinanciamentoSheet({
   onOpenChange,
 }: Props) {
   const { usuario } = useAuth()
+  const limites = useLimitesCadastro(aberto)
   const vendedorAutenticado = usuario?.perfil === "vendedor"
   const { clientes, veiculos, vendedores, adicionarCliente, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto, !vendedorAutenticado)
   const [salvando, setSalvando] = useState(false)
@@ -94,7 +95,7 @@ export function FinanciamentoSheet({
   const [taxaMensal, setTaxaMensal] =
     useState("")
   const [inicio, setInicio] =
-    useState(hojeISO())
+    useState(somarDiasISO(hojeISO(), 1))
   const [status, setStatus] =
     useState<NonNullable<FinanciamentoEntrada["status"]>>(
       "em_analise"
@@ -110,7 +111,7 @@ export function FinanciamentoSheet({
       clienteVazio
     )
 
-  const [errosCliente, setErrosCliente] = useErrosFormulario(novoCliente)
+  const [errosCliente, setErrosCliente] = useErrosFormulario({ ...novoCliente, nome: `${novoCliente.nome} ${novoCliente.sobrenome ?? ""}` })
   const clienteAtual = useRef(novoCliente)
   const tentativaCliente = useRef(0)
   useLayoutEffect(() => { clienteAtual.current = novoCliente }, [novoCliente])
@@ -156,7 +157,7 @@ export function FinanciamentoSheet({
     setEntrada("")
     setParcelas("")
     setTaxaMensal("")
-    setInicio(hojeISO())
+    setInicio(somarDiasISO(hojeISO(), 1))
     setStatus("em_analise")
     setCadastroRapido(false)
     setNovoCliente(clienteVazio)
@@ -171,9 +172,10 @@ export function FinanciamentoSheet({
 
   async function salvarClienteRapido() {
     if (!aberto || !cadastroRapido || travaCliente.current) return
+    const origem = geracaoDaSessao()
     const tentativa = ++tentativaCliente.current
     const enviado = novoCliente
-    const vigente = () => tentativaCliente.current === tentativa
+    const vigente = () => tentativaCliente.current === tentativa && pertenceASessaoAtual(origem)
     travaCliente.current = true
     setSalvandoCliente(true)
     try {
@@ -201,13 +203,15 @@ export function FinanciamentoSheet({
   }
 
   async function salvar() {
-    if (!aberto || trava.current || travaCliente.current || !simulacao) return
+    if (!aberto || trava.current || travaCliente.current || !simulacao || !limites.dados) return
+    const origem = geracaoDaSessao()
     const tentativa = ++tentativaContrato.current
-    const vigente = () => tentativaContrato.current === tentativa
+    const vigente = () => tentativaContrato.current === tentativa && pertenceASessaoAtual(origem)
     const selecao: Record<string, string> = {}
     if (!clienteId) selecao.cliente_id = "Selecione um cliente."
     if (!veiculoId) selecao.veiculo_id = "Selecione um veículo."
-    if (!inicio) selecao.inicio = "Informe a data da primeira parcela."
+    const mensagemInicio = erroPrimeiraParcela(inicio, hojeISO(), limites.dados.financeiro.prazo_primeira_parcela)
+    if (mensagemInicio) selecao.inicio = mensagemInicio
     if (Object.keys(selecao).length) { setErros(atuais => ({ ...atuais, ...selecao })); return }
     trava.current = true
     setSalvando(true)
@@ -249,6 +253,9 @@ export function FinanciamentoSheet({
         </SheetHeader>
 
         <fieldset disabled={salvando || salvandoCliente || carregando} className="space-y-6 px-4 py-6">
+          {!limites.dados && !limites.erro && <p role="status">Consultando prazo administrativo...</p>}
+          {limites.erro && <div role="alert">{limites.erro}<Button onClick={limites.recarregar}>Tentar novamente</Button></div>}
+          {limites.dados && <p>Primeira parcela: depois de hoje e em até {limites.dados.financeiro.prazo_primeira_parcela} dias.</p>}
           {carregando && <p role="status">Carregando clientes, veículos e vendedores...</p>}
           {erro && <div role="alert">{erro}<Button onClick={recarregar}>Tentar novamente</Button></div>}
           {simulando && <p role="status">Simulando no servidor...</p>}
@@ -516,6 +523,8 @@ export function FinanciamentoSheet({
                 <Input
                   type="date"
                   id="fin-inicio" aria-describedby="fin-inicio-erro" aria-invalid={Boolean(erros.inicio ?? erroSimulacao?.campos.inicio)}
+                  min={somarDiasISO(hojeISO(), 1)}
+                  max={limites.dados ? somarDiasISO(hojeISO(), limites.dados.financeiro.prazo_primeira_parcela) : undefined}
                   value={inicio}
                   onChange={(e) =>
                     setInicio(
@@ -829,7 +838,7 @@ export function FinanciamentoSheet({
             Cancelar
           </Button>
 
-          <Button disabled={salvando || salvandoCliente || carregando || !!erro || !simulacao} onClick={salvar}>
+          <Button disabled={!limites.dados || salvando || salvandoCliente || carregando || !!erro || !simulacao} onClick={salvar}>
             Cadastrar financiamento
           </Button>
         </SheetFooter>

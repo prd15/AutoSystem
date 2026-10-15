@@ -2,6 +2,8 @@ import { api } from "./client"
 import type {
   AcessoDTO,
   AcessoEntrada,
+  AcessoAtualizacaoEntrada,
+  SenhaAcessoEntrada,
   FuncionarioAtualizacaoEntrada,
   FuncionarioDTO,
   FuncionarioEntrada,
@@ -32,4 +34,10 @@ export const funcionariosApi = {
   /** POST /api/funcionarios/{id}/acesso — cria a única conta vinculada. */
   criarAcesso: (id: number, dados: AcessoEntrada) =>
     api.post<AcessoDTO>(`/funcionarios/${id}/acesso`, dados),
+
+  atualizarAcesso: (id: number, dados: AcessoAtualizacaoEntrada) =>
+    api.put<AcessoDTO>(`/funcionarios/${id}/acesso`, dados),
+
+  redefinirSenha: (id: number, dados: SenhaAcessoEntrada) =>
+    api.put<void>(`/funcionarios/${id}/acesso/senha`, dados),
 }

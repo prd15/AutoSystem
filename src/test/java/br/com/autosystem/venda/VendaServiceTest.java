@@ -131,15 +131,17 @@ class VendaServiceTest {
     // financiamento_id 5 quando a forma e financiamento (ver financiamentoAprovado), senao nenhum.
     private VendaRequest req(String valor, FormaPagamentoVenda forma) {
         return new VendaRequest(1L, 2L, null, "Alan Ferreira", new BigDecimal(valor),
-                LocalDate.of(2026, 9, 10), forma, forma == FormaPagamentoVenda.FINANCIAMENTO ? 5L : null, null);
+                LocalDate.of(2026, 9, 10), forma, forma == FormaPagamentoVenda.FINANCIAMENTO ? 5L : null, null, null);
     }
 
     // Contrato aprovado do mesmo cliente e veiculo, sem vendedor: usavel na venda.
-    private Financiamento financiamentoAprovado(Veiculo v) {
+    // Contrato aprovado que financia exatamente o valor da venda (regra conferida no registro).
+    private Financiamento financiamentoAprovado(Veiculo v, String valorDaVenda) {
         Financiamento f = new Financiamento();
         f.setId(5L);
         f.setCliente(cliente());
         f.setVeiculo(v);
+        f.setValorVeiculo(new BigDecimal(valorDaVenda));
         f.setStatus(StatusFinanciamento.APROVADO);
         when(financiamentoRepository.travarPorId(5L)).thenReturn(Optional.of(f));
         return f;
@@ -245,7 +247,7 @@ class VendaServiceTest {
         when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
         when(vendaRepository.save(any(Venda.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        financiamentoAprovado(v);
+        financiamentoAprovado(v, "110000.00");
         // Venda acima da tabela (agio) nao e desconto -> livre em qualquer forma.
         var req = req("110000.00", FormaPagamentoVenda.FINANCIAMENTO);
 
@@ -268,7 +270,7 @@ class VendaServiceTest {
         assertThat(desconto.diferenca()).isEqualByComparingTo("-5000.00");
 
         v.setStatus(StatusVeiculo.DISPONIVEL);
-        financiamentoAprovado(v);
+        financiamentoAprovado(v, "110000.00");
         var agio = service.registrar(req("110000.00", FormaPagamentoVenda.FINANCIAMENTO)).venda().resumo();
         assertThat(agio.diferenca()).isEqualByComparingTo("10000.00");
 
@@ -305,7 +307,7 @@ class VendaServiceTest {
         when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(v));
         when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
         when(vendaRepository.save(any(Venda.class))).thenAnswer(inv -> inv.getArgument(0));
-        Financiamento f = financiamentoAprovado(v);
+        Financiamento f = financiamentoAprovado(v, "100000.00");
 
         var resp = service.registrar(req("100000.00", FormaPagamentoVenda.FINANCIAMENTO)).venda().resumo();
 
@@ -322,7 +324,7 @@ class VendaServiceTest {
     void registrar_vendedorQueNaoEhVendedorAtivo_lancaValidacaoComAMensagemDoFront_eNaoSalva() {
         when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(veiculo(StatusVeiculo.DISPONIVEL)));
         var req = new VendaRequest(1L, 2L, null, "Fulano", new BigDecimal("95000.00"),
-                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null);
+                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null, null);
 
         ValidacaoException ex = catchThrowableOfType(() -> service.registrar(req), ValidacaoException.class);
         assertThat(ex.getCampos()).containsEntry("vendedor", "Selecione um vendedor ativo cadastrado.");
@@ -334,7 +336,7 @@ class VendaServiceTest {
         when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(veiculo(StatusVeiculo.DISPONIVEL)));
         var novo = new ClienteRequest("Bia", "52998224725", "34999990000", null);
         var req = new VendaRequest(1L, 2L, novo, "Alan Ferreira", new BigDecimal("95000.00"),
-                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null);
+                LocalDate.of(2026, 9, 10), FormaPagamentoVenda.AVISTA, null, null, null);
 
         ValidacaoException ex = catchThrowableOfType(() -> service.registrar(req), ValidacaoException.class);
         assertThat(ex.getCampos()).containsKey("cliente_id");

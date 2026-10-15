@@ -18,6 +18,7 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,7 @@ public class FinanciamentoService {
     // Mesma tolerancia do front ao conferir financiado = valor do veiculo − entrada e, no contrato
     // criado com a venda, valor do veiculo = valor da venda.
     private static final BigDecimal TOLERANCIA = new BigDecimal("0.01");
+    private static final BigDecimal TAXA_MAXIMA = new BigDecimal("0.10");
 
     private final FinanciamentoRepository repository;
     private final ClienteRepository clienteRepository;
@@ -97,6 +99,11 @@ public class FinanciamentoService {
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
         Veiculo veiculo = veiculoRepository.findById(req.veiculoId())
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
+        // Contrato para financiar a compra de um carro que ja foi vendido nao tem o que pagar (a venda
+        // com financiamento novo ja confere isso ao travar o veiculo).
+        if (veiculo.getStatus() == StatusVeiculo.VENDIDO) {
+            throw new BusinessException("Este veículo já foi vendido.");
+        }
         exigirVeiculoSemFinanciamento(veiculo);
 
         Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), req.banco(), req.valorVeiculo(),
@@ -174,6 +181,11 @@ public class FinanciamentoService {
         if (f.getStatus().isFinal() || f.getParcelasPagas() >= f.getParcelas()) {
             throw new BusinessException("Este contrato não aceita mais pagamento de parcelas.");
         }
+        // Em analise ou so aprovado, o dinheiro ainda nao foi liberado: nao ha parcela a pagar. A tela
+        // ativa o contrato pelo botao "Ativar".
+        if (f.getStatus() != StatusFinanciamento.ATIVO) {
+            throw new BusinessException("Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro.");
+        }
         int pagas = f.getParcelasPagas() + 1;
         f.setParcelasPagas(pagas);
         f.setStatus(pagas >= f.getParcelas() ? StatusFinanciamento.QUITADO : StatusFinanciamento.ATIVO);
@@ -189,6 +201,16 @@ public class FinanciamentoService {
         }
         if (novo == StatusFinanciamento.QUITADO) {
             throw new ValidacaoException("status", "O contrato só é quitado pelo pagamento da última parcela.");
+        }
+        // Cancelar o contrato que pagou uma venda deixaria a venda "financiada" por um contrato que
+        // nao existe mais (e o carro vendido livre para outro financiamento).
+        if (novo == StatusFinanciamento.CANCELADO && repository.pagouUmaVenda(id)) {
+            throw new BusinessException("Este contrato pagou uma venda e não pode ser cancelado.");
+        }
+        // Com parcela paga, o contrato ja esta em andamento: nao volta para analise nem para aprovado.
+        if (f.getParcelasPagas() > 0
+                && (novo == StatusFinanciamento.EM_ANALISE || novo == StatusFinanciamento.APROVADO)) {
+            throw new BusinessException("Contrato com parcela paga não volta para em análise nem para aprovado.");
         }
         f.setStatus(novo);
         return FinanciamentoResponse.from(repository.save(f));
@@ -231,22 +253,42 @@ public class FinanciamentoService {
         if (taxa.signum() < 0) {
             throw new ValidacaoException(prefixo + "taxa_mensal", "A taxa mensal não pode ser negativa.");
         }
+        // A taxa e fracao mensal (0.0189 = 1,89% a.m.). Teto de 10% a.m. contra o erro mais comum:
+        // digitar 1.89 querendo dizer 1,89% (seria 189% ao mes).
+        if (taxa.compareTo(TAXA_MAXIMA) > 0) {
+            throw new ValidacaoException(prefixo + "taxa_mensal",
+                    "A taxa mensal deve ser de no máximo 10% (0.10). Informe em fração: 1,89% a.m. = 0.0189.");
+        }
+        // Financiado pequeno demais para o prazo: a parcela arredondaria para R$ 0,00.
+        BigDecimal financiado = valorVeiculo.subtract(entrada);
+        if (TabelaPrice.parcelaDoContrato(financiado, taxa, parcelas).signum() <= 0) {
+            throw new ValidacaoException(prefixo + "valor_financiado",
+                    "O valor financiado é baixo demais para esse número de parcelas.");
+        }
     }
 
     // Vendedor logado registra sempre em nome próprio (o campo do corpo é ignorado, como na venda);
-    // admin/gerente informam o nome, que precisa resolver para um vendedor ativo, ou deixam vazio.
+    // admin/gerente informam o vendedor_id ou o nome, que precisa resolver para um vendedor ativo,
+    // ou deixam vazio.
     private Funcionario vendedorDo(FinanciamentoRequest req, EscopoVendas escopo) {
         if (!escopo.irrestrito()) {
-            return funcionarioRepository.findById(escopo.funcionarioId())
+            Funcionario proprio = funcionarioRepository.findById(escopo.funcionarioId())
                     .orElseThrow(() -> new AcessoNegadoException(
                             "Sua conta não está vinculada a um funcionário, então não é possível registrar financiamentos."));
+            // Como na venda: so vendedor ativo registra em nome proprio (um mecanico com perfil de
+            // vendedor, por exemplo, nao).
+            if (proprio.getCargo() != Cargo.VENDEDOR || proprio.getStatus() != StatusFuncionario.ATIVO) {
+                throw new AcessoNegadoException(
+                        "Sua conta não é de um vendedor ativo, então não é possível registrar financiamentos em seu nome.");
+            }
+            return proprio;
         }
-        if (req.vendedor() == null || req.vendedor().isBlank()) {
+        if (req.vendedorId() == null && (req.vendedor() == null || req.vendedor().isBlank())) {
             return null;
         }
-        return VendedorAtivo.porNome(
+        return VendedorAtivo.porIdOuNome(
                 funcionarioRepository.findByCargoAndStatusOrderByNomeAsc(Cargo.VENDEDOR, StatusFuncionario.ATIVO),
-                req.vendedor().trim());
+                req.vendedorId(), req.vendedor(), "Nenhum vendedor ativo com este nome.");
     }
 
     private Financiamento travar(Long id) {

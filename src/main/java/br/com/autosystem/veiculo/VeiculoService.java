@@ -21,6 +21,7 @@ import java.time.Year;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -57,7 +58,7 @@ public class VeiculoService {
         } else {
             throw new IllegalArgumentException("Parametro 'dir' invalido (use asc ou desc).");
         }
-        return switch (ordem == null ? "dias" : ordem.toLowerCase()) {
+        return switch (ordem == null ? "dias" : ordem.toLowerCase(Locale.ROOT)) {
             case "veiculo" -> Sort.by(direcao, "marca", "modelo");
             case "ano" -> Sort.by(direcao, "ano");
             case "quilometragem" -> Sort.by(direcao, "quilometragem");
@@ -100,7 +101,9 @@ public class VeiculoService {
 
     @Transactional
     public VeiculoResponse atualizar(Long id, VeiculoRequest req) {
-        Veiculo veiculo = repository.findById(id)
+        // Trava a linha como o registro de venda: uma edicao ao mesmo tempo que a venda espera a venda
+        // terminar e ja enxerga o carro vendido (sem a trava, gravava o status antigo por cima).
+        Veiculo veiculo = repository.travarPorId(id)
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         boolean temVenda = vendaRepository.findByVeiculoId(id).isPresent();
         // Regra: veiculo com venda registrada nao volta ao estoque -> so pode continuar 'vendido'.
@@ -121,7 +124,8 @@ public class VeiculoService {
 
     @Transactional
     public void excluir(Long id) {
-        if (!repository.existsById(id)) {
+        // Travado, como na edicao: uma venda do mesmo carro nao entra entre a conferencia e a exclusao.
+        if (repository.travarPorId(id).isEmpty()) {
             throw new EntityNotFoundException("Veículo não encontrado.");
         }
         // Regra 3: veiculo com venda registrada nao pode ser excluido. Devolve os dados da
@@ -130,6 +134,12 @@ public class VeiculoService {
             throw new VeiculoComVendaException(
                     venda.getId(), venda.getDataVenda(), venda.getValorVenda(), venda.getCliente().getNome());
         });
+        // Contrato de financiamento tambem prende o veiculo (FK RESTRICT): antes caia no 409 generico
+        // "registro duplicado ou em uso".
+        if (repository.temFinanciamento(id)) {
+            throw new BusinessException(
+                    "Este veículo tem contrato de financiamento registrado e não pode ser excluído.");
+        }
         repository.deleteById(id);
     }
 
@@ -154,7 +164,7 @@ public class VeiculoService {
         if (placa == null || placa.isBlank()) {
             return null;
         }
-        return placa.trim().toUpperCase();
+        return placa.trim().toUpperCase(Locale.ROOT);
     }
 
     // save com idAtual=null (bloqueia qualquer placa igual); update passa o id (permite manter a propria).

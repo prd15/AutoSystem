@@ -1,3 +1,6 @@
+import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
+import { useLimitesCadastro } from "@/components/use-limites-cadastro"
+import { erroPrimeiraParcela, somarDiasISO } from "@/lib/validacoes-cadastro"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Calculator } from "lucide-react"
 import { toast } from "sonner"
@@ -44,6 +47,8 @@ export function SimuladorDialog({
   onOpenChange: (v: boolean) => void
 }) {
   const { clientes, veiculos, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto)
+  const limites = useLimitesCadastro(aberto)
+  const [inicio, setInicio] = useState(somarDiasISO(hojeISO(), 1))
   const [salvando, setSalvando] = useState(false)
   const trava = useRef(false)
   const tentativa = useRef(0)
@@ -62,12 +67,13 @@ export function SimuladorDialog({
   const [clienteId, setClienteId] = useState("")
   const [erros, setErros] = useErrosFormulario({ valor, entrada, taxa, cliente: clienteId, veiculo: veiculoId })
   const [errosApi, setErrosApi] = useErrosFormulario({
-    valor_veiculo: valor, entrada, parcelas, taxa_mensal: taxa, banco, cliente_id: clienteId, veiculo_id: veiculoId,
+    valor_veiculo: valor, entrada, parcelas, taxa_mensal: taxa, banco, inicio, cliente_id: clienteId, veiculo_id: veiculoId,
   })
 
 
   useEffect(() => {
     if (aberto) {
+      setInicio(somarDiasISO(hojeISO(), 1))
       setVeiculoId("")
       setValor("")
       setEntrada("")
@@ -100,12 +106,15 @@ export function SimuladorDialog({
   }
 
   const registrar = async () => {
-    if (!aberto || trava.current || !sim) return
+    if (!aberto || trava.current || !sim || !limites.dados) return
+    const origem = geracaoDaSessao()
     const numeroTentativa = ++tentativa.current
-    const vigente = () => tentativa.current === numeroTentativa
+    const vigente = () => tentativa.current === numeroTentativa && pertenceASessaoAtual(origem)
     const e: typeof erros = {}
     if (!veiculoId) e.veiculo = "Escolha o veículo para registrar o contrato."
     if (!clienteId) e.cliente = "Escolha o cliente."
+    const mensagemInicio = erroPrimeiraParcela(inicio, hojeISO(), limites.dados.financeiro.prazo_primeira_parcela)
+    if (mensagemInicio) { setErrosApi(atuais => ({ ...atuais, inicio: mensagemInicio })); return }
     setErros(atuais => ({ ...atuais, ...e }))
     if (Object.keys(e).length > 0) return
     trava.current = true
@@ -114,7 +123,7 @@ export function SimuladorDialog({
       const f = await financeiroApi.financiamentos.criar({
         cliente_id: Number(clienteId), veiculo_id: Number(veiculoId), vendedor: null, banco,
         valor_veiculo: valorNum, valor_financiado: sim.financiado, entrada: entradaNum,
-        parcelas: Number(parcelas), taxa_mensal: taxaNum, inicio: hojeISO(), status: "em_analise",
+        parcelas: Number(parcelas), taxa_mensal: taxaNum, inicio, status: "em_analise",
       })
       if (!vigente()) return
       atualizarFinanciamentos()
@@ -143,6 +152,8 @@ export function SimuladorDialog({
         <div className="scroll-mac grid max-h-[70svh] gap-6 overflow-y-auto px-6 py-5 md:grid-cols-[1fr_300px]">
           {/* Entradas */}
           <fieldset disabled={salvando || carregando} className="space-y-4">
+            {!limites.dados && <p role="status">{limites.erro ?? "Consultando prazo administrativo..."}{limites.erro && <Button onClick={limites.recarregar}>Tentar novamente</Button>}</p>}
+            <Field label="Primeira parcela" erro={errosApi.inicio} dica={limites.dados ? `Depois de hoje e em até ${limites.dados.financeiro.prazo_primeira_parcela} dias.` : undefined}>{p => <Input {...p} type="date" min={somarDiasISO(hojeISO(), 1)} max={limites.dados ? somarDiasISO(hojeISO(), limites.dados.financeiro.prazo_primeira_parcela) : undefined} value={inicio} onChange={e => setInicio(e.target.value)} />}</Field>
             {carregando && <p role="status">Carregando clientes e veículos...</p>}
             {erro && <div role="alert">{erro}<Button onClick={recarregar}>Tentar novamente</Button></div>}
             {simulando && <p role="status">Simulando no servidor...</p>}
@@ -151,7 +162,7 @@ export function SimuladorDialog({
             <Field label="Veículo" erro={errosApi.veiculo_id ?? erros.veiculo} dica="Preenche o valor de tabela e sugere 20% de entrada.">
               {(p) => (
                 <Select value={veiculoId || "nenhum"} onValueChange={(v) => v === "nenhum" ? setVeiculoId("") : escolherVeiculo(v)}>
-                  <SelectTrigger id={p.id} className="bg-card h-10 w-full" aria-invalid={p["aria-invalid"]}>
+                  <SelectTrigger {...p} className="bg-card h-10 w-full">
                     <SelectValue placeholder="Escolher do estoque" />
                   </SelectTrigger>
                   <SelectContent className="glass shadow-pop">
@@ -227,7 +238,7 @@ export function SimuladorDialog({
             <Field label="Cliente" erro={errosApi.cliente_id ?? erros.cliente} dica="Necessário só para registrar o contrato.">
               {(p) => (
                 <Select value={clienteId || "nenhum"} onValueChange={(v) => setClienteId(v === "nenhum" ? "" : v)}>
-                  <SelectTrigger id={p.id} className="bg-card h-10 w-full" aria-invalid={p["aria-invalid"]}>
+                  <SelectTrigger {...p} className="bg-card h-10 w-full">
                     <SelectValue placeholder="Escolher cliente" />
                   </SelectTrigger>
                   <SelectContent className="glass shadow-pop">
@@ -298,7 +309,7 @@ export function SimuladorDialog({
           <Button type="button" variant="outline" disabled={salvando} onClick={() => onOpenChange(false)}>
             Fechar
           </Button>
-          <Button type="button" className="min-w-36" disabled={!valido || salvando || carregando || !!erro} onClick={registrar}>
+          <Button type="button" className="min-w-36" disabled={!limites.dados || !valido || salvando || carregando || !!erro} onClick={registrar}>
             Registrar contrato
           </Button>
         </DialogFooter>

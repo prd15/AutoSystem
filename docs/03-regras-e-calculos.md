@@ -1,5 +1,31 @@
 # 03 — Regras de negócio, validações e cálculos
 
+## Atualização aprovada — Card #130
+
+Esta seção atualiza as regras do protótipo descritas abaixo. Novas cotas exigem carta de
+pelo menos R$ 10.000,00. Em PUT, o mínimo só se aplica se o valor recebido difere monetariamente
+do persistido; históricos abaixo do mínimo podem manter a carta. As demais validações continuam.
+
+Lance fixo: percentual explícito com até duas casas, dentro dos limites administrativos,
+persistido em `NUMERIC(5,2)`; cálculo monetário com BigDecimal/HALF_UP. A resposta não reconstrói
+o percentual dividindo o lance arredondado pela carta. Criação sem percentual continua usando
+o padrão efetivo do grupo e passa a persistir esse valor; o Front-End solicita percentual.
+
+Histórico fixo sem percentual persistido: retornar null e preservar o lance monetário em
+edição/status/cancelamento quando carta, grupo e modalidade permanecem iguais e não há novo
+percentual informado. Alterações financeiras que exijam recálculo requerem percentual explícito;
+nunca inferir original ou substituir pelo grupo. Novo percentual informado passa a ser validado,
+calculado e persistido. Não há backfill financeiro na V15.
+
+Taxas, total do plano e valor da parcela registrados também são preservados quando carta,
+grupo e quantidade de parcelas não mudam. Uma operação de status, cancelamento ou edição
+cadastral não reaplica as taxas atuais do grupo. Alteração de carta/grupo/parcelas mantém o
+recálculo existente pelo grupo; lance embutido não reduz a base do plano.
+
+Lance livre continua maior que zero e limitado à carta. Embutido continua limitado ao menor
+teto entre grupo e Configurações; reduz o crédito líquido, mantendo parcelas sobre a carta integral.
+Venda continua limitada ao crédito líquido pelo servidor. Autenticação/permissões não mudam.
+
 Cada item aponta onde está implementado no protótipo. Tudo aqui precisa existir **também no
 back-end** — validação de front é conveniência, não garantia.
 
@@ -39,10 +65,10 @@ de implementar: a venda gera **uma** entrada paga, ou um plano de recebimento?
 
 | Campo | Regra | Mensagem |
 |---|---|---|
-| Marca | Obrigatória, até 50 caracteres | "Informe a marca." |
-| Modelo | Obrigatório, até 50 | "Informe o modelo." |
+| Marca | Obrigatória, até 50 caracteres, com **ao menos uma letra** | "Informe a marca." / "A marca deve ter pelo menos uma letra" |
+| Modelo | Obrigatório, até 50, com **ao menos uma letra** (pode ter números: "320i", "Onix 1.0") | "Informe o modelo." / "O modelo deve ter pelo menos uma letra" |
 | Ano | Obrigatório, inteiro, entre 1950 e ano atual + 1 | "O ano deve estar entre 1950 e 2027." |
-| Cor | Obrigatória, até 30 | "Informe a cor." |
+| Cor | Obrigatória, até 30, **só letras, espaço e hífen** | "Informe a cor." / "A cor deve ter apenas letras e espaços" |
 | Quilometragem | Obrigatória, inteiro ≥ 0 | "A quilometragem deve ser um número inteiro igual ou maior que zero." |
 | Preço | Obrigatório, > 0 | "O preço deve ser maior que zero." |
 | Placa | Opcional; se preenchida, `^[A-Z]{3}\d[A-Z0-9]\d{2}$` e única | "Use o formato ABC1D23 ou ABC1234." / "Já existe um veículo cadastrado com esta placa." |
@@ -77,11 +103,28 @@ por módulo 11). Máscaras de CPF e telefone em `cliente-form.tsx:15` e `:23`.
 
 | Campo | Regra |
 |---|---|
-| Descrição | Obrigatória |
+| Descrição | Obrigatória, até 200 caracteres, com **ao menos uma letra** (não aceita só números ou símbolos) |
 | Valor | Obrigatório, > 0 |
 | Data | Obrigatória |
 | Forma | **Obrigatória quando a situação é "pago"** |
 | Categoria | Restrita ao conjunto do tipo escolhido |
+
+### Funcionário e acesso (back-end)
+
+| Regra | Efeito |
+|---|---|
+| Inativar o funcionário | Desativa o acesso de login dele (sessão aberta cai; login `403`) |
+| Reativar o funcionário | **Não** reativa o acesso: quem gerencia o acesso o reativa (ADR 14) |
+| Ativar o acesso de funcionário inativo | Recusado (`409`): reative o funcionário antes |
+| E-mail de acesso × e-mail cadastral | O e-mail de login não pode ser o cadastral de **outro** funcionário, e o cadastral não pode ser o login de outra conta (`409` em `campos.email`) |
+
+### Consórcio: lance (back-end)
+
+| Tipo | Regra |
+|---|---|
+| Livre | Valor em R$ maior que zero e **no máximo o valor da carta** |
+| Fixo | Informado em **percentual da carta**, dentro da faixa das Configurações (inicial 20% a 30%); o servidor calcula o valor em R$. Sem percentual, vale o do grupo, preso à faixa |
+| Embutido | Valor em R$ até o menor teto entre o do grupo e o das Configurações (inicial 30% da carta); sai da própria carta e reduz o crédito liquido |
 
 ### Simulador de financiamento (`simulador-dialog.tsx:82`)
 
@@ -216,3 +259,30 @@ caminhos:
 
 O terceiro é o equilíbrio: front valida formato e obrigatoriedade (resposta imediata), back
 valida tudo de novo, inclusive unicidade e regras de negócio, e é ele quem manda.
+## Validações de cadastro — Card #129 (14/10/2026)
+
+O Front-End espelha os DTOs, `commons/Formatos.java` e os serviços. O servidor
+confirma os limites e a autorização a cada envio; os valores da API substituem
+limites comerciais fixos na interface.
+
+| Campo/operação | Regra vigente |
+| --- | --- |
+| Nome de cliente/funcionário | Até 100 caracteres no nome completo enviado. Começa por letra, aceita letras Unicode, espaços, ponto, hífen e apóstrofos reto/curvo. Uma palavra é válida; sobrenome separado é opcional. A digitação não remove caracteres silenciosamente |
+| Comissão | 0–100%, até duas casas, limitada por `comercial.comissao_maxima`; comissão registrada e inalterada acima do teto permanece aceita, conforme o servidor |
+| Marca/modelo | Obrigatórios, até 50 caracteres, pelo menos uma letra; `320i` e `Onix 1.0` são válidos |
+| Cor | Obrigatória, até 30 caracteres; começa por letra, aceita letras, espaços e hífen (`Azul-marinho`) |
+| Adesão de consórcio | Na criação, hoje ou futuro; na edição, datas passadas continuam permitidas. A alteração de data não introduz recálculo financeiro |
+| Primeira parcela | Depois de hoje e até hoje + `financeiro.prazo_primeira_parcela`, inclusive. Mesma regra no financiamento independente, simulador que registra contrato e venda com novo financiamento |
+| Prazo configurável | 1–365 dias. Decisão explícita do P.O. no Card #129 corrige a contradição de aceitar zero sem nenhuma data contratável. PUT com zero retorna 422; sem migration ou conversão automática de valores antigos |
+| Venda | Data até hoje e desde hoje − `comercial.venda_dias_retroativos`, inclusive; valor máximo é preço × (1 + `comercial.venda_acrescimo_maximo`/100), arredondado em centavos. Retroatividade e acréscimo zero são válidos |
+| Descrição financeira | Obrigatória, até 200 caracteres, pelo menos uma letra |
+
+“Hoje” nos cadastros usa `America/Sao_Paulo`, coerente com o Clock do servidor.
+Datas civis usam strings ISO e aritmética UTC de calendário, sem deslocamento pelo
+fuso do navegador. As exceções históricas do Card #130, os lances, o crédito líquido
+e o plano financeiro preservado continuam com seus contratos anteriores.
+
+Erros de campo persistem até a edição correspondente. O cliente HTTP mantém o
+tratamento comum de 400/401/403/409/422; os formulários usam os campos devolvidos
+pela API. Campos com erro têm associação acessível; requisições usam travas e
+identidade de tentativa/sessão para evitar duplicação e efeitos de respostas antigas.

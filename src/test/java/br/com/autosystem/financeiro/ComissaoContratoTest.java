@@ -159,4 +159,84 @@ class ComissaoContratoTest extends IntegracaoTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.forma").exists());
     }
+
+    // ---- homonimos: agrupar e pagar pelo vendedor_id ----
+
+    // Outra "Alan Ferreira", outra pessoa, com uma comissao pendente propria.
+    private Long homonimoComComissao() {
+        Long outroAlan = vendedorAtivo("Alan Ferreira");
+        Long cliente = jdbc.queryForObject(
+                "INSERT INTO clientes (nome, cpf, telefone) VALUES ('Cliente Y', '11144477735', '34999990000') RETURNING id",
+                Long.class);
+        Long venda = venda("CCC0004", cliente, outroAlan, "80000.00", LocalDate.of(2026, 9, 20));
+        comissao(venda, outroAlan, "1200.00", LocalDate.of(2026, 9, 30), null);
+        return outroAlan;
+    }
+
+    private ResultActions pagarPorId(Long vendedorId) throws Exception {
+        return mockMvc.perform(post("/api/comissoes/pagar").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"vendedor_id":%d,"forma":"pix"}""".formatted(vendedorId)));
+    }
+
+    @Test
+    void get_cadaGrupoTrazOVendedorId_eHomonimosFicamSeparados() throws Exception {
+        Long outroAlan = homonimoComComissao();
+
+        mockMvc.perform(get("/api/comissoes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[?(@.vendedor_id == %d)].pendente".formatted(alan)).value(1800.00))
+                .andExpect(jsonPath("$[?(@.vendedor_id == %d)].pendente".formatted(outroAlan)).value(1200.00))
+                .andExpect(jsonPath("$[?(@.vendedor == 'Alan Ferreira')].vendedor_id").value(
+                        org.hamcrest.Matchers.containsInAnyOrder(alan.intValue(), outroAlan.intValue())));
+    }
+
+    @Test
+    void get_itensTrazemOVendedorId() throws Exception {
+        mockMvc.perform(get("/api/comissoes"))
+                .andExpect(jsonPath("$[?(@.vendedor_id == %d)].itens[0].vendedor_id".formatted(alan)).value(alan.intValue()));
+    }
+
+    @Test
+    void pagar_porVendedorId_quitaSoAsDaquelaPessoa() throws Exception {
+        Long outroAlan = homonimoComComissao();
+
+        pagarPorId(outroAlan)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_pago").value(1200.00));
+
+        assertThat(jdbc.queryForObject("SELECT status FROM lancamentos WHERE id = ?", String.class, comissaoPendenteAlan))
+                .isEqualTo("pendente");
+    }
+
+    @Test
+    void pagar_soPeloNomeDeHomonimos_422PedindoOVendedorId_eNadaPago() throws Exception {
+        homonimoComComissao();
+
+        pagar("Alan Ferreira", "pix")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor").value(
+                        "Há mais de um vendedor com este nome. Informe o vendedor_id de quem vai receber."));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM lancamentos WHERE categoria = 'comissao' AND status = 'pendente'", Integer.class))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void pagar_semVendedorNemVendedorId_422() throws Exception {
+        mockMvc.perform(post("/api/comissoes/pagar").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"forma":"pix"}"""))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.vendedor").value("Informe o vendedor."));
+    }
+
+    @Test
+    void pagar_vendedorIdSemPendencias_totalZero() throws Exception {
+        pagarPorId(99999L)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_pago").value(0.00));
+    }
 }

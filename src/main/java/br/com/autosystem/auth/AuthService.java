@@ -14,6 +14,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 @Service
 public class AuthService {
 
@@ -38,7 +40,7 @@ public class AuthService {
     @Transactional
     public UsuarioLogadoResponse atualizarConta(Long usuarioId, ContaRequest req) {
         Usuario usuario = carregar(usuarioId);
-        String email = req.email().trim().toLowerCase();
+        String email = req.email().trim().toLowerCase(Locale.ROOT);
 
         usuarioRepository.findByEmail(email)
                 .filter(outro -> !outro.getId().equals(usuarioId))
