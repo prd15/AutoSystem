@@ -13,6 +13,16 @@ type EstadoPagamento = {
   erro?: string
 }
 
+/** PATCH /api/financiamentos/{id}/parcela só aceita contrato ativo com parcela pendente; nos demais status a API devolve 409 (docs/04). */
+export function podeRegistrarParcela(contrato: Pick<FinanciamentoDTO, "status" | "parcelas" | "parcelas_pagas">): boolean {
+  return contrato.status === "ativo" && contrato.parcelas_pagas < contrato.parcelas
+}
+
+/** Contrato ainda sem ativação: a parcela só pode ser registrada depois de ativá-lo. */
+export function aguardaAtivacao(contrato: Pick<FinanciamentoDTO, "status">): boolean {
+  return contrato.status === "em_analise" || contrato.status === "aprovado"
+}
+
 // Exclusivo de pagamentos de Financiamentos. Vive no módulo, não na aba.
 // Contadores confirmados também impedem um clique sobre uma listagem antiga.
 let pagamentos = new Map<number, EstadoPagamento>()
@@ -68,7 +78,7 @@ export async function pagarParcela(contrato: FinanciamentoDTO): Promise<Financia
     atualizarFinanciamentos()
     return null
   }
-  if (contrato.status === "cancelado" || contrato.status === "quitado" || contrato.parcelas_pagas >= contrato.parcelas) return null
+  if (!podeRegistrarParcela(contrato)) return null
   const estado: EstadoPagamento = {
     fase: "pendente", parcelasAntes: contrato.parcelas_pagas,
     minimoConfirmado: contrato.parcelas_pagas, resultadoIncerto: true,
