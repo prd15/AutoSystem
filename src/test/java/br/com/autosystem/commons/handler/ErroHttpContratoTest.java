@@ -12,7 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // Contrato de erros HTTP: o back devolve 404/400/405 (nunca 500) para rota inexistente,
-// parametro invalido e metodo nao suportado, sempre no formato { erro }.
+// parametro invalido e metodo nao suportado, sempre no formato { erro }. Parametro com o tipo
+// errado diz qual e o que ele espera.
 @AutoConfigureMockMvc(addFilters = false)
 class ErroHttpContratoTest extends IntegracaoTest {
 
@@ -30,7 +31,21 @@ class ErroHttpContratoTest extends IntegracaoTest {
     void idComTipoInvalido_retorna400() throws Exception {
         mockMvc.perform(get("/api/veiculos/abc"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.erro").value("Parâmetro inválido."));
+                .andExpect(jsonPath("$.erro").value("O parâmetro 'id' deve ser um número."));
+    }
+
+    @Test
+    void dataDeFiltroForaDoFormato_retorna400DizendoOFormato() throws Exception {
+        mockMvc.perform(get("/api/vendas").param("de", "31/12/2026"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erro").value("O parâmetro 'de' deve ser uma data no formato AAAA-MM-DD."));
+    }
+
+    @Test
+    void numeroPrimitivoComTexto_retorna400() throws Exception {
+        mockMvc.perform(get("/api/financeiro/fluxo-mensal").param("meses", "seis"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erro").value("O parâmetro 'meses' deve ser um número."));
     }
 
     @Test

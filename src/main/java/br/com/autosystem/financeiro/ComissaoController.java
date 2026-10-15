@@ -1,5 +1,6 @@
 package br.com.autosystem.financeiro;
 
+import br.com.autosystem.commons.Periodo;
 import br.com.autosystem.financeiro.dto.ComissaoVendedorResponse;
 import br.com.autosystem.financeiro.dto.PagarComissoesRequest;
 import br.com.autosystem.financeiro.dto.PagarComissoesResponse;
@@ -30,6 +31,7 @@ public class ComissaoController {
     public List<ComissaoVendedorResponse> listar(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
+        Periodo.exigirValido(de, ate);
         return service.listar(de, ate);
     }
 

@@ -11,6 +11,7 @@ import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -36,6 +37,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -64,7 +66,7 @@ public class GlobalExceptionHandler {
 
     // camelCase da propriedade Java -> snake_case do contrato (front). Ex.: clienteId -> cliente_id.
     private static String paraSnakeCase(String campo) {
-        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
+        return campo.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
     // Regra de campo checada no service (ex.: desconto). Mesmo 422 e formato das validacoes
@@ -90,7 +92,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CredenciaisInvalidasException.class)
     public ProblemDetail handleCredenciaisInvalidas(CredenciaisInvalidasException ex) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        pd.setTitle("Nao autorizado");
+        pd.setTitle("Não autorizado");
         pd.setProperty("erro", ex.getMessage());
         return pd;
     }
@@ -168,13 +170,36 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
-    // Parametro de path/query com tipo errado (ex.: /api/veiculos/abc) -> 400.
+    // Parametro de path/query com tipo errado (ex.: /api/veiculos/abc, ?de=31/12/2026) -> 400,
+    // dizendo qual parametro e o que ele espera.
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ProblemDetail handleTipoDeParametro(MethodArgumentTypeMismatchException ex) {
+        String esperado = tipoEsperado(ex.getRequiredType());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
         pd.setTitle("Requisição inválida");
-        pd.setProperty("erro", "Parâmetro inválido.");
+        pd.setProperty("erro", esperado == null
+                ? "O parâmetro '" + ex.getName() + "' é inválido."
+                : "O parâmetro '" + ex.getName() + "' deve ser " + esperado + ".");
         return pd;
+    }
+
+    // O que um campo/parametro desse tipo aceita, em linguagem natural; null quando nao ha o que
+    // dizer alem de "invalido".
+    private static String tipoEsperado(Class<?> tipo) {
+        if (tipo == null) {
+            return null;
+        }
+        if (tipo == Boolean.class || tipo == boolean.class) {
+            return "true ou false";
+        }
+        if (Number.class.isAssignableFrom(tipo) || tipo.isPrimitive()) {
+            return "um número";
+        }
+        // LocalDate e os demais tipos de data do java.time (o contrato usa sempre yyyy-mm-dd).
+        if ("java.time".equals(tipo.getPackageName())) {
+            return "uma data no formato AAAA-MM-DD";
+        }
+        return null;
     }
 
     // Parametro obrigatorio ausente na query -> 400.
@@ -219,12 +244,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleJsonMalformado(HttpMessageNotReadableException ex) {
-        // Valor fora da lista de um enum (combustivel, cambio, status, forma_pagamento) e erro de
-        // campo, nao JSON quebrado: vira 422 com "campos", como as demais validacoes. JSON
-        // realmente malformado continua 400, com mensagem propria.
+        // Valor fora da lista de um enum (combustivel, cambio, status, forma_pagamento) ou com o
+        // tipo errado (data fora do formato, texto num campo numerico) e erro de campo, nao JSON
+        // quebrado: vira 422 com "campos", como as demais validacoes. JSON realmente malformado
+        // (ou com o tipo errado na raiz, sem campo para apontar) continua 400, com mensagem propria.
         Class<?> enumInvalido = enumDoErro(ex.getCause());
         if (enumInvalido != null) {
             return enumForaDaLista((JsonMappingException) ex.getCause(), enumInvalido);
+        }
+        if (ex.getCause() instanceof MismatchedInputException mie && !caminhoDoCampo(mie).isEmpty()) {
+            String esperado = tipoEsperado(mie.getTargetType());
+            return campoInvalido(caminhoDoCampo(mie), esperado == null ? "Valor inválido." : "Informe " + esperado + ".");
         }
         log.warn("JSON malformado ou tipo invalido: {}", ex.getMostSpecificCause().getMessage());
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
@@ -248,12 +278,14 @@ public class GlobalExceptionHandler {
     }
 
     private ProblemDetail enumForaDaLista(JsonMappingException ex, Class<?> enumType) {
-        String campo = paraSnakeCase(caminhoDoCampo(ex));
+        return campoInvalido(caminhoDoCampo(ex), "Valor inválido. Valores aceitos: " + valoresAceitos(enumType) + ".");
+    }
+
+    private static ProblemDetail campoInvalido(String caminho, String mensagem) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
         pd.setTitle("Dados inválidos");
         pd.setProperty("erro", "Verifique os campos destacados e tente novamente.");
-        pd.setProperty("campos", Map.of(campo,
-                "Valor inválido. Valores aceitos: " + valoresAceitos(enumType) + "."));
+        pd.setProperty("campos", Map.of(paraSnakeCase(caminho), mensagem));
         return pd;
     }
 
@@ -276,7 +308,7 @@ public class GlobalExceptionHandler {
         try {
             return String.valueOf(constante.getClass().getMethod("getValor").invoke(constante));
         } catch (ReflectiveOperationException e) {
-            return String.valueOf(constante).toLowerCase();
+            return String.valueOf(constante).toLowerCase(Locale.ROOT);
         }
     }
 
@@ -286,7 +318,7 @@ public class GlobalExceptionHandler {
         // pelo nome da constraint para a mensagem de regra (o detalhe tecnico fica so no log).
         String causa = ex.getMostSpecificCause().getMessage();
         log.warn("Violacao de integridade: {}", causa);
-        String detalhe = causa == null ? "" : causa.toLowerCase();
+        String detalhe = causa == null ? "" : causa.toLowerCase(Locale.ROOT);
 
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         pd.setTitle("Conflito");

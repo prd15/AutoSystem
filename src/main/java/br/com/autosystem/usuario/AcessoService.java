@@ -15,6 +15,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 // Conta de login (usuario) de um funcionario: criacao (card B2) e gerenciamento da conta que ja
 // existe (e-mail, perfil, situacao e senha). Fica no pacote usuario porque o que se grava aqui e um
 // Usuario; as rotas, por coesao, moram em FuncionarioController.
@@ -50,7 +52,7 @@ public class AcessoService {
             throw new BusinessException("Este funcionário já possui acesso ao sistema.");
         });
 
-        String email = req.email().toLowerCase().trim();
+        String email = req.email().toLowerCase(Locale.ROOT).trim();
         usuarioRepository.findByEmail(email).ifPresent(u -> {
             String msg = "Este e-mail já está sendo utilizado por outro usuário.";
             throw new BusinessException(msg, "email", msg);
@@ -91,7 +93,7 @@ public class AcessoService {
             }
         }
 
-        String email = req.email().toLowerCase().trim();
+        String email = req.email().toLowerCase(Locale.ROOT).trim();
         usuarioRepository.findByEmail(email)
                 .filter(outro -> !outro.getId().equals(usuario.getId()))
                 .ifPresent(outro -> {

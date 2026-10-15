@@ -21,6 +21,7 @@ import java.time.Year;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -57,7 +58,7 @@ public class VeiculoService {
         } else {
             throw new IllegalArgumentException("Parametro 'dir' invalido (use asc ou desc).");
         }
-        return switch (ordem == null ? "dias" : ordem.toLowerCase()) {
+        return switch (ordem == null ? "dias" : ordem.toLowerCase(Locale.ROOT)) {
             case "veiculo" -> Sort.by(direcao, "marca", "modelo");
             case "ano" -> Sort.by(direcao, "ano");
             case "quilometragem" -> Sort.by(direcao, "quilometragem");
@@ -163,7 +164,7 @@ public class VeiculoService {
         if (placa == null || placa.isBlank()) {
             return null;
         }
-        return placa.trim().toUpperCase();
+        return placa.trim().toUpperCase(Locale.ROOT);
     }
 
     // save com idAtual=null (bloqueia qualquer placa igual); update passa o id (permite manter a propria).

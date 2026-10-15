@@ -2,21 +2,18 @@ package br.com.autosystem.commons.config;
 
 import br.com.autosystem.commons.security.ContextoDeSessao;
 import br.com.autosystem.commons.security.CsrfCookieFilter;
+import br.com.autosystem.commons.security.ErrosDeAcesso;
 import br.com.autosystem.commons.security.RevalidacaoDeSessaoFilter;
 import br.com.autosystem.usuario.UsuarioRepository;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -27,9 +24,15 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 // Seguranca do card B3: login por sessao (cookie JSESSIONID HttpOnly), CSRF via cookie
 // (XSRF-TOKEN, o SPA reenvia em X-XSRF-TOKEN) e matriz de acesso por perfil. Mensagens de
-// 401/403 em linguagem natural, no mesmo formato { erro } do restante da API (docs/04).
+// 401/403 em linguagem natural, no mesmo formato { erro } do restante da API (ErrosDeAcesso).
 @Configuration
 public class SegurancaConfig {
+
+    private final ErrosDeAcesso errosDeAcesso;
+
+    public SegurancaConfig(ErrosDeAcesso errosDeAcesso) {
+        this.errosDeAcesso = errosDeAcesso;
+    }
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, SecurityContextRepository contextRepository,
@@ -54,8 +57,8 @@ public class SegurancaConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint(pontoDeEntrada())
-                        .accessDeniedHandler(acessoNegado()))
+                        .authenticationEntryPoint(errosDeAcesso)
+                        .accessDeniedHandler(errosDeAcesso))
                 .authorizeHttpRequests(reg -> reg
                         // Publico
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
@@ -105,24 +108,5 @@ public class SegurancaConfig {
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
         return config.getAuthenticationManager();
-    }
-
-    // 401: sem sessao valida em rota protegida. Mensagem generica; o /login devolve a sua propria.
-    private AuthenticationEntryPoint pontoDeEntrada() {
-        return (request, response, ex) -> escreverErro(response, HttpServletResponse.SC_UNAUTHORIZED,
-                "Autenticação necessária.");
-    }
-
-    // 403: logado, mas sem permissao para a rota/perfil.
-    private AccessDeniedHandler acessoNegado() {
-        return (request, response, ex) -> escreverErro(response, HttpServletResponse.SC_FORBIDDEN,
-                "Você não tem permissão para acessar este recurso.");
-    }
-
-    private static void escreverErro(HttpServletResponse response, int status, String mensagem) throws java.io.IOException {
-        response.setStatus(status);
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
-        response.getWriter().write("{\"erro\":\"" + mensagem + "\"}");
     }
 }

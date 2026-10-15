@@ -46,7 +46,7 @@ class SeedRelatorioDevTest extends IntegracaoTest {
                         tuple("Caio Monteiro", 0L, "0"));
         assertThat(r.porPagamento())
                 .extracting(VendasPorPagamento::forma, VendasPorPagamento::quantidade)
-                .containsExactly(tuple("avista", 2L), tuple("financiamento", 2L), tuple("consorcio", 0L));
+                .containsExactly(tuple("avista", 1L), tuple("financiamento", 3L), tuple("consorcio", 0L));
     }
 
     // "30 dias" e "90 dias" da tela: de = hoje - N, sem ate.

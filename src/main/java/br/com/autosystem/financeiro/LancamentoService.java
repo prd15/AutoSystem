@@ -20,6 +20,7 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -298,10 +299,10 @@ public class LancamentoService {
     }
 
     private List<String> categoriasComRotulo(String termo) {
-        String t = termo.toLowerCase();
+        String t = termo.toLowerCase(Locale.ROOT);
         List<String> casadas = new ArrayList<>();
         for (CategoriaLancamento c : CategoriaLancamento.values()) {
-            if (c.getRotulo().toLowerCase().contains(t)) {
+            if (c.getRotulo().toLowerCase(Locale.ROOT).contains(t)) {
                 casadas.add(c.getValor());
             }
         }
