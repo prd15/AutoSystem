@@ -65,6 +65,8 @@ public class VendaService {
     private static final BigDecimal CEM = new BigDecimal("100");
     // Mesma tolerancia do front (store.validarDescontoVenda) na comparacao com o teto.
     private static final BigDecimal TOLERANCIA_DESCONTO = new BigDecimal("0.000001");
+    // Mesma tolerancia do FinanciamentoService ao conferir valor do contrato x valor da venda.
+    private static final BigDecimal TOLERANCIA_CONTRATO = new BigDecimal("0.01");
 
     private final VendaRepository vendaRepository;
     private final VeiculoRepository veiculoRepository;
@@ -187,7 +189,7 @@ public class VendaService {
                     "Venda à vista não deve possuir financiamento ou consórcio vinculado.");
         }
         Financiamento financiamento = forma == FormaPagamentoVenda.FINANCIAMENTO
-                ? financiamentoUsavel(req, clienteExistente, vendedor) : null;
+                ? financiamentoUsavel(req, clienteExistente, vendedor, valorVenda) : null;
         Consorcio consorcio = forma == FormaPagamentoVenda.CONSORCIO
                 ? consorcioUsavel(req, clienteExistente, valorVenda) : null;
 
@@ -287,7 +289,8 @@ public class VendaService {
 
     // Regras do financiamento existente (store.ts:1025-1067), na ordem do front. Trava o contrato:
     // duas vendas simultaneas com ele passam uma de cada vez.
-    private Financiamento financiamentoUsavel(VendaRequest req, Cliente clienteExistente, Funcionario vendedor) {
+    private Financiamento financiamentoUsavel(VendaRequest req, Cliente clienteExistente, Funcionario vendedor,
+                                              BigDecimal valorVenda) {
         if (req.financiamentoId() == null) {
             throw new ValidacaoException("financiamento_id", "Selecione o financiamento utilizado na venda.");
         }
@@ -305,6 +308,12 @@ public class VendaService {
         if (f.getStatus() != StatusFinanciamento.APROVADO && f.getStatus() != StatusFinanciamento.ATIVO) {
             throw new ValidacaoException("financiamento_id",
                     "O financiamento precisa estar aprovado ou ativo para concluir a venda.");
+        }
+        // Mesma regra da venda com financiamento novo: o contrato financia o valor negociado.
+        if (f.getValorVeiculo().subtract(valorVenda).abs().compareTo(TOLERANCIA_CONTRATO) > 0) {
+            throw new ValidacaoException("financiamento_id", "O valor do veículo no financiamento ("
+                    + emReais(f.getValorVeiculo()) + ") deve ser igual ao valor negociado na venda ("
+                    + emReais(valorVenda) + ").");
         }
         if (req.consorcioId() != null) {
             throw new ValidacaoException("consorcio_id", "Uma venda financiada não pode usar consórcio ao mesmo tempo.");

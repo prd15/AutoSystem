@@ -23,6 +23,11 @@ public interface FinanciamentoRepository extends JpaRepository<Financiamento, Lo
     @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor"})
     Optional<Financiamento> findById(Long id);
 
+    // O contrato pagou uma venda (vendas.financiamento_id)? Consulta pela entidade Venda so no JPQL,
+    // sem o pacote financiamento depender do pacote venda.
+    @Query("SELECT count(v) > 0 FROM Venda v WHERE v.financiamento.id = :id")
+    boolean pagouUmaVenda(@Param("id") Long id);
+
     // "Este veiculo ja possui um financiamento ativo": qualquer contrato nao cancelado.
     boolean existsByVeiculoIdAndStatusNot(Long veiculoId, StatusFinanciamento status);
 
