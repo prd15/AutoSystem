@@ -3,7 +3,9 @@ package br.com.autosystem.commons.handler;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
+import br.com.autosystem.commons.exception.MuitasTentativasException;
 import br.com.autosystem.commons.exception.PermissaoNegadaException;
+import br.com.autosystem.commons.exception.ServicoIndisponivelException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.veiculo.VeiculoComVendaException;
@@ -14,11 +16,15 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -94,6 +100,30 @@ public class GlobalExceptionHandler {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
         pd.setTitle("Acesso negado");
         pd.setProperty("erro", ex.getMessage());
+        return pd;
+    }
+
+    // Login bloqueado por excesso de senhas erradas -> 429, com Retry-After em segundos.
+    @ExceptionHandler(MuitasTentativasException.class)
+    public ResponseEntity<ProblemDetail> handleMuitasTentativas(MuitasTentativasException ex) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
+        pd.setTitle("Muitas tentativas");
+        pd.setProperty("erro", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, ex.getEspera().toSeconds())))
+                .body(pd);
+    }
+
+    // Banco fora do ar ou sem conexao livre: nao e erro do usuario nem bug da regra -> 503, para o
+    // front dizer "tente de novo" em vez de "erro interno".
+    @ExceptionHandler({ServicoIndisponivelException.class, DataAccessResourceFailureException.class,
+            CannotCreateTransactionException.class})
+    public ProblemDetail handleIndisponivel(Exception ex) {
+        log.error("Servico indisponivel", ex);
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        pd.setTitle("Serviço indisponível");
+        pd.setProperty("erro", ex instanceof ServicoIndisponivelException
+                ? ex.getMessage() : "O sistema está temporariamente indisponível. Tente novamente em instantes.");
         return pd;
     }
 

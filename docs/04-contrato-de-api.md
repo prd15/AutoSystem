@@ -16,7 +16,7 @@ em toda escrita (`POST`/`PUT`/`PATCH`/`DELETE`). O `POST /api/auth/login` é ise
 
 | Rota | Acesso | Notas |
 |---|---|---|
-| `POST` `/api/auth/login` | público | Corpo `{email, senha}` (e-mail sem diferenciar maiúsculas). `401` "E-mail ou senha incorretos." (inexistente ou senha errada) · `403` "Este usuário está inativo.". `200` cria a sessão e devolve o usuário logado |
+| `POST` `/api/auth/login` | público | Corpo `{email, senha}` (e-mail sem diferenciar maiúsculas; até 150 e 200 caracteres). `401` "E-mail ou senha incorretos." (inexistente, senha errada, ou conta inativa com a senha errada) · `403` "Este usuário está inativo." (só com a senha certa) · `429` depois de 5 senhas erradas (ver abaixo) · `503` se o banco estiver fora do ar. `200` cria a sessão (com ID novo) e devolve o usuário logado |
 | `POST` `/api/auth/logout` | público | Encerra a sessão. `204` |
 | `GET` `/api/auth/eu` | logado | Usuário da sessão; `401` sem sessão |
 | `PUT` `/api/auth/conta` | logado | Corpo `{nome, email}`. `422` `campos.nome`/`campos.email` · `409` `campos.email` "Este e-mail já está sendo utilizado." · `200` |
@@ -44,6 +44,30 @@ em minúsculo (`admin` \| `gerente` \| `vendedor`).
 | `POST`/`PUT`/`DELETE` `/api/veiculos` | ✔ | ✔ | 403 (só lê) |
 | `PUT /api/configuracoes` | ✔ | 403 | 403 |
 | demais rotas de `/api/**` | ✔ | ✔ | ✔ |
+
+**Login protegido.**
+
+- **Sessão e token novos a cada login.** Se o navegador já tinha uma sessão (aberta antes de entrar),
+  ela ganha um ID novo, e o cookie `XSRF-TOKEN` também é trocado na própria resposta do login: quem
+  conhecia os valores de antes não entra junto. O front não precisa fazer nada — ele já relê o cookie
+  a cada escrita.
+- **Conta inativa não se revela.** A senha é conferida antes da situação da conta: com a senha errada,
+  conta inativa responde igual a qualquer senha errada (`401`). Só com a senha certa vem o `403`
+  "Este usuário está inativo.".
+- **Freio contra adivinhação de senha.** Depois de **5 senhas erradas em 15 minutos** para o mesmo
+  e-mail, o login desse e-mail fica bloqueado por **15 minutos**, mesmo com a senha certa:
+  `429 { "erro": "Muitas tentativas de login sem sucesso. Tente novamente em 15 minutos." }`, com o
+  cabeçalho `Retry-After` em segundos. Vale igual para e-mail cadastrado e inexistente; login certo
+  zera a contagem. Os números são ajustáveis (`autosystem.login.falhas-maximas`, `.janela`,
+  `.bloqueio`) e a contagem fica na memória da aplicação (zera ao reiniciar).
+- **Banco fora do ar não é senha errada.** Se não for possível consultar a conta, a resposta é
+  `503` "Não foi possível entrar agora. Tente novamente em instantes." — e não `401`. Qualquer rota
+  que não consiga falar com o banco responde `503` "O sistema está temporariamente indisponível.
+  Tente novamente em instantes.".
+- **Senha cabe no BCrypt.** Senha nova (criar acesso, redefinir, trocar a própria) vai de 6
+  caracteres até **72 bytes**, o teto do BCrypt: letra com acento ocupa 2. Acima disso,
+  `422` "A senha deve ter no máximo 72 caracteres (letras com acento contam como dois)." no campo
+  (`campos.senha` ou `campos.nova_senha`).
 
 **A sessão acompanha a conta.** A cada requisição o servidor confere a sessão com o cadastro do
 usuário, então o que se muda em [gerenciar o acesso](#gerenciar-o-acesso-put-apifuncionariosidacesso)

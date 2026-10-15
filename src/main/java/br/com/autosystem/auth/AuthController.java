@@ -5,8 +5,10 @@ import br.com.autosystem.auth.dto.LoginRequest;
 import br.com.autosystem.auth.dto.SenhaRequest;
 import br.com.autosystem.auth.dto.UsuarioLogadoResponse;
 import br.com.autosystem.commons.exception.CredenciaisInvalidasException;
+import br.com.autosystem.commons.exception.ServicoIndisponivelException;
 import br.com.autosystem.commons.exception.UsuarioInativoException;
 import br.com.autosystem.commons.security.ContextoDeSessao;
+import br.com.autosystem.commons.security.TentativasDeLogin;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -15,6 +17,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -28,6 +31,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Locale;
+
 // Autenticacao por sessao (card B3). O login cria a sessao e grava o SecurityContext; as demais
 // rotas exigem sessao valida (ver SegurancaConfig). Mensagens em linguagem natural (docs/04).
 @RestController
@@ -36,33 +41,44 @@ public class AuthController {
 
     private final AuthenticationManager authenticationManager;
     private final ContextoDeSessao contextoDeSessao;
+    private final TentativasDeLogin tentativasDeLogin;
     private final AuthService authService;
 
     public AuthController(AuthenticationManager authenticationManager,
                           ContextoDeSessao contextoDeSessao,
+                          TentativasDeLogin tentativasDeLogin,
                           AuthService authService) {
         this.authenticationManager = authenticationManager;
         this.contextoDeSessao = contextoDeSessao;
+        this.tentativasDeLogin = tentativasDeLogin;
         this.authService = authService;
     }
 
     @PostMapping("/login")
     public UsuarioLogadoResponse login(@Valid @RequestBody LoginRequest req,
                                        HttpServletRequest request, HttpServletResponse response) {
-        String email = req.email().trim().toLowerCase();
+        String email = req.email().trim().toLowerCase(Locale.ROOT);
+        tentativasDeLogin.exigirLiberado(email);
         Authentication auth;
         try {
             auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, req.senha()));
         } catch (DisabledException e) {
+            // So chega aqui com a senha certa (AutenticacaoConfig): conta inativa sem a senha e 401.
             throw new UsuarioInativoException("Este usuário está inativo.");
+        } catch (InternalAuthenticationServiceException e) {
+            // Falha ao consultar a conta (banco fora do ar), e nao senha errada.
+            throw new ServicoIndisponivelException("Não foi possível entrar agora. Tente novamente em instantes.", e);
         } catch (AuthenticationException e) {
             // Mesma mensagem para e-mail inexistente e senha errada (nao revela se o e-mail existe).
+            tentativasDeLogin.registrarFalha(email);
             throw new CredenciaisInvalidasException("E-mail ou senha incorretos.");
         }
+        tentativasDeLogin.registrarSucesso(email);
 
-        // Persiste o contexto na sessao (proximas requisicoes usam o cookie JSESSIONID).
-        contextoDeSessao.gravar(auth, request, response);
+        // Sessao com ID e token CSRF novos, e o usuario gravado nela (proximas requisicoes usam o
+        // cookie JSESSIONID).
+        contextoDeSessao.iniciar(auth, request, response);
 
         UsuarioPrincipal principal = (UsuarioPrincipal) auth.getPrincipal();
         return authService.usuarioLogado(principal.getId());

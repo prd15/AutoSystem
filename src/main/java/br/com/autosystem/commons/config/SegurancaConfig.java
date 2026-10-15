@@ -22,6 +22,7 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 // Seguranca do card B3: login por sessao (cookie JSESSIONID HttpOnly), CSRF via cookie
@@ -32,13 +33,14 @@ public class SegurancaConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, SecurityContextRepository contextRepository,
+                                           CsrfTokenRepository csrfTokenRepository,
                                            UsuarioRepository usuarioRepository,
                                            ContextoDeSessao contextoDeSessao) throws Exception {
         CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
 
         http
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(csrfHandler)
                         // O login e o unico POST sem sessao previa (sem cookie CSRF ainda).
                         .ignoringRequestMatchers("/api/auth/login"))
@@ -86,6 +88,13 @@ public class SegurancaConfig {
                         .anyRequest().permitAll());
 
         return http.build();
+    }
+
+    // Cookie XSRF-TOKEN legivel pelo SPA. Sai Secure quando a requisicao chega por HTTPS (ver
+    // server.forward-headers-strategy no perfil prod).
+    @Bean
+    public CsrfTokenRepository csrfTokenRepository() {
+        return CookieCsrfTokenRepository.withHttpOnlyFalse();
     }
 
     @Bean

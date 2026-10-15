@@ -2,6 +2,7 @@ package br.com.autosystem.usuario.dto;
 
 import br.com.autosystem.usuario.Perfil;
 import jakarta.validation.constraints.Email;
+import br.com.autosystem.commons.validacao.SenhaBcrypt;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -15,7 +16,8 @@ public record AcessoRequest(
         String email,
 
         @NotBlank(message = "A senha inicial deve ter pelo menos 6 caracteres.")
-        @Size(min = 6, max = 72, message = "A senha inicial deve ter pelo menos 6 caracteres.")
+        @Size(min = 6, message = "A senha inicial deve ter pelo menos 6 caracteres.")
+        @SenhaBcrypt
         String senha,
 
         Perfil perfil,
