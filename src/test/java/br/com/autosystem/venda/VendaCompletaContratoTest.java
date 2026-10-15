@@ -144,9 +144,11 @@ class VendaCompletaContratoTest extends IntegracaoTest {
     }
 
     // store.ts:1026-1105: entrada paga com o valor da venda (a vista = pix) e comissao pendente
-    // = valor × comissao do vendedor, 2 casas, vencendo no ultimo dia do mes da venda.
+    // = valor × comissao do vendedor, 2 casas, vencendo no dia de pagamento das Configuracoes: com o
+    // padrao (31), o ultimo dia do mes da venda.
     @Test
     void aVista_geraEntradaPagaPixEComissaoPendenteDoVendedor() throws Exception {
+        jdbc.update("UPDATE configuracoes SET dia_pagamento_comissao = 31");
         vender(corpo(nivus, clienteId(marina), "99999.99", "avista", null, null)).andExpect(status().isCreated());
 
         Long vendaId = jdbc.queryForObject("SELECT id FROM vendas", Long.class);
@@ -609,5 +611,21 @@ class VendaCompletaContratoTest extends IntegracaoTest {
         jdbc.update("UPDATE funcionarios SET nome = 'Alan F. Souza' WHERE id = ?", alan);
 
         mockMvc.perform(get("/api/vendas")).andExpect(jsonPath("$[0].vendedor").value("Alan F. Souza"));
+    }
+
+    // O dia de pagamento das Configuracoes vale: vence nesse dia do mes da venda, ou do mes seguinte
+    // se a venda ja passou dele (a comissao nao nasce vencida).
+    @Test
+    void comissao_venceNoDiaDePagamentoDasConfiguracoes() throws Exception {
+        int dia = HOJE.getDayOfMonth() == 1 ? 1 : HOJE.getDayOfMonth() - 1;   // um dia que ja passou (ou hoje, no dia 1)
+        jdbc.update("UPDATE configuracoes SET dia_pagamento_comissao = ?", dia);
+
+        vender(corpo(nivus, clienteId(marina), "100000.00", "avista", null, null)).andExpect(status().isCreated());
+
+        LocalDate vencimento = jdbc.queryForObject(
+                "SELECT vencimento FROM lancamentos WHERE categoria = 'comissao'", LocalDate.class);
+        LocalDate esperado = dia == HOJE.getDayOfMonth() ? HOJE
+                : HOJE.plusMonths(1).withDayOfMonth(Math.min(dia, YearMonth.from(HOJE.plusMonths(1)).lengthOfMonth()));
+        assertThat(vencimento).isEqualTo(esperado);
     }
 }

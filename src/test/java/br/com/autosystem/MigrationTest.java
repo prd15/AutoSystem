@@ -41,4 +41,13 @@ class MigrationTest {
                 String.class);
         assertThat(tabelas).contains("usuarios");
     }
+
+    // V16: o dia de pagamento das comissoes passa a valer, com 31 (ultimo dia do mes) como padrao.
+    @Test
+    void migrationV16_diaDePagamentoDasComissoesTemPadrao31() {
+        String padrao = jdbc.queryForObject("""
+                SELECT column_default FROM information_schema.columns
+                 WHERE table_name = 'configuracoes' AND column_name = 'dia_pagamento_comissao'""", String.class);
+        assertThat(padrao).isEqualTo("31");
+    }
 }

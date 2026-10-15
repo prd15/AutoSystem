@@ -36,7 +36,7 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         c.setUf(null);
         c.setComissaoPadrao(new BigDecimal("1.50"));
         c.setLimiteDesconto(new BigDecimal("10.00"));
-        c.setDiaPagamentoComissao(30);
+        c.setDiaPagamentoComissao(31);
         c.setPrazoPrimeiraParcela(30);
         repository.save(c);
     }
@@ -48,7 +48,7 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.concessionaria.nome").value("Concessionária Central"))
                 .andExpect(jsonPath("$.comercial.comissao_padrao").isNumber())
                 .andExpect(jsonPath("$.comercial.limite_desconto").isNumber())
-                .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(30))
+                .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(31))
                 .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(30));
     }
 

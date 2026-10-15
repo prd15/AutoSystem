@@ -140,6 +140,8 @@ public class FuncionarioService {
         if (req.dataAdmissao().isBefore(ADMISSAO_MINIMA)) {
             throw new ValidacaoException("data_admissao", "A data de admissão deve ser a partir de 01/01/1950.");
         }
+        // Antes de mexer no cargo: a comissao de quem ja era vendedor depende do cadastro anterior.
+        BigDecimal comissao = comissaoDe(req, funcionario);
         funcionario.setNome(req.nome().trim());
         funcionario.setCpf(cpf);
         funcionario.setTelefone(req.telefone().trim());
@@ -147,8 +149,6 @@ public class FuncionarioService {
         funcionario.setCargo(req.cargo());
         funcionario.setStatus(req.status() == null ? StatusFuncionario.ATIVO : req.status());
         funcionario.setDataAdmissao(req.dataAdmissao());
-        // Regra do front (store.criarFuncionario): comissao so vale para vendedor; nos demais e 0.
-        BigDecimal comissao = comissaoDe(req);
         exigirComissaoDentroDoTeto(comissao, funcionario.getComissao());
         funcionario.setComissao(comissao);
     }
@@ -164,11 +164,20 @@ public class FuncionarioService {
         }
     }
 
-    private BigDecimal comissaoDe(FuncionarioRequest req) {
-        if (req.cargo() != Cargo.VENDEDOR || req.comissao() == null) {
+    // Regra do front (store.criarFuncionario): comissao so vale para vendedor; nos demais e 0.
+    // Vendedor sem comissao informada: quem ja era vendedor mantem a sua; quem passa a ser vendedor
+    // agora nasce com a comissao padrao das Configuracoes (antes nascia com 0%).
+    private BigDecimal comissaoDe(FuncionarioRequest req, Funcionario atual) {
+        if (req.cargo() != Cargo.VENDEDOR) {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
-        return req.comissao().setScale(2, RoundingMode.HALF_UP);
+        if (req.comissao() != null) {
+            return req.comissao().setScale(2, RoundingMode.HALF_UP);
+        }
+        if (atual.getCargo() == Cargo.VENDEDOR && atual.getComissao() != null) {
+            return atual.getComissao();
+        }
+        return configuracaoService.comissaoPadrao().setScale(2, RoundingMode.HALF_UP);
     }
 
     private void exigirCpfValido(String cpf) {

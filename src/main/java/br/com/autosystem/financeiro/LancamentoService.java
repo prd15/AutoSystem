@@ -3,9 +3,11 @@ package br.com.autosystem.financeiro;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.financeiro.dto.LancamentoRequest;
 import br.com.autosystem.financeiro.dto.LancamentoResponse;
 import br.com.autosystem.funcionario.FuncionarioRepository;
+import br.com.autosystem.veiculo.VeiculoRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,15 +28,23 @@ public class LancamentoService {
     private static final BigDecimal CEM = new BigDecimal("100");
     private static final int TAMANHO_DESCRICAO = 200;
 
+    // Protege de erro de digitacao no ano (0202, 1025) em qualquer lancamento.
+    private static final LocalDate DATA_MINIMA = LocalDate.of(2000, 1, 1);
+
     private final LancamentoRepository repository;
     private final FuncionarioRepository funcionarioRepository;
+    private final ConfiguracaoService configuracaoService;
+    private final VeiculoRepository veiculoRepository;
     private final JdbcClient jdbcClient;
     private final Clock clock;
 
     public LancamentoService(LancamentoRepository repository, FuncionarioRepository funcionarioRepository,
+                             ConfiguracaoService configuracaoService, VeiculoRepository veiculoRepository,
                              JdbcClient jdbcClient, Clock clock) {
         this.repository = repository;
         this.funcionarioRepository = funcionarioRepository;
+        this.configuracaoService = configuracaoService;
+        this.veiculoRepository = veiculoRepository;
         this.jdbcClient = jdbcClient;
         this.clock = clock;
     }
@@ -115,7 +125,9 @@ public class LancamentoService {
 
     @Transactional
     public LancamentoResponse criar(LancamentoRequest req) {
-        validar(req);
+        validarCategoria(req);
+        validarSituacaoEData(req);
+        exigirVeiculoExistente(req.veiculoId());
         Lancamento l = new Lancamento();
         l.setTipo(req.tipo());
         l.setCategoria(req.categoria());
@@ -128,7 +140,8 @@ public class LancamentoService {
 
     // Decisao do P.O. de 18/09/2026 (store.registrarVenda): toda venda gera, na mesma transacao,
     // 1 entrada paga com o valor da venda e 1 saida pendente de comissao = valor × percentual do
-    // vendedor (2 casas), com vencimento no ultimo dia do mes da venda. Comissao que arredonda para
+    // vendedor (2 casas), com vencimento no dia de pagamento das Configuracoes (o padrao, 31, e o
+    // ultimo dia do mes da venda, como na decisao). Comissao que arredonda para
     // zero (vendedor com 0%) nao vira lancamento: nao ha o que pagar, e o banco exige valor > 0.
     @Transactional
     public void registrarVenda(VendaNoCaixa venda) {
@@ -158,12 +171,25 @@ public class LancamentoService {
         comissao.setCategoria(CategoriaLancamento.COMISSAO);
         comissao.setDescricao(limitar("Comissão " + venda.nomeVendedor() + " · " + veiculo));
         comissao.setValor(valorComissao);
-        comissao.setVencimento(YearMonth.from(venda.dataVenda()).atEndOfMonth());
+        comissao.setVencimento(vencimentoDaComissao(venda.dataVenda(), configuracaoService.diaPagamentoComissao()));
         comissao.setStatus(StatusLancamento.PENDENTE);
         comissao.setVendaId(venda.vendaId());
         comissao.setVeiculoId(venda.veiculoId());
         comissao.setVendedorId(venda.vendedorId());
         repository.save(comissao);
+    }
+
+    // Vencimento da comissao: o dia de pagamento das Configuracoes, no mes da venda (ou o ultimo dia,
+    // se o mes for mais curto; 31 = sempre o ultimo dia). Venda feita depois desse dia: o mesmo dia
+    // do mes seguinte, para a comissao nao nascer vencida.
+    static LocalDate vencimentoDaComissao(LocalDate dataVenda, int diaDePagamento) {
+        YearMonth mes = YearMonth.from(dataVenda);
+        LocalDate noMes = mes.atDay(Math.min(diaDePagamento, mes.lengthOfMonth()));
+        if (!noMes.isBefore(dataVenda)) {
+            return noMes;
+        }
+        YearMonth seguinte = mes.plusMonths(1);
+        return seguinte.atDay(Math.min(diaDePagamento, seguinte.lengthOfMonth()));
     }
 
     // descricao e VARCHAR(200); nome (100) + marca e modelo (50 cada) podem passar disso.
@@ -176,11 +202,15 @@ public class LancamentoService {
         Lancamento l = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
 
+        // Situacao, forma e data valem para todos, inclusive os gerados por venda: "pago" sem forma
+        // passava aqui, porque a conferencia so rodava no lancamento manual.
+        validarSituacaoEData(req);
         if (l.getVendaId() != null) {
             // Gerado por venda: só status, forma e data podem mudar (o resto é derivado da venda).
             aplicarStatusEData(l, req);
         } else {
-            validar(req);
+            validarCategoria(req);
+            exigirVeiculoExistente(req.veiculoId());
             l.setTipo(req.tipo());
             l.setCategoria(req.categoria());
             l.setDescricao(req.descricao().trim());
@@ -191,15 +221,19 @@ public class LancamentoService {
         return resposta(repository.save(l));
     }
 
+    // Quitar e pagar agora: pago_em e hoje, venca quando vencer (como no pagamento de comissoes em
+    // lote). Antes, um pagamento adiantado ficava com pago_em no vencimento (no futuro) e caia no
+    // caixa do mes errado. Lancamento ja pago nao e quitado de novo (reescrevia data e forma).
     @Transactional
     public LancamentoResponse quitar(Long id, FormaPagamento forma) {
         Lancamento l = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Lançamento não encontrado."));
-        LocalDate hoje = LocalDate.now(clock);
+        if (l.getStatus() == StatusLancamento.PAGO) {
+            throw new BusinessException("Este lançamento já está pago.");
+        }
         l.setStatus(StatusLancamento.PAGO);
         l.setForma(forma);
-        // Se estava vencido, paga hoje; senão, na data de vencimento (mesmo "data" visível).
-        l.setPagoEm(l.getVencimento().isBefore(hoje) ? hoje : l.getVencimento());
+        l.setPagoEm(LocalDate.now(clock));
         return resposta(repository.save(l));
     }
 
@@ -214,13 +248,32 @@ public class LancamentoService {
         repository.delete(l);
     }
 
-    // Regras de negocio do lancamento manual.
-    private void validar(LancamentoRequest req) {
+    // Veiculo vinculado ao lancamento manual precisa existir: antes, id inexistente caia no 409
+    // generico do banco ("registro duplicado ou em uso").
+    private void exigirVeiculoExistente(Long veiculoId) {
+        if (veiculoId != null && !veiculoRepository.existsById(veiculoId)) {
+            throw new EntityNotFoundException("Veículo não encontrado.");
+        }
+    }
+
+    // Regra do lancamento manual: a categoria precisa combinar com o tipo.
+    private void validarCategoria(LancamentoRequest req) {
         if (!req.categoria().compativelCom(req.tipo())) {
             throw new ValidacaoException("categoria", "Categoria incompatível com o tipo do lançamento.");
         }
+    }
+
+    // Regras de todo lancamento, manual ou gerado por venda: pago tem forma e nao fica no futuro
+    // (pagamento e algo que ja aconteceu); a data tem um piso contra erro de digitacao no ano.
+    private void validarSituacaoEData(LancamentoRequest req) {
         if (req.status() == StatusLancamento.PAGO && req.forma() == null) {
             throw new ValidacaoException("forma", "Informe como foi pago.");
+        }
+        if (req.data().isBefore(DATA_MINIMA)) {
+            throw new ValidacaoException("data", "A data deve ser a partir de 01/01/2000.");
+        }
+        if (req.status() == StatusLancamento.PAGO && req.data().isAfter(LocalDate.now(clock))) {
+            throw new ValidacaoException("data", "Um lançamento pago não pode ter data futura.");
         }
     }
 
