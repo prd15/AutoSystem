@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
  * em linguagem natural, anunciado por leitores de tela via role="alert".
  */
 export function Field({
+  id: controleId,
   label,
   erro,
   dica,
@@ -15,6 +16,7 @@ export function Field({
   className,
   children,
 }: {
+  id?: string
   label: string
   erro?: string | null
   dica?: string
@@ -26,7 +28,8 @@ export function Field({
     "aria-describedby": string | undefined
   }) => React.ReactNode
 }) {
-  const id = useId()
+  const gerado = useId()
+  const id = controleId ?? gerado
   const descId = `${id}-desc`
   const temDesc = Boolean(erro || dica)
 

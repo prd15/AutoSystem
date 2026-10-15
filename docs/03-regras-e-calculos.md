@@ -259,3 +259,30 @@ caminhos:
 
 O terceiro é o equilíbrio: front valida formato e obrigatoriedade (resposta imediata), back
 valida tudo de novo, inclusive unicidade e regras de negócio, e é ele quem manda.
+## Validações de cadastro — Card #129 (14/10/2026)
+
+O Front-End espelha os DTOs, `commons/Formatos.java` e os serviços. O servidor
+confirma os limites e a autorização a cada envio; os valores da API substituem
+limites comerciais fixos na interface.
+
+| Campo/operação | Regra vigente |
+| --- | --- |
+| Nome de cliente/funcionário | Até 100 caracteres no nome completo enviado. Começa por letra, aceita letras Unicode, espaços, ponto, hífen e apóstrofos reto/curvo. Uma palavra é válida; sobrenome separado é opcional. A digitação não remove caracteres silenciosamente |
+| Comissão | 0–100%, até duas casas, limitada por `comercial.comissao_maxima`; comissão registrada e inalterada acima do teto permanece aceita, conforme o servidor |
+| Marca/modelo | Obrigatórios, até 50 caracteres, pelo menos uma letra; `320i` e `Onix 1.0` são válidos |
+| Cor | Obrigatória, até 30 caracteres; começa por letra, aceita letras, espaços e hífen (`Azul-marinho`) |
+| Adesão de consórcio | Na criação, hoje ou futuro; na edição, datas passadas continuam permitidas. A alteração de data não introduz recálculo financeiro |
+| Primeira parcela | Depois de hoje e até hoje + `financeiro.prazo_primeira_parcela`, inclusive. Mesma regra no financiamento independente, simulador que registra contrato e venda com novo financiamento |
+| Prazo configurável | 1–365 dias. Decisão explícita do P.O. no Card #129 corrige a contradição de aceitar zero sem nenhuma data contratável. PUT com zero retorna 422; sem migration ou conversão automática de valores antigos |
+| Venda | Data até hoje e desde hoje − `comercial.venda_dias_retroativos`, inclusive; valor máximo é preço × (1 + `comercial.venda_acrescimo_maximo`/100), arredondado em centavos. Retroatividade e acréscimo zero são válidos |
+| Descrição financeira | Obrigatória, até 200 caracteres, pelo menos uma letra |
+
+“Hoje” nos cadastros usa `America/Sao_Paulo`, coerente com o Clock do servidor.
+Datas civis usam strings ISO e aritmética UTC de calendário, sem deslocamento pelo
+fuso do navegador. As exceções históricas do Card #130, os lances, o crédito líquido
+e o plano financeiro preservado continuam com seus contratos anteriores.
+
+Erros de campo persistem até a edição correspondente. O cliente HTTP mantém o
+tratamento comum de 400/401/403/409/422; os formulários usam os campos devolvidos
+pela API. Campos com erro têm associação acessível; requisições usam travas e
+identidade de tentativa/sessão para evitar duplicação e efeitos de respostas antigas.

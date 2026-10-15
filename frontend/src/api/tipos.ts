@@ -13,7 +13,7 @@ export type ContaEntrada = { nome: string; email: string };
 export type SenhaEntrada = { senha_atual: string; nova_senha: string };
 export type ConfiguracoesDTO = {
   concessionaria: { nome: string; cnpj: string | null; telefone: string | null; email: string | null; cidade: string | null; uf: string | null };
-  comercial: { comissao_padrao: Decimal; limite_desconto: Decimal };
+  comercial: { comissao_padrao: Decimal; limite_desconto: Decimal; comissao_maxima: Decimal; venda_dias_retroativos: number; venda_acrescimo_maximo: Decimal };
   financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number };
   consorcio: LimitesConsorcioDTO;
 };

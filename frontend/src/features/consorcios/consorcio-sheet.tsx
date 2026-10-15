@@ -1,3 +1,4 @@
+import { erroAdesao } from "@/lib/validacoes-cadastro"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ApiError, clientesApi, configuracoesApi, consorciosApi, funcionariosApi, type ClienteDTO, type ConsorcioDTO, type GrupoConsorcioDTO, type LimitesConsorcioDTO, type StatusConsorcioEditavel, type VendedorAtivoDTO } from "@/api"
@@ -52,7 +53,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
   const [salvando, setSalvando] = useState(false)
   const [cadastroRapido, setCadastroRapido] = useState(false)
   const [novoCliente, setNovoCliente] = useState<ClienteFormDados>(clienteVazio)
-  const [errosCliente, setErrosCliente] = useErrosFormulario(novoCliente)
+  const [errosCliente, setErrosCliente] = useErrosFormulario({ ...novoCliente, nome: `${novoCliente.nome} ${novoCliente.sobrenome ?? ""}` })
   const [erroCliente, setErroCliente] = useState<string | null>(null)
   const [salvandoCliente, setSalvandoCliente] = useState(false)
   const trava = useRef(false)
@@ -100,19 +101,19 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     setSalvandoCliente(true)
     try {
       const cliente = await clientesApi.criar({ nome: `${novoCliente.nome.trim()} ${novoCliente.sobrenome?.trim() ?? ""}`.trim(), cpf: novoCliente.cpf.trim(), telefone: novoCliente.telefone.trim(), email: novoCliente.email.trim() })
-      if (!ativo.current) return
+      if (!vigente()) return
       setClientes(lista => [...lista, cliente])
       setClienteId(String(cliente.id))
       setCadastroRapido(false)
       setNovoCliente(clienteVazio)
       toast.success("Cliente cadastrado e selecionado")
     } catch (e) {
-      if (!ativo.current) return
+      if (!vigente()) return
       setErroCliente(e instanceof Error ? e.message : "Não foi possível cadastrar o cliente.")
       if (e instanceof ApiError) setErrosCliente(atuais => ({ ...atuais, ...e.campos }))
     } finally {
       trava.current = false
-      if (ativo.current) setSalvandoCliente(false)
+      if (vigente()) setSalvandoCliente(false)
     }
   }
 
@@ -139,7 +140,8 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     else if (carta < 10000 && (!cota || carta !== cota.valor_carta)) erros.valor_carta = "O valor mínimo da carta é R$ 10.000,00 para novas cotas ou alteração do valor."
     else if (grupoSelecionado && carta > grupoSelecionado.limite_carta) erros.valor_carta = "O valor da carta ultrapassa o limite deste grupo."
     if (!PARCELAS.includes(Number(parcelas))) erros.parcelas = "Selecione uma quantidade de parcelas válida."
-    if (!dataAdesao) erros.data_adesao = "Informe a data de adesão."
+    const mensagemAdesao = erroAdesao(dataAdesao, hojeISO(), Boolean(cota))
+    if (mensagemAdesao) erros.data_adesao = mensagemAdesao
     if (!preservarLanceHistorico) Object.assign(erros, validarLance(tipoLance, carta, lance, percentual, limites, grupoSelecionado?.lance_embutido_maximo ?? NaN))
     if (fixoHistorico && !percentualLance.trim() && !preservarLanceHistorico) erros.percentual_lance = "Informe explicitamente o percentual para alterar a carta ou o grupo desta cota histórica."
     setCampos(atuais => ({ ...atuais, ...erros }))
@@ -198,7 +200,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
             <Field label="Administradora" erro={campos.administradora}>{props => <Input {...props} maxLength={80} value={administradora} onChange={e => setAdministradora(e.target.value)} />}</Field>
             <Field label="Grupo" erro={campos.grupo}>{props => <select {...props} className={selectClass} value={grupo} onChange={e => setGrupo(e.target.value)}><option value="">Selecione</option>{grupos.map(item => <option key={item.codigo} value={item.codigo}>{item.codigo} · {item.descricao}</option>)}</select>}</Field>
             {grupoSelecionado && <div className="bg-muted/40 rounded-lg border p-3 text-sm"><p>Limite: {moeda(grupoSelecionado.limite_carta)}</p><p>Administração: {grupoSelecionado.taxa_administracao}% · Reserva: {grupoSelecionado.fundo_reserva}% · Seguro: {grupoSelecionado.seguro}%</p></div>}
-            <Field label="Data de adesão" erro={campos.data_adesao}>{props => <Input {...props} type="date" value={dataAdesao} onChange={e => setDataAdesao(e.target.value)} />}</Field>
+            <Field label="Data de adesão" erro={campos.data_adesao}>{props => <Input {...props} type="date" min={cota ? undefined : hojeISO()} value={dataAdesao} onChange={e => setDataAdesao(e.target.value)} />}</Field>
           </section>
           <section className="space-y-4"><h3 className="text-sm font-semibold">Plano financeiro</h3><div className="grid gap-4 sm:grid-cols-2">
             <Field label="Valor da carta" erro={campos.valor_carta}>{props => <Input {...props} inputMode="numeric" value={valorCarta} onChange={e => setValorCarta(mascaraMoeda(e.target.value))} />}</Field>

@@ -74,6 +74,8 @@ function carregar(arquivo, mocks = {}, globais = {}) {
   const require = nome => {
     if (mocks[nome]) return mocks[nome]
     if (nome === "@/api/veiculos") return { EVENTO_VEICULOS_ATUALIZADOS: "autosystem:veiculos-atualizados" }
+    if (nome === "@/lib/validacoes-cadastro") return carregar("lib/validacoes-cadastro.ts")
+    if (nome === "@/api/sessao") return carregar("api/sessao.ts")
     if (nome === "react/jsx-runtime") return { jsx, jsxs: jsx }
     if (nome.startsWith("@/components/") || nome.startsWith("@/features/") || nome === "lucide-react") return new Proxy({}, { get: (_, prop) => prop })
     throw new Error(`Import sem mock: ${nome}`)
@@ -95,6 +97,12 @@ function arvore(no) {
   const filhos = typeof no.props?.children === "function" ? no.props.children({ id: "campo" }) : no.props?.children
   return [no, ...arvore(filhos)]
 }
+const configuracoesValidas = {
+  concessionaria: { nome: "Loja API", cnpj: null, telefone: null, email: null, cidade: null, uf: null },
+  comercial: { comissao_padrao: 1.5, comissao_maxima: 10, limite_desconto: 5, venda_dias_retroativos: 365, venda_acrescimo_maximo: 15 },
+  financeiro: { dia_pagamento_comissao: 30, prazo_primeira_parcela: 365 },
+  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
+}
 function fixtureFormulario(opcoes = {}) {
   const runtime = hooks()
   const chamadas = []
@@ -105,9 +113,15 @@ function fixtureFormulario(opcoes = {}) {
   let invalidacoes = 0
   const resposta = { venda: { veiculo: { marca: "Honda", modelo: "Civic" }, valor_venda: 100000 }, indicadores: { vendas_no_mes: 5 } }
   class ApiError extends Error { constructor(status, mensagem, campos = {}) { super(mensagem); this.status = status; this.campos = campos } }
+  const leiturasConfiguracao = []
   const api = {
     ApiError,
-    api: { get: async () => ({ comercial: { limite_desconto: 5 } }) },
+    api: { get: async (_rota, _query, signal) => {
+      leiturasConfiguracao.push(signal)
+      if (opcoes.obterConfiguracoes) return opcoes.obterConfiguracoes(signal)
+      if (Object.hasOwn(opcoes, "respostaConfiguracoes")) return opcoes.respostaConfiguracoes
+      return { ...configuracoesValidas, comercial: { ...configuracoesValidas.comercial, ...opcoes.configuracoes?.comercial }, financeiro: { ...configuracoesValidas.financeiro, ...opcoes.configuracoes?.financeiro } }
+    } },
     veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: "disponivel", cor: "prata" }] },
     clientesApi: { listar: async () => [{ id: 202, nome: "Cliente API", cpf: "52998224725" }] },
     funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 303, nome: "Vendedor API", comissao: 1.5 }] },
@@ -118,6 +132,9 @@ function fixtureFormulario(opcoes = {}) {
       registrarComFinanciamento: dados => { chamadas.push({ rota: "/vendas/com-financiamento", dados }); return opcoes.enviar ? opcoes.enviar(dados) : post.promise },
     },
   }
+  api.configuracoesApi = carregar("api/configuracoes.ts", {
+    "./client": { api: api.api }, "./configuracoes-contrato": carregar("api/configuracoes-contrato.ts"),
+  }).configuracoesApi
   const contexto = { revisao: 0, aplicarVenda: () => aplicacoes++, invalidarLeituras: () => { invalidacoes++; contexto.revisao++ }, sessaoAtiva: () => ativa }
   const leitura = carregar("features/vendas/use-leitura-vendas.ts", { react: runtime.react, "./vendas-context": { useVendas: () => contexto } })
   const modulo = carregar("features/vendas/venda-dialog.tsx", {
@@ -138,7 +155,7 @@ function fixtureFormulario(opcoes = {}) {
   const field = rotulo => nos().find(no => no.type === "Field" && no.props.label === rotulo)
   const controle = rotulo => arvore(field(rotulo)).find(no => no.type === "Input" || no.type === "select")
   return {
-    runtime, chamadas, post, resposta, ApiError, toasts,
+    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao,
     nos, botao, field, controle,
     async preparar() {
       await runtime.flush()
@@ -152,6 +169,50 @@ function fixtureFormulario(opcoes = {}) {
     invalidacoes: () => invalidacoes,
   }
 }
+
+for (const [cenario, respostaConfiguracoes] of [
+  ["objeto vazio", {}], ["null", null],
+  ["comercial ausente", { ...configuracoesValidas, comercial: undefined }],
+  ["financeiro parcial", { ...configuracoesValidas, financeiro: { dia_pagamento_comissao: 30 } }],
+  ["consorcio ausente", { ...configuracoesValidas, consorcio: undefined }],
+]) test(`P1: ${cenario} preserva interface e bloqueia submissões financeiras`, async () => {
+  const f = fixtureFormulario({ respostaConfiguracoes }); await f.preparar()
+  assert.ok(f.nos().some(no => no.type === "Dialog"))
+  assert.ok(f.nos().some(no => no.type === "p" && no.props.role === "alert"))
+  assert.ok(f.botao("Tentar novamente"))
+  assert.equal(f.nos().find(no => no.type === "Button" && no.props.children === "Registrar venda").props.disabled, true)
+  await f.submit(); assert.equal(f.chamadas.length, 0)
+  f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Landmark")).props.onClick(); await f.runtime.flush()
+  await f.submit(); assert.equal(f.chamadas.length, 0)
+  f.runtime.unmount()
+})
+
+for (const respostaInicial of [{}, null, new Error("API temporariamente indisponível")]) test("P1: retry recupera contrato válido sem perder rascunho e libera venda", async () => {
+  let tentativas = 0
+  const f = fixtureFormulario({ obterConfiguracoes: async () => {
+    if (++tentativas === 1) { if (respostaInicial instanceof Error) throw respostaInicial; return respostaInicial }
+    return configuracoesValidas
+  } }); await f.preparar()
+  f.controle("Valor da venda").props.onChange({ target: { value: "10100000" } }); await f.runtime.flush()
+  await f.submit(); assert.equal(f.chamadas.length, 0)
+  f.botao("Tentar novamente").props.onClick(); await f.runtime.flush()
+  assert.equal(f.controle("Valor da venda").props.value, "101.000,00")
+  assert.equal(f.botao("Tentar novamente"), undefined)
+  const envio = f.submit(); assert.equal(f.chamadas.length, 1)
+  f.post.resolve(f.resposta); await envio; f.runtime.unmount()
+})
+
+for (const rejeitar of [false, true]) test(`P1: resposta tardia de configuração após troca de sessão (${rejeitar ? "erro" : "sucesso"}) é descartada`, async () => {
+  const pendente = diferida(), antigo = fixtureFormulario({ obterConfiguracoes: () => pendente.promise }); await antigo.preparar()
+  antigo.trocarSessao(); assert.equal(antigo.leiturasConfiguracao[0].aborted, true)
+  const novo = fixtureFormulario(); await novo.preparar()
+  if (rejeitar) pendente.reject(new Error("Erro da sessão antiga")); else pendente.resolve({})
+  await antigo.runtime.flush(); await novo.runtime.flush()
+  await antigo.submit(); assert.equal(antigo.chamadas.length, 0)
+  assert.equal(novo.botao("Tentar novamente"), undefined)
+  const envio = novo.submit(); assert.equal(novo.chamadas.length, 1)
+  novo.post.resolve(novo.resposta); await envio; novo.runtime.unmount()
+})
 
 test("datas de calendário e decimais sem resíduos no JSON", () => {
   const data = new Date(2026, 9, 3, 23, 59)
@@ -305,12 +366,39 @@ test("409 vendido invalida leituras e limpa veículo sem publicar indicadores ou
   assert.ok(arvore(seletor).some(no => no.props?.children === "Escolher veículo"))
   f.runtime.unmount()
 })
+test("Card 129: venda bloqueia retroatividade e acréscimo acima dos valores da API", async () => {
+  const f = fixtureFormulario({ configuracoes: { comercial: { limite_desconto: 5, venda_dias_retroativos: 0, venda_acrescimo_maximo: 2.75 }, financeiro: { prazo_primeira_parcela: 1 } } }); await f.preparar()
+  f.controle("Valor da venda").props.onChange({ target: { value: "10275001" } })
+  f.controle("Data").props.onChange({ target: { value: "2020-01-01" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas.length, 0)
+  assert.match(f.field("Valor da venda").props.erro, /2,75/)
+  assert.match(f.field("Data").props.erro, /0 dias/)
+  f.controle("Valor da venda").props.onChange({ target: { value: "10275000" } })
+  f.controle("Data").props.onChange({ target: { value: formato.hojeISO() } }); await f.runtime.flush()
+  const envio = f.submit(); assert.equal(f.chamadas.length, 1); f.post.resolve(f.resposta); await envio; f.runtime.unmount()
+})
+
+test("Card 129: venda com novo financiamento valida primeira parcela no prazo da API", async () => {
+  const f = fixtureFormulario({ configuracoes: { comercial: { limite_desconto: 5, venda_dias_retroativos: 30, venda_acrescimo_maximo: 10 }, financeiro: { prazo_primeira_parcela: 1 } } }); await f.preparar()
+  f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Landmark")).props.onClick(); await f.runtime.flush()
+  f.controle("Primeira parcela").props.onChange({ target: { value: formato.hojeISO() } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas.length, 0); assert.match(f.field("Primeira parcela").props.erro, /depois de hoje/)
+  const regras = carregar("lib/validacoes-cadastro.ts")
+  f.controle("Primeira parcela").props.onChange({ target: { value: regras.somarDiasISO(formato.hojeISO(), 2) } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas.length, 0); assert.match(f.field("Primeira parcela").props.erro, /1 dias/)
+  f.runtime.unmount()
+})
+
 for (const forma of ["avista", "financiamento", "consorcio"]) test(`erro de forma em ${forma} aparece uma vez no grupo comum`, async () => {
   const f = fixtureFormulario(); await f.preparar()
   if (forma !== "avista") {
     const icone = forma === "financiamento" ? "Landmark" : "Handshake"
     f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === icone)).props.onClick()
     await f.runtime.flush()
+    if (forma === "financiamento") { f.controle("Primeira parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } }); await f.runtime.flush() }
     if (forma === "consorcio") {
       f.controle("Cota contemplada").props.onChange({ target: { value: "505" } }); await f.runtime.flush()
     }
@@ -497,6 +585,8 @@ for (const campo of ["nome", "cpf", "telefone", "email"]) test(`editar ${campo} 
   const f = fixtureFormulario(); await f.preparar()
   f.nos().find(no => no.type === "button" && no.props.className?.includes("hover:underline")).props.onClick()
   await f.runtime.flush()
+  const formularioCliente = f.nos().find(no => typeof no.type === "function" && no.type.name === "ClienteDaVendaForm")
+  if (formularioCliente) { formularioCliente.props.onChange({ ...formularioCliente.props.dados, nome: "Ana Silva" }, "nome"); await f.runtime.flush() }
   const envio = f.submit()
   const campos = { "cliente.nome": "Nome inválido", "cliente.cpf": "CPF inválido", "cliente.telefone": "Telefone inválido", "cliente.email": "Email inválido" }
   f.post.reject(new f.ApiError(422, "Confira os dados", campos)); await envio; await f.runtime.flush()
@@ -518,6 +608,8 @@ test("FIN-02 ciclo: novo submit localmente inválido preserva erros independente
   const f = fixtureFormulario({ enviar() { const p = diferida(); pedidos.push(p); return p.promise } }); await f.preparar()
   f.nos().find(no => no.type === "button" && no.props.className?.includes("hover:underline")).props.onClick()
   await f.runtime.flush()
+  const formularioCliente = f.nos().find(no => typeof no.type === "function" && no.type.name === "ClienteDaVendaForm")
+  if (formularioCliente) { formularioCliente.props.onChange({ ...formularioCliente.props.dados, nome: "Ana Silva" }, "nome"); await f.runtime.flush() }
   const envio = f.submit()
   pedidos[0].reject(new f.ApiError(422, "Confira os dados", { "cliente.cpf": "CPF recusado", "cliente.email": "E-mail recusado" }))
   await envio; await f.runtime.flush()
