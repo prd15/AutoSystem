@@ -19,6 +19,14 @@ import { useTheme } from "@/components/theme-provider"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -596,6 +604,42 @@ function ConteudoAppShell({ acoes, children }: { acoes?: React.ReactNode; childr
                 {reservados === undefined ? "Reservas indisponíveis" : `${reservados} ${reservados === 1 ? "reserva aguardando" : "reservas aguardando"}`}
               </TooltipContent>
             </Tooltip>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground md:hidden"
+                  aria-label="Abrir menu do usuário"
+                >
+                  <Avatar className="size-7">
+                    <AvatarFallback className="text-[10px] font-semibold">
+                      {iniciaisUsuario}
+                    </AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>
+                  <div className="flex flex-col gap-1">
+                    <span className="truncate">{nomeUsuario}</span>
+                    <span className="text-muted-foreground text-xs font-normal">
+                      {perfilUsuario}
+                    </span>
+                  </div>
+                </DropdownMenuLabel>
+
+                <DropdownMenuSeparator />
+
+                <DropdownMenuItem onSelect={() => void sair()}>
+                  <LogOut className="size-4" />
+                  Sair do sistema
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
