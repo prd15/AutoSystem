@@ -10,7 +10,7 @@ import { useAuth } from "@/auth-context"
 import type { FinanciamentoDTO } from "@/api/tipos"
 import { ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
 import { mensagemErro, useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
-import { pagarParcela, reconciliarPagamento, usePagamentosParcela } from "@/features/financiamentos/pagamento-parcela"
+import { aguardaAtivacao, pagarParcela, podeRegistrarParcela, reconciliarPagamento, usePagamentosParcela } from "@/features/financiamentos/pagamento-parcela"
 import { percentual, proximaParcela, saldoExigivel } from "@/lib/financeiro"
 import { dataBR, hojeISO, iniciais, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -127,7 +127,10 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
                     <span className={cn("text-[12px]", atrasada ? "text-destructive font-medium" : "text-muted-foreground")}>
                       {final ? "Contrato encerrado" : proxima ? `Próxima ${dataBR(proxima)}` : "Sem parcelas pendentes"}
                     </span>
-                    {podePagar && !final && f.parcelas_pagas < f.parcelas && (
+                    {podePagar && aguardaAtivacao(f) && (
+                      <span className="text-muted-foreground max-w-[55%] text-right text-[12px] leading-tight">Ative o contrato para registrar parcelas</span>
+                    )}
+                    {podePagar && podeRegistrarParcela(f) && (
                       <Button
                         size="sm"
                         variant="ghost"
