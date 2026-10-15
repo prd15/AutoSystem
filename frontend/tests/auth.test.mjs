@@ -17,14 +17,37 @@ function fixture(api = {}, globais = {}) {
   return { runtime, sessao, window, ApiError, chamadas, authApi, async estado() { return (await runtime.flush())?.props.value } }
 }
 
-test("/eu restaura identidade, perfil e funcionário reais sem ler credenciais legadas; limpa ambos os storages e preserva tema", async () => {
-  const storage = () => ({ dados: new Map([["autosystem.usuarios", "credencial adulterada"], ["autosystem.configuracoes", "config adulterada"], ["autosystem.sessao", "admin"], ["autosystem.tema", "dark"]]), getItem() { assert.fail("Auth não pode ler storage") }, setItem() { assert.fail("Auth não pode persistir credenciais") }, removeItem(chave) { this.dados.delete(chave) } })
-  const window = janela(); window.localStorage = storage(); window.sessionStorage = storage()
-  const f = fixture({}, { window }), estado = await f.estado()
-  assert.equal(estado.usuario.perfil, "admin"); assert.equal(estado.usuario.funcionarioId, 41)
+test("/eu restaura identidade, perfil e funcionário reais sem acessar credenciais legadas ou alterar storages", async () => {
+  const dadosIniciais = [
+    ["autosystem.usuarios", "credencial adulterada"],
+    ["autosystem.configuracoes", "config adulterada"],
+    ["autosystem.sessao", "admin"],
+    ["autosystem.tema", "dark"],
+  ]
+
+  const storage = () => ({
+    dados: new Map(dadosIniciais),
+    getItem() { assert.fail("Auth não pode ler storage") },
+    setItem() { assert.fail("Auth não pode persistir credenciais") },
+    removeItem() { assert.fail("Auth não deve remover dados do storage") },
+  })
+
+  const window = janela()
+  window.localStorage = storage()
+  window.sessionStorage = storage()
+
+  const f = fixture({}, { window })
+  const estado = await f.estado()
+
+  assert.equal(estado.usuario.perfil, "admin")
+  assert.equal(estado.usuario.funcionarioId, 41)
   assert.deepEqual(estado.usuario.funcionario, conta().funcionario)
   assert.equal("senha" in estado.usuario, false)
-  for (const store of [window.localStorage, window.sessionStorage]) assert.deepEqual([...store.dados], [["autosystem.tema", "dark"]])
+
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    assert.deepEqual([...store.dados], dadosIniciais)
+  }
+
   f.runtime.unmount()
 })
 

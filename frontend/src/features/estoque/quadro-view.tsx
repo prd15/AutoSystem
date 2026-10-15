@@ -12,18 +12,11 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { CorSwatch, VeiculoTile } from "@/components/veiculo-tile"
 import { diasDesde, moedaCurta, numero } from "@/lib/format"
+import { ORDEM_STATUS, ROTULO_STATUS } from "@/lib/opcoes"
 import { cn } from "@/lib/utils"
 
 type Status = VeiculoDTO["status"]
 type Veiculo = VeiculoDTO
-
-const ORDEM_STATUS: Status[] = ["disponivel", "reservado", "vendido"]
-
-const ROTULO_STATUS: Record<Status, string> = {
-  disponivel: "Disponível",
-  reservado: "Reservado",
-  vendido: "Vendido",
-}
 
 const LIMITE_PARADO = 60
 const LIMITE_RESERVA = 30

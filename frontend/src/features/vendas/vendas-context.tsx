@@ -15,7 +15,6 @@ type Contexto = {
 
 const VendasContext = createContext<Contexto | null>(null)
 
-/** Montado com uma key de sessão. Nunca escreve no store do protótipo. */
 export function VendasProvider({ children }: { children: ReactNode }) {
   const [indicadores, setIndicadores] = useState<IndicadoresDTO | null>(null)
   const [erroIndicadores, setErroIndicadores] = useState<string | null>(null)

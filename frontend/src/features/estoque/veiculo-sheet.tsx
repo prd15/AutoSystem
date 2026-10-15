@@ -31,6 +31,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { moedaCampo, paraNumero } from "@/lib/format"
+import { ORDEM_STATUS, ROTULO_STATUS } from "@/lib/opcoes"
 
 type Status = VeiculoDTO["status"]
 
@@ -62,14 +63,6 @@ const vazio: Form = {
   preco: "",
   placa: "",
   status: "disponivel",
-}
-
-const ORDEM_STATUS: Status[] = ["disponivel", "reservado", "vendido"]
-
-const ROTULO_STATUS: Record<Status, string> = {
-  disponivel: "Disponível",
-  reservado: "Reservado",
-  vendido: "Vendido",
 }
 
 const MARCAS_SUGERIDAS = [

@@ -11,7 +11,6 @@ function notificarEstoque<T>(pedido: Promise<T>) {
   })
 }
 
-/** Equivalentes no protótipo: store.listarVeiculos, obterVeiculo, marcas, criarVeiculo, atualizarVeiculo, excluirVeiculo, veiculosVendaveis. */
 export const veiculosApi = {
   /** GET /api/veiculos — filtros combináveis; `resumo` traz a contagem por status antes do filtro. */
   listar: (filtro: FiltroVeiculos = {}, signal?: AbortSignal) =>

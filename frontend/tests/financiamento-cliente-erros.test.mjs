@@ -79,7 +79,10 @@ test("Financiamentos: resposta pendente não associa erro ao campo já modificad
 test("Estoque: editar Marca preserva erro de placa duplicada até a própria Placa mudar", async () => {
   const runtime = hooks()
   const modulo = carregar("features/estoque/veiculo-sheet.tsx", {
-    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": carregar("lib/format.ts"),
+    react: runtime.react,
+    "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) },
+    "@/lib/opcoes": carregar("lib/opcoes.ts"),
+    "@/lib/format": carregar("lib/format.ts"),
     "@/api": { ApiError, veiculosApi: { atualizar: async () => { throw new ApiError({ placa: "Placa duplicada" }) } } },
     sonner: { toast: { error() {}, success() {} } },
   }, { document: { getElementById: () => null } })
@@ -97,7 +100,10 @@ test("Estoque: editar Marca preserva erro de placa duplicada até a própria Pla
 test("Estoque: 422 atrasado de formulário fechado não invalida a reabertura", async () => {
   const runtime = hooks(), pedido = diferida(), eventos = []
   const modulo = carregar("features/estoque/veiculo-sheet.tsx", {
-    react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": carregar("lib/format.ts"),
+    react: runtime.react,
+    "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) },
+    "@/lib/opcoes": carregar("lib/opcoes.ts"),
+    "@/lib/format": carregar("lib/format.ts"),
     "@/api": { ApiError, veiculosApi: { atualizar: () => pedido.promise } },
     sonner: { toast: { error() { eventos.push("erro") }, success() { eventos.push("sucesso") } } },
   }, { document: { getElementById: () => null } })

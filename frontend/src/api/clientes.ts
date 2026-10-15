@@ -11,7 +11,6 @@ function notificarCadastro(pedido: Promise<ClienteDTO>) {
   })
 }
 
-/** Equivalentes no protótipo: store.clientes, obterCliente, criarCliente, atualizarCliente, cpfEmUso. */
 export const clientesApi = {
   /** GET /api/clientes?busca= — nome, CPF sem pontuação ou e-mail; já vem com compras e total gasto. */
   listar: (busca?: string, signal?: AbortSignal) => api.get<ClienteDTO[]>("/clientes", { busca }, signal),

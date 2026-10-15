@@ -16,38 +16,6 @@ Tema continua local; usuários, senhas e configurações de negócio não são p
 | `configuracoes.ts` | GET/PUT de concessionária, parâmetros comerciais e financeiros; somente Admin salva |
 | `sessao.ts` | Geração que descarta respostas e efeitos de sessões anteriores |
 
-## Mapa histórico do protótipo → API (store removido)
-
-| `store.ts` | `src/api` | Endpoint |
-|---|---|---|
-| `listarVeiculos(filtros)` | `veiculosApi.listar(filtro)` | `GET /api/veiculos` |
-| `obterVeiculo(id)` | `veiculosApi.obter(id)` | `GET /api/veiculos/{id}` |
-| `marcas()` | `veiculosApi.marcas()` | `GET /api/veiculos/marcas` |
-| `veiculosVendaveis()` | `veiculosApi.vendaveis()` | `GET /api/veiculos/vendaveis` |
-| `criarVeiculo(dados)` | `veiculosApi.criar(dados)` | `POST /api/veiculos` |
-| `atualizarVeiculo(id, dados)` | `veiculosApi.atualizar(id, dados)` | `PUT /api/veiculos/{id}` |
-| `excluirVeiculo(id)` | `veiculosApi.excluir(id)` | `DELETE /api/veiculos/{id}` |
-| `placaEmUso(placa)` | validação do servidor (409) | — |
-| `clientes()` | `clientesApi.listar(busca)` | `GET /api/clientes` |
-| `obterCliente(id)` | `clientesApi.obter(id)` | `GET /api/clientes/{id}` |
-| `criarCliente(dados)` | `clientesApi.criar(dados)` | `POST /api/clientes` |
-| `cpfEmUso(cpf)` | validação do servidor (409) | — |
-| `listarVendas({de, ate})` | `vendasApi.listar(periodo)` | `GET /api/vendas` |
-| `obterVenda(id)` | `vendasApi.obter(id)` | `GET /api/vendas/{id}` |
-| `registrarVenda(dados)` | `vendasApi.registrar(dados)` | `POST /api/vendas` |
-| `registrarVendaComNovoFinanciamento(venda, contrato)` | `vendasApi.registrarComFinanciamento(dados)` | `POST /api/vendas/com-financiamento` |
-| usuários | `usuariosApi.listar(busca)` | `GET /api/usuarios` |
-| obter usuário | `usuariosApi.obter(id)` | `GET /api/usuarios/{id}` |
-| criar usuário | `usuariosApi.criar(dados)` | `POST /api/usuarios` |
-| `indicadores()` | `indicadoresApi.resumo()` | `GET /api/indicadores` |
-| `faturamentoPorMes()` | `indicadoresApi.faturamentoMensal(6)` | `GET /api/indicadores/faturamento-mensal` |
-| `estoquePorMarca()` | `indicadoresApi.estoquePorMarca()` | `GET /api/indicadores/estoque-por-marca` |
-| `listarLancamentos(f)` | `financeiroApi.lancamentos.listar(f)` | `GET /api/lancamentos` |
-| `criarLancamento` / `atualizarLancamento` / `quitarLancamento` / `excluirLancamento` | `financeiroApi.lancamentos.*` | `POST` / `PUT` / `PATCH .../quitar` / `DELETE` |
-| `resumoFinanceiro` / `fluxoPorMes` / `saidasPorCategoria` | `financeiroApi.resumo` / `fluxoMensal` / `saidasPorCategoria` | `GET /api/financeiro/...` |
-| `comissoes` / `pagarComissoes` | `financeiroApi.comissoes.listar` / `pagar` | `GET /api/comissoes` / `POST /api/comissoes/pagar` |
-| `financiamentos` / `criarFinanciamento` / `registrarParcelaPaga` | `financeiroApi.financiamentos.*` | `GET` / `POST` / `PATCH .../parcela` |
-
 ## Padrão para ligar uma tela à API
 
 O padrão adotado no Estoque é `useEffect + AbortController`.

@@ -1,3 +1,4 @@
+
 import {
   Calculator,
   Plus,
@@ -25,7 +26,6 @@ import { ClientesPage } from "@/features/clientes/clientes-page"
 import { ConsorcioSheet } from "@/features/consorcios/consorcio-sheet"
 import { ConsorciosPage } from "@/features/consorcios/consorcios-page"
 import { ConsorciosProvider } from "@/features/consorcios/consorcios-context"
-import { EmBrevePage } from "@/features/em-breve-page"
 import { EstoquePage } from "@/features/estoque/estoque-page"
 import { FinanciamentoSheet } from "@/features/financiamentos/financiamento-sheet"
 import { FinanciamentosPage } from "@/features/financiamentos/financiamentos-page"
@@ -177,7 +177,7 @@ function Conteudo() {
       break
 
     default:
-      pagina = <EmBrevePage />
+      pagina = <VisaoGeralPage />
   }
 
   return (

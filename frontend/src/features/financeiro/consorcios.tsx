@@ -15,17 +15,7 @@ import {
   dataBR,
   moeda,
 } from "@/lib/format"
-
-const ROTULO_STATUS: Record<
-  StatusConsorcio,
-  string
-> = {
-  em_analise: "Em análise",
-  ativo: "Ativo",
-  contemplado: "Contemplado",
-  cancelado: "Cancelado",
-  encerrado: "Encerrado",
-}
+import { ROTULO_STATUS } from "@/features/consorcios/consorcio-helpers"
 
 function statusVariant(
   status: StatusConsorcio

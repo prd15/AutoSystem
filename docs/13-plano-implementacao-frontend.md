@@ -1,5 +1,7 @@
 # 13 — Plano de implementação do front-end (sprint de 18/09/2026)
 
+> **Nota histórica — Card #121:** este documento preserva o planejamento da migração do front-end para a API na sprint de 18/09/2026. As referências a `frontend/src/data/store.ts`, aos métodos do armazenamento local e às etapas de substituição pelo consumo da API descrevem o processo planejado naquela data. O antigo store do protótipo não deve ser utilizado em novas implementações. Para consultar a arquitetura vigente, utilize os módulos de `frontend/src/api/`, os componentes e contextos atuais do front-end e os serviços do back-end. As instruções abaixo permanecem exclusivamente como registro histórico.
+
 Plano de execução para a desenvolvedora de front-end (Thalía) e para o agente de código dela. Cada etapa
 corresponde a um card do Trello (board "AutoSystem | Product Backlog") e contém tudo o que
 o card diz, na ordem de execução. Objetivo da sprint: **todas as telas passam a usar a API
