@@ -60,7 +60,9 @@ for (const perfil of ["admin", "gerente", "vendedor"]) test(`Estoque ${perfil}: 
   const runtime = hooks(); let consultas = 0
   const dados = { itens: [], total: 0, resumo: { valor_em_estoque: 0, por_status: { disponivel: 0, reservado: 0, vendido: 0 } } }
   const modulo = carregar("features/estoque/estoque-page.tsx", {
-    react: runtime.react, "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] } },
+    react: runtime.react,
+    "@/lib/opcoes": carregar("lib/opcoes.ts"),
+    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] } },
     "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) }, "@/auth-context": { useAuth: () => ({ usuario: { perfil } }) },
     "@/features/vendas/vendas-context": { useVendas: () => ({ revisao: 0 }) },
     "@/lib/format": carregar("lib/format.ts"), "@/lib/utils": { cn: () => "" }, sonner: { toast: { error() {} } },

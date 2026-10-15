@@ -1,7 +1,6 @@
 import { api } from "./client"
 import type { EstoquePorMarcaDTO, FaturamentoMensalDTO, IndicadoresDTO } from "./tipos"
 
-/** Equivalentes no protótipo: store.indicadores, faturamentoPorMes, estoquePorMarca. */
 export const indicadoresApi = {
   /** GET /api/indicadores — os quatro KPIs do escopo mais o mês anterior. */
   resumo: (signal?: AbortSignal) => api.get<IndicadoresDTO>("/indicadores", undefined, signal),

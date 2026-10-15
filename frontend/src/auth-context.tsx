@@ -24,15 +24,6 @@ function usuarioDaSessao({ funcionario_id, ...dados }: UsuarioSessaoDTO): Usuari
   return { ...dados, funcionarioId: funcionario_id }
 }
 
-function limparStorageLegado() {
-  // Descartar o protótipo, nunca importar suas credenciais ou configurações para a API.
-  for (const chave of ["autosystem.usuarios", "autosystem.configuracoes", "autosystem.sessao"]) {
-    for (const nome of ["localStorage", "sessionStorage"] as const) {
-      try { window[nome].removeItem(chave) } catch { /* Storage pode estar bloqueado. */ }
-    }
-  }
-}
-
 const operacaoEncerrada = (): Resultado => ({ sucesso: false, mensagem: "Esta operação pertence a uma sessão encerrada." })
 function falha(erro: unknown): Resultado {
   return { sucesso: false, mensagem: erro instanceof Error ? erro.message : "Não foi possível concluir a operação.", campos: erro instanceof ApiError ? erro.campos : undefined }
@@ -54,11 +45,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (ativo.current) setTransicao(valor)
   }, [])
 
-  useEffect(() => {
-    ativo.current = true
-    limparStorageLegado()
-    return () => { ativo.current = false }
-  }, [])
+useEffect(() => {
+  ativo.current = true
+  return () => { ativo.current = false }
+}, [])
 
   useEffect(() => {
     let vigente = true

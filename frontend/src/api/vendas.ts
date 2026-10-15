@@ -8,7 +8,6 @@ import type {
   VendaRegistradaDTO,
 } from "./tipos";
 
-/** Equivalentes no protótipo: store.listarVendas, registrarVenda, registrarVendaComNovoFinanciamento. */
 export const vendasApi = {
   /** GET /api/vendas?de=&ate= — mais recente primeiro, com veículo e cliente embutidos. */
   listar: (

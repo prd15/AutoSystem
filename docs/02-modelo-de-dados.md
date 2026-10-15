@@ -1,8 +1,8 @@
 # 02 — Modelo de dados
 
-Este documento combina o modelo do protótipo (`frontend/src/data/store.ts`) com o esquema
-implementado pelas migrations `V1` a `V8`. Quando houver diferença, a coluna "Tipo no banco"
-e as observações desta página descrevem o estado atual do back-end.
+Este documento descreve o modelo de dados do back-end, implementado pelas migrations `V1` a `V16`.
+As migrations são a referência para o DDL executável; as tabelas e observações abaixo
+resumem o esquema documentado.
 
 ## Visão geral
 
@@ -17,15 +17,14 @@ funcionarios ───┴──< vendas
 
 configuracoes (registro único da concessionária)
 
-clientes ──< financiamentos >── veiculos   (somente no protótipo)
+clientes ──< financiamentos >── veiculos
 ```
 
 Cardinalidade real hoje: uma venda por veículo (a regra impede vender duas vezes), vários
 lançamentos por venda, vários financiamentos por cliente.
 
 ## `veiculos`
-
-`store.ts:11`
+Referência: migrations `V1` e `V3`
 
 | Campo | Tipo no protótipo | Tipo no banco | Regras |
 |---|---|---|---|
@@ -56,7 +55,7 @@ Observações:
 
 ## `clientes`
 
-`store.ts:25`
+Referência: migration `V1`
 
 | Campo | Tipo no protótipo | Tipo no banco | Regras |
 |---|---|---|---|
@@ -71,12 +70,12 @@ Observações:
 | `atualizado_por` | — | `BIGINT NULL` | usuário que alterou; nulo no seed |
 
 **Decisão pendente:** o protótipo guarda o CPF formatado (`482.113.900-27`) e compara
-ignorando pontuação (`store.ts:459`). No banco, guardar só os 11 dígitos e formatar na
+ignorando pontuação. No banco, guardar só os 11 dígitos e formatar na
 exibição evita duplicata mascarada. Recomendado: `CHAR(11)`.
 
 ## `vendas`
 
-`store.ts:34`
+Referência: migrations `V1` e `V11`
 
 | Campo | Tipo no protótipo | Tipo no banco | Regras |
 |---|---|---|---|
@@ -153,9 +152,9 @@ Registro único com as configurações da concessionária, criado na migration `
 | `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
 | `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
 
-## `lancamentos` — fora do escopo aprovado
+## `lancamentos`
 
-`store.ts:61`
+Referência: migration `V8`
 
 | Campo | Tipo no protótipo | Tipo no banco | Regras |
 |---|---|---|---|
@@ -178,9 +177,9 @@ O campo `data` acumula dois significados (vencimento e data de pagamento). Funci
 protótipo, mas no banco convém separar: `vencimento DATE NOT NULL` + `pago_em DATE NULL`.
 "Atrasado" deixa de ser derivado de um campo ambíguo.
 
-## `financiamentos` — fora do escopo aprovado
+## `financiamentos`
 
-`store.ts:77`
+Referência: migration `V9`
 
 | Campo | Tipo no protótipo | Tipo no banco | Regras |
 |---|---|---|---|
@@ -205,11 +204,11 @@ vencimento, valor, pago_em). O contador serve só para o protótipo.
 
 | Enum | Valores | Onde |
 |---|---|---|
-| `veiculo_status` | `disponivel`, `reservado`, `vendido` | `store.ts:9` |
-| `lancamento_tipo` | `entrada`, `saida` | `store.ts:47` |
-| `lancamento_status` | `pago`, `pendente` | `store.ts:48` |
-| `lancamento_categoria` | `venda`, `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`, `marketing`, `impostos`, `financiamento`, `outros` | `store.ts:49` |
-| `forma_pagamento` | `pix`, `transferencia`, `boleto`, `cartao`, `dinheiro`, `financiamento` | `store.ts:59` |
+| `veiculo_status` | `disponivel`, `reservado`, `vendido` | `V1__criar_tabelas.sql` |
+| `lancamento_tipo` | `entrada`, `saida` | `V8__lancamentos.sql` |
+| `lancamento_status` | `pago`, `pendente` | `V8__lancamentos.sql` |
+| `lancamento_categoria` | `venda`, `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`, `marketing`, `impostos`, `financiamento`, `outros` | `V8__lancamentos.sql` |
+| `forma_pagamento` | `pix`, `transferencia`, `boleto`, `cartao`, `dinheiro`, `financiamento` | `V8__lancamentos.sql` |
 
 Categorias válidas dependem do tipo (`lancamento-dialog.tsx:60`):
 
@@ -300,7 +299,6 @@ a regra volta para a aplicação — decisão de produto.
 
 ## Dados de exemplo (seed)
 
-O protótipo carrega 15 veículos, 5 clientes, 4 vendas, 59 lançamentos e 3 financiamentos
-(`seedBase` e `seedFinanceiro` em `store.ts`). O escopo pedia no mínimo 10 veículos e 3 vendas — atendido com folga.
-Vale portar esse mesmo seed para o banco: os cálculos das telas já foram conferidos contra
-ele.
+Os dados de exemplo devem ser consultados nos scripts de seed do back-end.
+As quantidades e os registros utilizados no protótipo não representam
+necessariamente o estado atual do banco de dados.

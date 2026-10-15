@@ -401,6 +401,7 @@ test("invalidação independente preserva indicadores e faz o Estoque consultar 
   const dados = { itens: [], total: 0, resumo: { valor_em_estoque: 0, por_status: { disponivel: 0, reservado: 0, vendido: 0 } } }
   const modulo = carregar("features/estoque/estoque-page.tsx", {
     react: runtime.react,
+    "@/lib/opcoes": carregar("lib/opcoes.ts"),
     "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] } },
     "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) },
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "vendedor" } }) },

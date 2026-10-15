@@ -71,6 +71,7 @@ import {
   numero,
   paraNumero,
 } from "@/lib/format"
+import { ROTULO_STATUS } from "@/lib/opcoes"
 import { cn } from "@/lib/utils"
 
 import { ExcluirDialog } from "./excluir-dialog"
@@ -109,12 +110,6 @@ const filtrosVazios: Filtros = {
   marca: "",
   precoMin: null,
   precoMax: null,
-}
-
-const ROTULO_STATUS: Record<Status, string> = {
-  disponivel: "Disponível",
-  reservado: "Reservado",
-  vendido: "Vendido",
 }
 
 const ABAS: { valor: Status | "todos"; rotulo: string }[] = [

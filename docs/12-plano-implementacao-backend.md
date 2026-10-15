@@ -1,5 +1,7 @@
 # 12 — Plano de implementação do back-end (sprint de 18/09/2026)
 
+> **Nota histórica — Card #121:** este documento preserva o planejamento da sprint de 18/09/2026. As referências a `frontend/src/data/store.ts`, incluindo sua utilização como fonte das regras de negócio, pertencem à estratégia de migração adotada naquela época. O arquivo do protótipo não deve ser utilizado como referência para novas implementações. Para consultar o comportamento vigente, utilize os serviços e controladores do back-end, os consumidores da API no front-end e o [04 — Contrato de API](04-contrato-de-api.md). As etapas e instruções abaixo são mantidas exclusivamente como registro histórico.
+
 Plano de execução para o desenvolvedor de back-end e para o agente de código dele. Cada
 etapa abaixo corresponde a um card do Trello (board "AutoSystem | Product Backlog", lista
 Sprint Backlog) e contém tudo o que o card diz, na ordem em que deve ser feito. O objetivo
