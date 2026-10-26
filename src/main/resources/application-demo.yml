@@ -1,0 +1,15 @@
+# Perfil de demonstracao: SO para avaliacao do projeto (compose.demo.yaml). Ligar com
+# SPRING_PROFILES_ACTIVE=demo. Nunca use em producao: carrega dados de exemplo e contas com senha
+# conhecida (123456). Juntar com o perfil prod e recusado na subida (VariaveisDeProducao).
+#
+# Mesmo seed do perfil dev, mas sem o Docker Compose do Boot: aqui o banco ja e um servico do proprio
+# compose.demo.yaml e a conexao vem de DB_HOST, DB_PORT, DB_NAME, DB_USER e DB_PASS (application.yml).
+spring:
+  docker:
+    compose:
+      enabled: false
+  # Alem das migrations, carrega o seed de exemplo (callback afterMigrate, so com a base vazia).
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev
+# Sem forward-headers-strategy e sem cookie Secure de proposito: a demo roda em http://localhost, e o
+# cookie de sessao so e marcado Secure quando a requisicao chega por HTTPS.

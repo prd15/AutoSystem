@@ -90,4 +90,24 @@ class VariaveisDeProducaoTest {
         assertThat(analise.getDescription()).isEqualTo(falha.getMessage());
         assertThat(analise.getAction()).isEqualTo(falha.getAcao());
     }
+
+    // O perfil demo (seed de exemplo e senha 123456) nunca vale junto com o prod, nem por engano.
+    @Test
+    void prodComDemo_impedeASubida() {
+        MockEnvironment ambiente = prodCompleto();
+        ambiente.setActiveProfiles("prod", "demo");
+
+        ConfiguracaoDeProducaoException falha = falhaAoSubir(ambiente);
+
+        assertThat(falha).hasMessage("Os perfis prod e demo não podem ficar ativos juntos.");
+        assertThat(falha.getAcao()).contains("SPRING_PROFILES_ACTIVE=prod");
+    }
+
+    @Test
+    void demoSozinho_naoExigeNada() {
+        MockEnvironment ambiente = new MockEnvironment();
+        ambiente.setActiveProfiles("demo");
+
+        assertThatCode(() -> verificacao.postProcessEnvironment(ambiente, null)).doesNotThrowAnyException();
+    }
 }
