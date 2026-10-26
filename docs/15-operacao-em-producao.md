@@ -92,6 +92,33 @@ Liga-se com `SPRING_PROFILES_ACTIVE=prod` (ou `--spring.profiles.active=prod`). 
 | Log | `INFO` | `INFO` na aplicação, `WARN` no Hibernate |
 | Primeiro usuário | Contas do seed | Administrador criado na primeira subida a partir das variáveis (abaixo) |
 
+## Perfil `demo` (só avaliação, nunca produção)
+
+Para quem só tem o Docker (sem JDK 21), o `compose.demo.yaml` sobe a aplicação e o PostgreSQL já com
+os dados de exemplo do perfil `dev` (15 veículos, clientes, funcionários, vendas, lançamentos,
+financiamentos e consórcios) e as contas de exemplo com a senha `123456`, sem `.env`:
+
+```bash
+docker compose -f compose.demo.yaml up -d --build   # sobe; abre em http://localhost:8080
+docker compose -f compose.demo.yaml down            # para (os dados ficam no volume)
+docker compose -f compose.demo.yaml down -v         # para e zera os dados
+```
+
+Usa o mesmo `Dockerfile` da produção; só o perfil muda (`SPRING_PROFILES_ACTIVE=demo`, arquivo
+`application-demo.yml`).
+
+| Assunto | Produção (`prod`) | Demonstração (`demo`) |
+|---|---|---|
+| Dados | Só as migrations; sem seed | Migrations + seed de exemplo (`db/dev`) |
+| Contas | Administrador criado das variáveis, sem senha padrão | Contas de exemplo, senha `123456` |
+| Banco | Rede interna do compose | Rede interna do compose; **nenhuma porta publicada no host** |
+| Aplicação | Porta `APP_PORT` em todas as interfaces | Só `127.0.0.1:8080` (a própria máquina) |
+| Cookies | `Secure` atrás de proxy HTTPS | Sem `Secure`: roda em `http://localhost` |
+
+As senhas da demo são públicas. Por isso ela não é para expor na rede nem para guardar dado real, e o
+perfil `demo` junto com o `prod` (`SPRING_PROFILES_ACTIVE=prod,demo`) é recusado na subida. O
+`compose.prod.yaml` e o perfil `prod` não mudam e continuam sem dados de exemplo e sem senha padrão.
+
 ## Variáveis de ambiente
 
 Nenhum segredo fica no repositório. Em produção, tudo vem do ambiente.

@@ -251,5 +251,6 @@ apareceria como "arquivo inteiro alterado" para quem usa Linux ou macOS.
 | `frontend/` | Front-end: React, TypeScript, Vite. Ver [`frontend/README.md`](frontend/README.md) |
 | `docs/` | Escopo, modelo de dados, regras, contrato de API, auditoria e planos da sprint |
 | `Dockerfile`, `compose.prod.yaml`, `.env.example` | Imagem e compose de produção. Ver [`docs/15`](docs/15-operacao-em-producao.md) |
-| `compose.yaml` | Postgres de desenvolvimento, que o Spring Boot sobe sozinho no perfil `dev` |
+| `compose.yaml` | Postgres de desenvolvimento (porta `5433` no host), que o Spring Boot sobe sozinho no perfil `dev` |
+| `compose.demo.yaml` | Só para avaliação: aplicação e Postgres só com Docker, com dados de exemplo. Ver [`docs/15`](docs/15-operacao-em-producao.md) |
 | `.github/` | CI (`workflows/ci.yml`) e template de Pull Request |
