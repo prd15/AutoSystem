@@ -1,0 +1,57 @@
+# DEMONSTRACAO / AVALIACAO: nao use em producao.
+#
+# Sobe a aplicacao e o PostgreSQL so com o Docker (sem JDK, Node nem .env), com os dados de exemplo
+# do perfil dev (15 veiculos, clientes, funcionarios, vendas, lancamentos, financiamentos e
+# consorcios) e as contas de exemplo com a senha 123456 (admin@autosystem.com.br, entre outras).
+# Essas senhas sao publicas: por isso a aplicacao so e publicada em 127.0.0.1 (a propria maquina) e
+# o banco nao e publicado em porta nenhuma.
+#
+#   docker compose -f compose.demo.yaml up -d --build     # sobe (1o build demora alguns minutos)
+#   docker compose -f compose.demo.yaml down              # para (os dados ficam)
+#   docker compose -f compose.demo.yaml down -v           # para e zera os dados
+#
+# Abre em http://localhost:8080. Producao e outro arquivo (compose.prod.yaml, perfil prod): sem dados
+# de exemplo e sem senha padrao. Os dois perfis nao podem ser ligados juntos.
+#
+# Nome proprio de projeto: nao se mistura com o compose.yaml de desenvolvimento nem com o de producao.
+name: autosystem-demo
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: autosystem
+      POSTGRES_USER: autosystem
+      POSTGRES_PASSWORD: autosystem
+    # Sem "ports": o banco so e alcancado pela aplicacao, pela rede interna do compose. Nao conflita
+    # com um PostgreSQL instalado na maquina (5432) nem com o do desenvolvimento (5433).
+    volumes:
+      - dados-demo:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autosystem -d autosystem"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    # Mesmo Dockerfile da producao; so o perfil muda. Imagem com outro nome para nao sobrescrever
+    # a autosystem:latest do compose.prod.yaml.
+    build: .
+    image: autosystem-demo:latest
+    # So sobe depois que o banco responde. O healthcheck da aplicacao vem da propria imagem.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: autosystem
+      DB_USER: autosystem
+      DB_PASS: autosystem
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  # Sobrevive a "down"; so "down -v" apaga. O seed so entra com a base vazia.
+  dados-demo:
