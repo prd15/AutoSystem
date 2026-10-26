@@ -17,37 +17,96 @@ Sistema web de gestão para concessionárias de veículos, desenvolvido para cen
 
 ## Como rodar
 
-Pré-requisitos: **JDK 21** e **Docker** ligado. Para rodar não é preciso ter Node.js instalado (o Maven baixa o que usa); Node.js 24 só é necessário para desenvolver o front.
+Funciona em **Windows, macOS e Linux**. Há dois caminhos. Os dois sobem o sistema completo (tela, API e banco PostgreSQL já com dados de exemplo) em `http://localhost:8080`:
 
-### Tudo de uma vez
+| Caminho | Precisa ter instalado | Quando usar |
+|---|---|---|
+| **A. Só com Docker** (modo demonstração) | Git e Docker | Para avaliar ou apresentar o sistema. É o mais simples: não precisa instalar Java. |
+| **B. Com JDK 21** (modo desenvolvimento) | Git, Docker e JDK 21 | Para desenvolver: o código alterado roda direto, sem gerar imagem. |
+
+Não é preciso instalar Node.js nem PostgreSQL em nenhum dos dois.
+
+### 1. Pré-requisitos
+
+| Item | Como conferir | Resultado esperado | Como instalar |
+|---|---|---|---|
+| Git | `git --version` | qualquer versão | Windows: `winget install Git.Git`. macOS: `xcode-select --install`. Linux (Debian/Ubuntu): `sudo apt install git` |
+| Docker ligado | `docker info` | mostra os dados do servidor, sem erro de conexão | Windows e macOS: [Docker Desktop](https://www.docker.com/products/docker-desktop/), e depois abrir o Docker Desktop e esperar ele ficar pronto. Linux: [Docker Engine](https://docs.docker.com/engine/install/) com o plugin `docker-compose-plugin` |
+| Docker Compose v2 | `docker compose version` | `v2.x` ou maior | Já vem no Docker Desktop. No Linux, pacote `docker-compose-plugin` |
+| JDK 21 (só caminho B) | `java -version` | uma linha com `21` (precisa ser JDK, não só JRE) | Windows: `winget install EclipseAdoptium.Temurin.21.JDK`. macOS: `brew install --cask temurin@21`. Linux (Debian/Ubuntu): `sudo apt install openjdk-21-jdk` |
+
+No Linux, o seu usuário precisa rodar `docker` sem `sudo` (grupo `docker`, ver [pós-instalação do Docker](https://docs.docker.com/engine/install/linux-postinstall/)). Se `java -version` mostrar outra versão, aponte a variável `JAVA_HOME` para a pasta do JDK 21 e abra um terminal novo.
+
+Na primeira vez é preciso internet: são baixadas as imagens Docker, o Maven, o Node e as dependências.
+
+### 2. Baixar o projeto
+
+O repositório é privado: é preciso ter acesso a ele no GitHub.
 
 ```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+git clone https://github.com/prd15/AutoSystem.git
+cd AutoSystem
 ```
 
-Abre em `http://localhost:8080`. O comando gera o front, sobe o PostgreSQL do `compose.yaml`, cria as tabelas e carrega os dados de exemplo (15 veículos, 5 clientes, 5 funcionários, 4 vendas, lançamentos, financiamentos e consórcios). A primeira execução demora mais, porque baixa o Node e as dependências.
+Todos os comandos a seguir rodam nessa pasta (a que tem o `pom.xml`). Quem baixar o ZIP pelo GitHub em vez de clonar e usar o caminho B no macOS ou Linux precisa rodar `chmod +x mvnw` uma vez.
 
-No Windows, use `mvnw.cmd` no lugar de `./mvnw`. Se a porta 8080 estiver ocupada, acrescente `-Dspring-boot.run.arguments=--server.port=8081`.
+### 3A. Caminho A: só com Docker (recomendado para avaliação)
 
-### Desenvolvendo o front
-
-Em dois terminais: a API num, o servidor de desenvolvimento do Vite no outro.
+O comando é o mesmo no Windows (PowerShell ou cmd), no macOS e no Linux:
 
 ```bash
-./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev
+docker compose -f compose.demo.yaml up -d --build --wait
 ```
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+- A primeira vez constrói a imagem e leva alguns minutos (cerca de 4 minutos, ou mais numa máquina sem nada em cache). As seguintes levam segundos.
+- Com `--wait`, o comando só termina quando a aplicação estiver pronta; depois disso o terminal fica livre e o sistema continua rodando em segundo plano.
+- Conferir que subiu: `docker compose -f compose.demo.yaml ps` mostra o serviço `app` como `healthy`.
+- Abra `http://localhost:8080` e entre com `admin@autosystem.com.br` e a senha `123456` (outras contas em [Usuários de exemplo](#usuários-de-exemplo)).
 
-A tela abre em `http://localhost:5174` e recarrega a cada alteração. O Vite encaminha `/api` para a API em `http://localhost:8080` (para outro endereço, defina `VITE_API_URL`). O perfil `skip-frontend` evita que o Maven gere o front a cada subida do back.
+| Ação | Comando |
+|---|---|
+| Parar (os dados ficam guardados) | `docker compose -f compose.demo.yaml down` |
+| Parar e zerar (volta aos dados de exemplo) | `docker compose -f compose.demo.yaml down -v` |
+| Ver o log da aplicação | `docker compose -f compose.demo.yaml logs app` |
+
+O modo demonstração é só para avaliação: as senhas de exemplo são públicas, por isso a aplicação só aceita acesso da própria máquina e o banco não fica exposto em porta nenhuma. Produção é outro arquivo (ver [Produção](#produção)).
+
+### 3B. Caminho B: com JDK 21 (desenvolvimento)
+
+Escolha a linha do seu sistema e terminal:
+
+| Sistema e terminal | Comando |
+|---|---|
+| macOS ou Linux (terminal) | `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` |
+| Windows, PowerShell | `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"` |
+| Windows, Prompt de Comando (cmd) | `mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev` |
+| Windows, Git Bash | `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` |
+
+> No PowerShell, as aspas em volta do `-D...` são obrigatórias. Sem elas o comando falha com `Unknown lifecycle phase ".run.profiles=dev"`.
+
+O que acontece:
+
+- O Maven gera o front, o Spring Boot sobe sozinho o PostgreSQL do `compose.yaml` (no Docker, porta `5433`), cria as tabelas e carrega os dados de exemplo (15 veículos, 5 clientes, 5 funcionários, 4 vendas, lançamentos, financiamentos e consórcios).
+- **O comando não termina**: a aplicação fica rodando nesse terminal. Use outro terminal para o resto. Um agente de IA deve rodá-lo em segundo plano e esperar a linha de pronto.
+- **A primeira vez demora** uns 3 a 5 minutos (baixa o Maven, o Node, as dependências do front e a imagem do PostgreSQL) e pode parecer parada na etapa do `npm`. Não interrompa. As vezes seguintes sobem em cerca de 30 segundos.
+- **Está pronto** quando o log mostrar `Started AutoSystemApplication in ... seconds`. O navegador não abre sozinho: abra `http://localhost:8080` e entre com `admin@autosystem.com.br` e a senha `123456`.
+
+Parar: `Ctrl+C` no terminal da aplicação. O PostgreSQL pode continuar rodando no Docker; para pará-lo, `docker compose stop`. Para zerar o banco (apaga tudo e volta aos dados de exemplo), com a aplicação parada: `docker compose down -v`, e suba de novo.
+
+### Conferir pela linha de comando
+
+Útil para scripts e agentes de IA. Os dois caminhos respondem no mesmo endereço:
+
+| Sistema e terminal | Saúde da aplicação |
+|---|---|
+| macOS, Linux, Git Bash, cmd | `curl http://localhost:8080/actuator/health` |
+| Windows, PowerShell | `curl.exe http://localhost:8080/actuator/health` |
+
+A resposta esperada é `{"status":"UP"}`. No PowerShell use `curl.exe`: `curl` sozinho é outro comando (`Invoke-WebRequest`) e não aceita as mesmas opções.
 
 ### Usuários de exemplo
 
-Existem só no perfil `dev`. A senha de todos é `123456`.
+Existem nos modos demonstração e desenvolvimento (nunca em produção). A senha de todos é `123456`.
 
 | Perfil | E-mail |
 |---|---|
@@ -55,24 +114,68 @@ Existem só no perfil `dev`. A senha de todos é `123456`.
 | Gerente | `gerente@autosystem.com.br` |
 | Vendedor | `patricia@autosystem.com.br`, `alan@autosystem.com.br`, `beatriz@autosystem.com.br`, `caio@autosystem.com.br` |
 
+### Portas usadas
+
+| Porta | O quê | Usada por |
+|---|---|---|
+| `8080` | Aplicação (tela e API) | caminhos A e B (por isso os dois não rodam ao mesmo tempo) |
+| `5433` | PostgreSQL de desenvolvimento | caminho B |
+| `5174` | Servidor do Vite | só ao [desenvolver o front](#desenvolvendo-o-front) |
+
+O banco do caminho A não usa porta da máquina, então não conflita com um PostgreSQL instalado.
+
+### Solução de problemas
+
+| Sintoma | Causa | O que fazer |
+|---|---|---|
+| `Unknown lifecycle phase ".run.profiles=dev"` | PowerShell sem aspas no `-D` | Use o comando do PowerShell da tabela acima, com aspas |
+| `failed to connect to the docker API` ou `Cannot connect to the Docker daemon` | Docker desligado | Abra o Docker Desktop (no Linux, `sudo systemctl start docker`), confira com `docker info` e rode de novo |
+| `permission denied` ao usar o Docker no Linux | Usuário fora do grupo `docker` | Siga a [pós-instalação do Docker](https://docs.docker.com/engine/install/linux-postinstall/) |
+| A aplicação não sobe porque a porta 8080 está em uso | Outro programa (ou o outro caminho) usa a 8080 | Pare o outro programa. No caminho A, `docker compose -f compose.demo.yaml down`. No caminho B dá para usar outra porta: macOS/Linux `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev -Dspring-boot.run.arguments=--server.port=8081`; PowerShell `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev" "-Dspring-boot.run.arguments=--server.port=8081"`; depois abra `http://localhost:8081` |
+| Porta `5433` em uso (caminho B) | Outro programa usa a 5433 | Pare esse programa, ou troque `"5433:5432"` no `compose.yaml` por outra porta livre (o Spring Boot descobre a porta sozinho) |
+| `java -version` mostra outra versão, ou erro de versão do Java ao compilar | JDK diferente do 21, ou só JRE | Instale o JDK 21, ajuste o `JAVA_HOME` e abra um terminal novo |
+| `./mvnw: Permission denied` (macOS, Linux) | Projeto baixado como ZIP | `chmod +x mvnw` |
+| Sobe, mas não há dados de exemplo ou dá erro de conexão com o banco | Comando do caminho B sem o perfil `dev` | Rode o comando completo, com `-Dspring-boot.run.profiles=dev` |
+| Erro do Flyway ao subir (`Validate failed` ou checksum) | Banco criado por uma versão antiga do projeto | Zere o banco: caminho A `docker compose -f compose.demo.yaml down -v`; caminho B `docker compose down -v`. Depois suba de novo |
+| A primeira execução parece parada | Downloads e build do front | Espere alguns minutos. Se houver proxy ou firewall, libere o acesso à internet e rode de novo |
+
+### Desenvolvendo o front
+
+Exige Node.js 24 instalado (`node -v`). Em dois terminais: a API num, o servidor de desenvolvimento do Vite no outro.
+
+```bash
+./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+No PowerShell: `.\mvnw.cmd -Pskip-frontend spring-boot:run "-Dspring-boot.run.profiles=dev"`.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+A tela abre em `http://localhost:5174` e recarrega a cada alteração. Se a 5174 estiver ocupada, o Vite usa a próxima porta livre: veja a URL que ele mostra no terminal. O Vite encaminha `/api` para a API em `http://localhost:8080` (para outro endereço, defina `VITE_API_URL`). O perfil `skip-frontend` evita que o Maven gere o front a cada subida do back; com ele, `http://localhost:8080` serve só a API. No PowerShell com a execução de scripts bloqueada, use `npm.cmd` no lugar de `npm`.
+
 ### Testes
 
 ```bash
 ./mvnw verify
 ```
 
-Roda os testes do back (com PostgreSQL de verdade, via Testcontainers, por isso exige Docker ligado) e o build do front. É o mesmo comando do CI. Para rodar só o back, `./mvnw -Pskip-frontend verify`.
+No Windows: `.\mvnw.cmd verify` (PowerShell) ou `mvnw.cmd verify` (cmd). Roda os testes do back (com PostgreSQL de verdade, via Testcontainers, por isso exige o Docker ligado) e o build do front. É o mesmo comando do CI e leva alguns minutos. Para rodar só o back, `./mvnw -Pskip-frontend verify`.
 
 ### Produção
 
-Numa máquina que só tem o Docker, a aplicação e o banco sobem com:
+Numa máquina que só tem o Docker, a aplicação e o banco de produção sobem com:
 
 ```bash
-cp .env.example .env        # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
-docker compose -f compose.prod.yaml up -d --build
+cp .env.example .env        # no cmd: copy .env.example .env
+# edite o .env e preencha DB_PASS, ADMIN_EMAIL e ADMIN_SENHA (senha de 6 a 72 caracteres)
+docker compose -f compose.prod.yaml up -d --build --wait
 ```
 
-Atualização, volta para a versão anterior, perfil `prod`, variáveis de ambiente, administrador inicial e política de backup estão em [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md). Em produção não há dados de exemplo nem senha padrão.
+Em produção não há dados de exemplo nem senha padrão: o banco começa vazio, só com o administrador definido no `.env`. Parar: `docker compose -f compose.prod.yaml down`. Atualização, volta para a versão anterior, perfil `prod`, variáveis de ambiente, administrador inicial e política de backup estão em [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md).
 
 ## Funcionalidades
 
@@ -242,7 +345,8 @@ AutoSystem/
 ├── src/              back-end: API, regras de negócio e migrations do banco
 ├── frontend/         front-end: React + TypeScript + Vite
 ├── docs/             documentação técnica e decisões do projeto
-├── compose.yaml      PostgreSQL de desenvolvimento
+├── compose.yaml      PostgreSQL de desenvolvimento (porta 5433)
+├── compose.demo.yaml aplicação e PostgreSQL só com Docker, com dados de exemplo (avaliação)
 ├── compose.prod.yaml aplicação e PostgreSQL em produção (com o Dockerfile)
 ├── README.md
 └── CONTRIBUTING.md   como trabalhar no repositório
