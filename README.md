@@ -60,7 +60,7 @@ docker compose -f compose.demo.yaml up -d --build --wait
 
 - A primeira vez constrói a imagem e leva alguns minutos (cerca de 4 minutos, ou mais numa máquina sem nada em cache). As seguintes levam segundos.
 - Com `--wait`, o comando só termina quando a aplicação estiver pronta; depois disso o terminal fica livre e o sistema continua rodando em segundo plano.
-- Conferir que subiu: `docker compose -f compose.demo.yaml ps` mostra o serviço `app` como `healthy`.
+- Conferir que subiu: `docker compose -f compose.demo.yaml ps` lista o container `autosystem-demo-app-1` com o status `Up ... (healthy)`.
 - Abra `http://localhost:8080` e entre com `admin@autosystem.com.br` e a senha `123456` (outras contas em [Usuários de exemplo](#usuários-de-exemplo)).
 
 | Ação | Comando |
