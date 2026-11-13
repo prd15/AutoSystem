@@ -19,9 +19,9 @@ spring:
       enabled: false
 
 server:
-  # Atras de um proxy com HTTPS (o caminho para expor fora da rede local), o Tomcat le os cabecalhos
-  # X-Forwarded-* do proxy e passa a tratar a requisicao como HTTPS: os cookies de sessao e do CSRF
-  # saem Secure sozinhos. Rodando em HTTP puro na rede local, nada muda.
+  # A aplicacao fica atras do proxy HTTPS do compose (Caddyfile). O Tomcat le os cabecalhos
+  # X-Forwarded-* do proxy (so de enderecos internos) e trata a requisicao como HTTPS: redirecionamento
+  # e HSTS saem com o endereco publico.
   forward-headers-strategy: native
   # Corpo de erro sem detalhe tecnico, tambem nos erros que nao passam pelo GlobalExceptionHandler.
   error:
@@ -33,6 +33,11 @@ server:
     session:
       cookie:
         same-site: lax
+        http-only: true
+        # O cookie de sessao so viaja por HTTPS, mesmo que o proxy deixe de mandar X-Forwarded-Proto; o
+        # do CSRF segue o mesmo valor (SegurancaConfig). Desligar (COOKIE_SEGURO=false) so para rodar
+        # sem o proxy, em HTTP puro: senao o navegador descarta o cookie e o login nao se mantem.
+        secure: ${COOKIE_SEGURO:true}
 
 # Documentacao interativa da API so existe em desenvolvimento.
 springdoc:
