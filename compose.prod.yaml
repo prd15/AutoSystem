@@ -1,7 +1,8 @@
-# Producao (card E3): aplicacao + PostgreSQL. Guia: docs/15-operacao-em-producao.md
+# Producao (card E3): aplicacao + PostgreSQL + proxy HTTPS (Caddy). Guia: docs/15-operacao-em-producao.md
 #
-#   cp .env.example .env    # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
+#   cp .env.example .env    # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA (e DOMINIO, fora da maquina local)
 #   docker compose -f compose.prod.yaml up -d --build
+#   # abrir https://localhost (ou https://<DOMINIO>)
 #
 # Nome proprio de projeto para nao se misturar com o compose.yaml de desenvolvimento, que mora
 # na mesma pasta e tambem tem um servico "postgres".
@@ -50,10 +51,39 @@ services:
       # Usadas so na primeira subida, com a tabela de usuarios vazia.
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_SENHA: ${ADMIN_SENHA:-}
+      # Cookie de sessao e do CSRF so por HTTPS. false apenas para rodar sem o proxy, em HTTP puro.
+      COOKIE_SEGURO: ${COOKIE_SEGURO:-true}
+    # Sem "ports": a aplicacao so e alcancada pelo proxy, pela rede interna do compose. Quem chega de
+    # fora entra pelo HTTPS, que e por onde o cookie de sessao viaja.
+    expose:
+      - "8080"
+    logging: *log
+
+  # HTTPS na frente da aplicacao (Caddyfile): certificado do Let's Encrypt para dominio publico, ou da
+  # autoridade interna do Caddy para localhost e IP da rede; HTTP redirecionado para HTTPS.
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # So recebe trafego quando a aplicacao ja responde (senao devolveria 502 durante a subida).
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMINIO: ${DOMINIO:-localhost}
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - dados-caddy:/data
+      - config-caddy:/config
     logging: *log
 
 volumes:
   # Os dados do banco sobrevivem a "down" e a troca de versao. So "down -v" os apaga.
   dados-postgres:
+  # Certificados e a autoridade interna do Caddy. Precisam sobreviver ao "down": o Let's Encrypt
+  # limita quantos certificados um dominio tira por semana, e trocar a autoridade interna obrigaria a
+  # instalar a raiz de novo em cada computador.
+  dados-caddy:
+  config-caddy:
