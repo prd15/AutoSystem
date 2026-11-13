@@ -22,7 +22,12 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -155,5 +160,60 @@ class PerfilProdIntegrationTest {
         }
 
         assertThat(log.getAll()).doesNotContain("Error parsing HTTP request").doesNotContain("\tat ");
+    }
+
+    // HTTPS na frente da aplicacao: o proxy (Caddyfile) repassa X-Forwarded-Proto e X-Forwarded-Host.
+    // Os dois cookies saem Secure, o de sessao tambem HttpOnly e SameSite=Lax, e o HSTS vale para o
+    // dominio publico.
+    @Test
+    void login_atrasDoProxyHttps_cookiesSecure_eHstsNoDominio() throws Exception {
+        HttpResponse<String> resposta = loginPelaPorta("loja.exemplo.com.br");
+
+        assertThat(resposta.statusCode()).isEqualTo(200);
+        List<String> cookies = resposta.headers().allValues("set-cookie");
+        assertThat(cookies).anySatisfy(c -> assertThat(c).startsWith("JSESSIONID=")
+                .contains("; Secure").contains("; HttpOnly").containsIgnoringCase("SameSite=Lax"));
+        assertThat(cookies).anySatisfy(c -> assertThat(c).startsWith("XSRF-TOKEN=").contains("; Secure"));
+        assertThat(resposta.headers().firstValue("strict-transport-security"))
+                .hasValueSatisfying(hsts -> assertThat(hsts).contains("max-age=31536000"));
+    }
+
+    // Testando o compose de producao na propria maquina (https://localhost): sem HSTS, para o navegador
+    // nao passar a forcar HTTPS no servidor de desenvolvimento, que tambem roda em localhost.
+    @Test
+    void hsts_naoValeParaLocalhost() throws Exception {
+        HttpResponse<String> resposta = loginPelaPorta("localhost");
+
+        assertThat(resposta.statusCode()).isEqualTo(200);
+        assertThat(resposta.headers().firstValue("strict-transport-security")).isEmpty();
+    }
+
+    // O perfil prod liga o Secure por conta propria: se o proxy deixar de mandar X-Forwarded-Proto, os
+    // cookies de sessao e do CSRF continuam sem poder viajar por HTTP.
+    @Test
+    void cookies_continuamSecure_semOsCabecalhosDoProxy() throws Exception {
+        HttpResponse<String> resposta = loginPelaPorta(null);
+
+        assertThat(resposta.statusCode()).isEqualTo(200);
+        List<String> cookies = resposta.headers().allValues("set-cookie");
+        assertThat(cookies).anySatisfy(c -> assertThat(c).startsWith("JSESSIONID=").contains("; Secure"));
+        assertThat(cookies).anySatisfy(c -> assertThat(c).startsWith("XSRF-TOKEN=").contains("; Secure"));
+    }
+
+    // Login direto na porta da aplicacao, como o proxy faz. Com 'host', simula a requisicao que chegou
+    // ao proxy por HTTPS nesse endereco; sem ele, uma requisicao HTTP sem proxy nenhum.
+    private HttpResponse<String> loginPelaPorta(String host) throws Exception {
+        HttpRequest.Builder requisicao = HttpRequest.newBuilder(URI.create("http://localhost:" + porta + "/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("""
+                        {"email":"dono@loja.com.br","senha":"senha-do-teste"}"""));
+        if (host != null) {
+            requisicao.header("X-Forwarded-Proto", "https")
+                    .header("X-Forwarded-Host", host)
+                    .header("X-Forwarded-For", "203.0.113.10");
+        }
+        try (HttpClient cliente = HttpClient.newHttpClient()) {
+            return cliente.send(requisicao.build(), HttpResponse.BodyHandlers.ofString());
+        }
     }
 }
