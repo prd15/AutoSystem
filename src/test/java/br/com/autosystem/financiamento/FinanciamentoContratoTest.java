@@ -217,6 +217,11 @@ class FinanciamentoContratoTest extends IntegracaoTest {
         mockMvc.perform(patch("/api/financiamentos/{id}/parcela", 9999))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.erro").value("Financiamento não encontrado."));
+        mockMvc.perform(patch("/api/financiamentos/{id}/status", 9999).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"aprovado"}"""))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Financiamento não encontrado."));
     }
 
     @Test
