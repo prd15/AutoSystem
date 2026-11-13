@@ -23,6 +23,8 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
+import java.util.Locale;
+
 // Seguranca do card B3: login por sessao (cookie JSESSIONID HttpOnly), CSRF via cookie
 // (XSRF-TOKEN, o SPA reenvia em X-XSRF-TOKEN) e matriz de acesso por perfil. Mensagens de
 // 401/403 em linguagem natural, no mesmo formato { erro } do restante da API (ErrosDeAcesso).
@@ -54,6 +56,11 @@ public class SegurancaConfig {
                         AnonymousAuthenticationFilter.class)
                 .securityContext(sc -> sc.securityContextRepository(contextRepository))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                // HSTS (padrao do Spring: so por HTTPS) apenas para dominio de verdade. Em localhost,
+                // onde o compose de producao e testado, o navegador passaria a forcar HTTPS em todas
+                // as portas do localhost, inclusive no servidor de desenvolvimento.
+                .headers(h -> h.httpStrictTransportSecurity(hsts -> hsts
+                        .requestMatcher(req -> req.isSecure() && !nomeLocal(req.getServerName()))))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -105,6 +112,15 @@ public class SegurancaConfig {
             repositorio.setCookieCustomizer(cookie -> cookie.secure(true));
         }
         return repositorio;
+    }
+
+    private static boolean nomeLocal(String host) {
+        if (host == null) {
+            return true;
+        }
+        String nome = host.toLowerCase(Locale.ROOT);
+        return nome.equals("localhost") || nome.endsWith(".localhost")
+                || nome.startsWith("127.") || nome.equals("::1") || nome.equals("[::1]");
     }
 
     @Bean
