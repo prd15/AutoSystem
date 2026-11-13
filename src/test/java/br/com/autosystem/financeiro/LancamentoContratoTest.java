@@ -174,7 +174,35 @@ class LancamentoContratoTest extends IntegracaoTest {
 
     @Test
     void delete_inexistente_retorna404() throws Exception {
-        mockMvc.perform(delete("/api/lancamentos/{id}", 999)).andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/lancamentos/{id}", 999))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Lançamento não encontrado."));
+    }
+
+    @Test
+    void put_inexistente_retorna404() throws Exception {
+        mockMvc.perform(put("/api/lancamentos/{id}", 999).contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo("saida", "impostos", "Impostos", "3200.00", hoje(), "pendente", null)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Lançamento não encontrado."));
+    }
+
+    @Test
+    void quitar_inexistente_retorna404() throws Exception {
+        mockMvc.perform(patch("/api/lancamentos/{id}/quitar", 999).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"forma":"pix"}"""))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Lançamento não encontrado."));
+    }
+
+    @Test
+    void quitar_semForma_retorna422NoCampoForma() throws Exception {
+        long id = criar("saida", "impostos", "Impostos", "3200.00", hoje(), "pendente", null);
+
+        mockMvc.perform(patch("/api/lancamentos/{id}/quitar", id).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.forma").value("Informe como foi pago."));
     }
 
     private long criar(String tipo, String categoria, String descricao, String valor,
