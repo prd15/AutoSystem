@@ -388,3 +388,221 @@ classDiagram
     VendaService --> ConfiguracaoService : limites de desconto e data
     VendaRepository ..> Venda
 ```
+
+## 3. Modelagem do banco
+
+Gerado do catálogo do PostgreSQL depois das 16 migrations. Notação pé de galinha: `||` exatamente
+um, `|o` zero ou um, `o{` zero ou muitos. O lado "um" é obrigatório quando a chave estrangeira é
+`NOT NULL`, e o lado "zero ou um" do filho vem de um índice único na coluna.
+
+```mermaid
+erDiagram
+    clientes ||--o{ consorcios : "adere"
+    clientes ||--o{ financiamentos : "contrata"
+    clientes ||--o{ vendas : "realiza"
+    consorcio_grupos ||--o{ consorcios : "agrupa"
+    consorcios |o--o| vendas : "paga"
+    financiamentos |o--o| vendas : "paga"
+    funcionarios |o--o{ consorcios : "vende"
+    funcionarios |o--o{ financiamentos : "intermedeia"
+    funcionarios |o--o{ lancamentos : "comissiona"
+    funcionarios |o--o| usuarios : "acessa como"
+    funcionarios ||--o{ vendas : "vende"
+    veiculos |o--o{ consorcios : "contempla"
+    veiculos ||--o{ financiamentos : "financia"
+    veiculos |o--o{ lancamentos : "refere-se a"
+    veiculos ||--o| vendas : "vendido em"
+    vendas |o--o{ lancamentos : "gera"
+    clientes {
+        bigint id PK
+        varchar_100 nome
+        varchar_11 cpf UK
+        varchar_20 telefone
+        varchar_100 email "nulo"
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+    }
+    configuracoes {
+        bigint id PK
+        varchar_120 nome
+        varchar_18 cnpj "nulo"
+        varchar_20 telefone "nulo"
+        varchar_100 email "nulo"
+        varchar_80 cidade "nulo"
+        varchar_2 uf "nulo"
+        numeric_5_2 comissao_padrao
+        numeric_5_2 limite_desconto
+        int dia_pagamento_comissao
+        int prazo_primeira_parcela
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+        numeric_5_2 comissao_maxima
+        int venda_dias_retroativos
+        numeric_5_2 venda_acrescimo_maximo
+        numeric_5_2 lance_fixo_minimo
+        numeric_5_2 lance_fixo_maximo
+        numeric_5_2 lance_embutido_maximo
+    }
+    consorcio_grupos {
+        varchar_20 codigo PK
+        varchar_100 descricao
+        numeric_12_2 limite_carta
+        numeric_5_2 taxa_administracao
+        numeric_5_2 fundo_reserva
+        numeric_5_2 seguro
+        numeric_5_2 lance_fixo_percentual
+        numeric_5_2 lance_embutido_maximo
+    }
+    consorcios {
+        bigint id PK
+        int numero_cota UK
+        bigint cliente_id FK
+        bigint vendedor_id FK "nulo"
+        varchar_80 administradora
+        varchar_20 grupo FK
+        numeric_12_2 valor_carta
+        numeric_5_2 taxa_administracao
+        numeric_5_2 fundo_reserva
+        numeric_5_2 seguro
+        numeric_12_2 valor_total_plano
+        int parcelas
+        numeric_12_2 valor_parcela
+        date data_adesao
+        varchar_12 status
+        varchar_10 tipo_lance
+        numeric_12_2 valor_lance "nulo"
+        bigint veiculo_id FK "nulo"
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+        numeric_5_2 percentual_lance "nulo"
+    }
+    financiamentos {
+        bigint id PK
+        bigint cliente_id FK
+        bigint veiculo_id FK "um contrato nao cancelado por veiculo"
+        bigint vendedor_id FK "nulo"
+        varchar_60 banco
+        numeric_12_2 valor_veiculo
+        numeric_12_2 entrada
+        numeric_12_2 valor_financiado
+        int parcelas
+        numeric_7_6 taxa_mensal
+        numeric_12_2 valor_parcela
+        numeric_14_2 valor_total_financiamento
+        date inicio
+        int parcelas_pagas
+        varchar_12 status
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+    }
+    funcionarios {
+        bigint id PK
+        varchar_100 nome
+        varchar_11 cpf UK
+        varchar_20 telefone
+        varchar_150 email "nulo"
+        varchar_20 cargo
+        numeric_5_2 comissao
+        varchar_10 status
+        date data_admissao
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+    }
+    lancamentos {
+        bigint id PK
+        varchar_10 tipo
+        varchar_20 categoria
+        varchar_200 descricao
+        numeric_12_2 valor
+        date vencimento
+        date pago_em "nulo"
+        varchar_10 status
+        varchar_20 forma "nulo"
+        bigint venda_id FK "nulo"
+        bigint veiculo_id FK "nulo"
+        bigint vendedor_id FK "nulo"
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+    }
+    usuarios {
+        bigint id PK
+        varchar_100 nome
+        varchar_150 email UK
+        varchar_100 senha
+        varchar_20 perfil
+        boolean ativo
+        timestamptz criado_em
+        timestamptz atualizado_em
+        bigint funcionario_id FK, UK "nulo"
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+    }
+    veiculos {
+        bigint id PK
+        varchar_50 marca
+        varchar_50 modelo
+        int ano
+        varchar_30 cor
+        int quilometragem
+        numeric_12_2 preco
+        varchar_7 placa "nulo; unica quando informada"
+        varchar_20 status
+        timestamptz criado_em
+        timestamptz atualizado_em
+        varchar_50 versao "nulo"
+        varchar_10 combustivel "nulo"
+        varchar_12 cambio "nulo"
+        bigint criado_por "nulo"
+        bigint atualizado_por "nulo"
+    }
+    vendas {
+        bigint id PK
+        bigint veiculo_id FK, UK
+        bigint cliente_id FK
+        numeric_12_2 valor_venda
+        date data_venda
+        timestamptz criado_em
+        bigint vendedor_id FK
+        varchar_13 forma_pagamento
+        bigint financiamento_id FK, UK "nulo"
+        bigint consorcio_id FK, UK "nulo"
+    }
+```
+
+Restrições que sustentam as regras de negócio:
+
+- **Unicidade**: uma venda por veículo, por financiamento e por consórcio (`venda_unica_por_*`); CPF
+  único em clientes e em funcionários; e-mail único em usuários; um usuário por funcionário; número de
+  cota único; placa única quando informada; um contrato de financiamento não cancelado por veículo
+  (índice parcial).
+- **Exclusão**: `RESTRICT` onde apagar perderia histórico (cliente, veículo, vendedor, financiamento e
+  consórcio de uma venda; cliente e veículo de um financiamento; cliente de um consórcio; funcionário de
+  um usuário). `SET NULL` nas referências opcionais (veículo e vendedor de lançamentos e consórcios,
+  venda de um lançamento).
+- **Enumerações** são `VARCHAR` com `CHECK` nos mesmos valores da seção 2.2; dinheiro é
+  `NUMERIC(12,2)`, percentuais `NUMERIC(5,2)` e a taxa mensal `NUMERIC(7,6)`.
+- **Auditoria**: `criado_em`/`atualizado_em` (`TIMESTAMPTZ`) em todas as tabelas com `BaseEntity`, e
+  `criado_por`/`atualizado_por` sem chave estrangeira, de propósito (V7): os testes limpam `usuarios`
+  com `TRUNCATE ... CASCADE`, e uma chave ali apagaria junto os registros de negócio.
+- **Tabelas de referência**: `configuracoes` (uma linha, criada pela migration) e `consorcio_grupos`
+  (os cinco grupos, semeados pela migration).
+
+## 4. Como manter
+
+Mudou uma entidade, uma rota ou uma migration? Atualize o diagrama correspondente no mesmo PR. O do
+banco foi tirado do catálogo, não escrito à mão: aplicar as migrations num PostgreSQL descartável e
+consultar `information_schema.columns`, as chaves estrangeiras (`referential_constraints`) e os índices
+únicos (`pg_index`) dá as colunas, as relações e a multiplicidade sem depender de memória. As figuras
+de `docs/assets/` saem do mesmo texto Mermaid (por exemplo, com o `mermaid-cli`).
