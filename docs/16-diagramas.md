@@ -131,3 +131,260 @@ administrador.
 | Gerenciar o acesso de funcionário | | ✓ | ✓ | `POST`, `PUT /api/funcionarios/{id}/acesso`, `PUT .../acesso/senha` |
 | Consultar usuários | | | ✓ | `GET /api/usuarios`, `/{id}` |
 | Alterar as configurações da concessionária | | | ✓ | `PUT /api/configuracoes` |
+
+## 2. Classes
+
+### 2.1 Entidades e relações
+
+As entidades persistidas e como se ligam. As associações são navegáveis do lado "muitos" para o lado
+"um", que é quem carrega a chave estrangeira (`@ManyToOne` e `@OneToOne`, sempre `LAZY`); o domínio não
+tem coleções `@OneToMany`. A multiplicidade se lê ao lado de cada classe: uma venda tem exatamente um
+cliente, e um cliente tem de zero a muitas vendas. A herança da `BaseEntity` está no quadro seguinte,
+para não cruzar o desenho.
+
+```mermaid
+classDiagram
+    direction LR
+
+    class Veiculo {
+        Long id
+        String marca
+        String modelo
+        Integer ano
+        String cor
+        Integer quilometragem
+        BigDecimal preco
+        String placa
+        StatusVeiculo status
+        String versao
+        Combustivel combustivel
+        Cambio cambio
+    }
+    class Cliente {
+        Long id
+        String nome
+        String cpf
+        String telefone
+        String email
+    }
+    class Funcionario {
+        Long id
+        String nome
+        String cpf
+        String telefone
+        String email
+        Cargo cargo
+        BigDecimal comissao
+        StatusFuncionario status
+        LocalDate dataAdmissao
+    }
+    class Usuario {
+        Long id
+        String nome
+        String email
+        String senha
+        Perfil perfil
+        Boolean ativo
+        Long funcionarioId
+    }
+    class Venda {
+        Long id
+        BigDecimal valorVenda
+        LocalDate dataVenda
+        FormaPagamentoVenda formaPagamento
+        Instant criadoEm
+    }
+    class Financiamento {
+        Long id
+        String banco
+        BigDecimal valorVeiculo
+        BigDecimal entrada
+        BigDecimal valorFinanciado
+        int parcelas
+        BigDecimal taxaMensal
+        BigDecimal valorParcela
+        BigDecimal valorTotalFinanciamento
+        LocalDate inicio
+        int parcelasPagas
+        StatusFinanciamento status
+    }
+    class Consorcio {
+        Long id
+        int numeroCota
+        String administradora
+        BigDecimal valorCarta
+        BigDecimal taxaAdministracao
+        BigDecimal fundoReserva
+        BigDecimal seguro
+        BigDecimal valorTotalPlano
+        int parcelas
+        BigDecimal valorParcela
+        LocalDate dataAdesao
+        StatusConsorcio status
+        TipoLance tipoLance
+        BigDecimal valorLance
+        BigDecimal percentualLance
+    }
+    class GrupoConsorcio {
+        String codigo
+        String descricao
+        BigDecimal limiteCarta
+        BigDecimal taxaAdministracao
+        BigDecimal fundoReserva
+        BigDecimal seguro
+        BigDecimal lanceFixoPercentual
+        BigDecimal lanceEmbutidoMaximo
+    }
+    class Lancamento {
+        Long id
+        TipoLancamento tipo
+        CategoriaLancamento categoria
+        String descricao
+        BigDecimal valor
+        LocalDate vencimento
+        LocalDate pagoEm
+        StatusLancamento status
+        FormaPagamento forma
+        Long vendaId
+        Long veiculoId
+        Long vendedorId
+    }
+    class Configuracao {
+        Long id
+        String nome
+        String cnpj
+        BigDecimal comissaoPadrao
+        BigDecimal limiteDesconto
+        Integer diaPagamentoComissao
+        Integer prazoPrimeiraParcela
+        BigDecimal comissaoMaxima
+        Integer vendaDiasRetroativos
+        BigDecimal vendaAcrescimoMaximo
+        BigDecimal lanceFixoMinimo
+        BigDecimal lanceFixoMaximo
+        BigDecimal lanceEmbutidoMaximo
+    }
+
+    Venda "0..*" --> "1" Cliente : cliente
+    Venda "0..1" --> "1" Veiculo : veiculo
+    Venda "0..*" --> "1" Funcionario : vendedor
+    Venda "0..1" --> "0..1" Financiamento : financiamento
+    Venda "0..1" --> "0..1" Consorcio : consorcio
+    Financiamento "0..*" --> "1" Cliente : cliente
+    Financiamento "0..*" --> "1" Veiculo : veiculo
+    Financiamento "0..*" --> "0..1" Funcionario : vendedor
+    Consorcio "0..*" --> "1" Cliente : cliente
+    Consorcio "0..*" --> "1" GrupoConsorcio : grupo
+    Consorcio "0..*" --> "0..1" Funcionario : vendedor
+    Consorcio "0..*" --> "0..1" Veiculo : veiculo
+    Lancamento ..> Venda : vendaId
+    Lancamento ..> Veiculo : veiculoId
+    Lancamento ..> Funcionario : vendedorId
+    Usuario ..> Funcionario : funcionarioId
+```
+
+Observações:
+
+- **`BaseEntity`** (`@MappedSuperclass`) dá a auditoria: quando (`criadoEm`, `atualizadoEm`) e quem
+  (`criadoPor`, `atualizadoPor`, o id do usuário logado). `Venda` não herda dela porque é só de
+  inclusão (tem apenas `criadoEm`), e `GrupoConsorcio` é dado de referência semeado pela migration,
+  com chave natural (`codigo`).
+- **Referência por id (linhas tracejadas).** `Lancamento` e `Usuario` guardam o id da venda, do veículo
+  e do funcionário em vez de uma associação JPA: o lançamento é lido sozinho, sem carregar a venda, e
+  o usuário (a credencial) fica separado da pessoa funcionária ([docs/14](14-adr-usuarios-funcionarios-perfis.md)).
+  No banco, essas colunas têm chave estrangeira do mesmo jeito.
+- **Uma venda por veículo, por financiamento e por consórcio**: daí o `0..1` do lado da venda nessas
+  três associações.
+- **`Configuracao`** tem uma linha só: os limites e padrões da loja.
+- Atributos, não métodos: as entidades só têm getters e setters; as regras ficam nos services.
+
+### 2.2 Herança: a auditoria da `BaseEntity`
+
+```mermaid
+classDiagram
+    direction TB
+    class BaseEntity {
+        <<abstract>>
+        Instant criadoEm
+        Instant atualizadoEm
+        Long criadoPor
+        Long atualizadoPor
+    }
+    BaseEntity <|-- Veiculo
+    BaseEntity <|-- Cliente
+    BaseEntity <|-- Funcionario
+    BaseEntity <|-- Usuario
+    BaseEntity <|-- Financiamento
+    BaseEntity <|-- Consorcio
+    BaseEntity <|-- Lancamento
+    BaseEntity <|-- Configuracao
+```
+
+### 2.3 Enumerações
+
+Valores gravados em minúsculas no banco (`VARCHAR` com `CHECK`) e no JSON, iguais aos do front.
+
+```mermaid
+classDiagram
+    direction LR
+    class StatusVeiculo { <<enumeration>> disponivel reservado vendido }
+    class Combustivel { <<enumeration>> gasolina etanol flex diesel hibrido eletrico }
+    class Cambio { <<enumeration>> manual automatico automatizado cvt }
+    class Cargo { <<enumeration>> gerente vendedor financeiro administrativo mecanico }
+    class StatusFuncionario { <<enumeration>> ativo inativo }
+    class Perfil { <<enumeration>> admin gerente vendedor }
+    class FormaPagamentoVenda { <<enumeration>> avista financiamento consorcio }
+    class StatusFinanciamento { <<enumeration>> em_analise aprovado ativo quitado cancelado }
+    class StatusConsorcio { <<enumeration>> em_analise ativo contemplado cancelado encerrado }
+    class TipoLance { <<enumeration>> sem_lance livre fixo embutido }
+    class TipoLancamento { <<enumeration>> entrada saida }
+    class StatusLancamento { <<enumeration>> pago pendente }
+    class CategoriaLancamento { <<enumeration>> venda compra_veiculo comissao despesa_fixa oficina marketing impostos financiamento outros }
+    class FormaPagamento { <<enumeration>> pix transferencia boleto cartao dinheiro financiamento consorcio }
+```
+
+### 2.4 Camadas: o exemplo de vendas
+
+Todo módulo segue as mesmas camadas: o controller recebe e devolve DTOs (records), o service aplica as
+regras dentro da transação e o repository conversa com o banco. Vendas é o módulo que mais colabora
+com os outros, porque uma venda grava a venda, muda o veículo, lança o caixa e a comissão e pode criar
+cliente e financiamento na mesma transação.
+
+```mermaid
+classDiagram
+    direction LR
+    class VendaController {
+        <<RestController /api/vendas>>
+        listar(de, ate) List~VendaResponse~
+        buscarPorId(id) VendaDetalheResponse
+        registrar(VendaRequest) VendaRegistradaResponse
+        registrarComFinanciamento(VendaComFinanciamentoRequest) VendaRegistradaResponse
+    }
+    class VendaService {
+        <<Service, Transactional>>
+        listar(de, ate) List~VendaResponse~
+        buscarPorId(id) VendaDetalheResponse
+        registrar(VendaRequest) VendaRegistradaResponse
+        registrarComFinanciamento(VendaComFinanciamentoRequest) VendaRegistradaResponse
+    }
+    class VendaRepository {
+        <<interface JpaRepository~Venda, Long~>>
+        findByDataVendaBetweenOrderByDataVendaDescIdDesc(de, ate)
+        findByVendedorIdOrderByDataVendaDescIdDesc(vendedorId)
+        findByVeiculoId(veiculoId)
+    }
+    class ClienteService
+    class FinanciamentoService
+    class LancamentoService
+    class IndicadorService
+    class ConfiguracaoService
+
+    VendaController --> VendaService
+    VendaService --> VendaRepository
+    VendaService --> ClienteService : cliente novo na venda
+    VendaService --> FinanciamentoService : financiamento novo na venda
+    VendaService --> LancamentoService : entrada no caixa e comissão
+    VendaService --> IndicadorService : indicadores na resposta
+    VendaService --> ConfiguracaoService : limites de desconto e data
+    VendaRepository ..> Venda
+```
