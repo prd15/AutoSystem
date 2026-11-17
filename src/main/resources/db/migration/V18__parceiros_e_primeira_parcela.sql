@@ -75,3 +75,34 @@ ALTER TABLE lancamentos DROP CONSTRAINT lancamentos_categoria_check;
 ALTER TABLE lancamentos ADD CONSTRAINT lancamentos_categoria_check
     CHECK (categoria IN ('venda', 'compra_veiculo', 'comissao', 'despesa_fixa', 'oficina', 'marketing',
                          'impostos', 'financiamento', 'outros', 'subsidio'));
+
+-- Consorcio por administradora parceira. O texto de cada cota vira uma administradora (uma por nome, com a
+-- grafia mais usada, como os bancos) e a cota guarda o id: e a administradora com que a cota foi feita, mesmo
+-- que o grupo mude de administradora depois.
+INSERT INTO parceiros (nome, tipo)
+SELECT DISTINCT ON (lower(nome)) nome, 'administradora'
+  FROM (SELECT trim(administradora) AS nome, count(*) AS vezes, min(id) AS primeiro
+          FROM consorcios
+         GROUP BY trim(administradora)) grafias
+ ORDER BY lower(nome), vezes DESC, primeiro;
+
+ALTER TABLE consorcios ADD COLUMN administradora_id BIGINT REFERENCES parceiros(id) ON DELETE RESTRICT;
+UPDATE consorcios c
+   SET administradora_id = p.id
+  FROM parceiros p
+ WHERE p.tipo = 'administradora' AND lower(p.nome) = lower(trim(c.administradora));
+ALTER TABLE consorcios ALTER COLUMN administradora_id SET NOT NULL;
+ALTER TABLE consorcios DROP COLUMN administradora;
+CREATE INDEX idx_consorcios_administradora ON consorcios (administradora_id);
+
+-- O grupo pertence a uma administradora: a que mais aparece nas cotas dele. Grupo sem cotas fica sem
+-- administradora ate o admin vincular uma, e nao aceita cota nova enquanto isso (a migration nao inventa
+-- parceiro).
+ALTER TABLE consorcio_grupos ADD COLUMN administradora_id BIGINT REFERENCES parceiros(id) ON DELETE RESTRICT;
+UPDATE consorcio_grupos g
+   SET administradora_id = (SELECT c.administradora_id
+                              FROM consorcios c
+                             WHERE c.grupo = g.codigo
+                             GROUP BY c.administradora_id
+                             ORDER BY count(*) DESC, c.administradora_id
+                             LIMIT 1);

@@ -75,12 +75,12 @@ class VendaCompletaContratoTest extends IntegracaoTest {
 
     private Long consorcio(Long clienteId, String carta, String status, Long veiculoId) {
         return jdbc.queryForObject("""
-                INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora, grupo, valor_carta,
+                INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
                     data_adesao, status, veiculo_id)
-                VALUES (?, ?, NULL, 'AutoSystem Consórcios', 'GRP-2026-03', ?,
+                VALUES (?, ?, NULL, ?, 'GRP-2026-03', ?,
                     18.00, 2.00, 0.00, 150000.00, 100, 1500.00, DATE '2026-01-10', ?, ?) RETURNING id""",
-                Long.class, proximaCota++, clienteId, new BigDecimal(carta), status, veiculoId);
+                Long.class, proximaCota++, clienteId, administradoraNosGrupos(), new BigDecimal(carta), status, veiculoId);
     }
 
     private String corpo(Long veiculoId, String clienteJson, String valor, String forma, Long financiamentoId,

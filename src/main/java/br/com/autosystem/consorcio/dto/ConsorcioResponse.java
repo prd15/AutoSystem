@@ -11,6 +11,7 @@ import java.time.LocalDate;
 // Saída em snake_case, com os campos do tipo Consorcio do front (store.ts) e o cliente embutido
 // (para listar sem segunda chamada). "vendedor_id" e "vendedor" são o id e o nome do funcionário
 // vinculado: é o id que separa homônimos e diz à edição qual vendedor está na cota, mesmo desligado.
+// "administradora_id" e "administradora" são a administradora parceira com que a cota foi feita.
 // "grupo" é o código. "credito_liquido" é o que sobra da carta para a compra: carta − lance, quando o
 // lance é embutido.
 public record ConsorcioResponse(
@@ -19,6 +20,7 @@ public record ConsorcioResponse(
         Long clienteId,
         Long vendedorId,
         String vendedor,
+        Long administradoraId,
         String administradora,
         String grupo,
         BigDecimal valorCarta,
@@ -46,7 +48,7 @@ public record ConsorcioResponse(
                 c.getId(), c.getNumeroCota(), cliente.getId(),
                 c.getVendedor() == null ? null : c.getVendedor().getId(),
                 c.getVendedor() == null ? null : c.getVendedor().getNome(),
-                c.getAdministradora(), c.getGrupo().getCodigo(), c.getValorCarta(),
+                c.getAdministradora().getId(), c.getAdministradora().getNome(), c.getGrupo().getCodigo(), c.getValorCarta(),
                 c.getTaxaAdministracao(), c.getFundoReserva(), c.getSeguro(), c.getValorTotalPlano(),
                 c.getParcelas(), c.getValorParcela(), c.getDataAdesao(), c.getStatus(), c.getTipoLance(),
                 c.getValorLance(), percentualDoLance(c), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),

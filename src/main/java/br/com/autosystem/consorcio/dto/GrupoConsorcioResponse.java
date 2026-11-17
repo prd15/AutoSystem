@@ -15,7 +15,11 @@ public record GrupoConsorcioResponse(
         BigDecimal fundoReserva,
         BigDecimal seguro,
         BigDecimal lanceFixoPercentual,
-        BigDecimal lanceEmbutidoMaximo
+        BigDecimal lanceEmbutidoMaximo,
+        // Administradora parceira dona do grupo; nulas enquanto o admin nao vincular uma.
+        Long administradoraId,
+        String administradora,
+        Boolean administradoraAtiva
 ) {
     // Os dois percentuais de lance chegam ja efetivos: o do grupo ajustado as Configuracoes, que e o
     // que o servidor aplica ao salvar.
@@ -23,6 +27,9 @@ public record GrupoConsorcioResponse(
                                               BigDecimal lanceEmbutidoMaximo) {
         return new GrupoConsorcioResponse(g.getCodigo(), g.getDescricao(), g.getLimiteCarta(),
                 g.getTaxaAdministracao(), g.getFundoReserva(), g.getSeguro(),
-                lanceFixoPercentual, lanceEmbutidoMaximo);
+                lanceFixoPercentual, lanceEmbutidoMaximo,
+                g.getAdministradora() == null ? null : g.getAdministradora().getId(),
+                g.getAdministradora() == null ? null : g.getAdministradora().getNome(),
+                g.getAdministradora() == null ? null : g.getAdministradora().isAtivo());
     }
 }

@@ -2,6 +2,7 @@ package br.com.autosystem.consorcio;
 
 import br.com.autosystem.commons.security.EscopoVendedor;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
+import br.com.autosystem.consorcio.dto.AdministradoraDoGrupoRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioResponse;
 import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
@@ -38,6 +39,13 @@ public class ConsorcioController {
     @GetMapping("/grupos")
     public List<GrupoConsorcioResponse> grupos() {
         return service.grupos();
+    }
+
+    // So admin (SegurancaConfig): o grupo passa a pertencer a uma administradora parceira ativa.
+    @PutMapping("/grupos/{codigo}/administradora")
+    public GrupoConsorcioResponse vincularAdministradora(@PathVariable("codigo") String codigo,
+                                                         @Valid @RequestBody AdministradoraDoGrupoRequest request) {
+        return service.vincularAdministradora(codigo, request.administradoraId());
     }
 
     @GetMapping

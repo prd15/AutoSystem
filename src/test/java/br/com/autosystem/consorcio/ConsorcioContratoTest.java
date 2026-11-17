@@ -42,6 +42,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
     @BeforeEach
     void seed() {
         beatriz = vendedorAtivo("Beatriz Ramos");
+        administradoraNosGrupos();
         cliente = jdbc.queryForObject(
                 "INSERT INTO clientes (nome, cpf, telefone) VALUES ('Letícia Barbosa Faria', '98765432100', '21987710034') RETURNING id",
                 Long.class);
@@ -54,7 +55,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
     private String corpo(String vendedor, String grupo, String carta, int parcelas, String adesao,
                          String status, String tipoLance, String lance) {
         return """
-                {"cliente_id":%d,"vendedor":%s,"administradora":"AutoSystem Consórcios","grupo":%s,"valor_carta":%s,
+                {"cliente_id":%d,"vendedor":%s,"grupo":%s,"valor_carta":%s,
                  "parcelas":%d,"data_adesao":"%s","status":%s,"tipo_lance":%s,"valor_lance":%s}
                 """.formatted(cliente, q(vendedor), q(grupo), carta, parcelas, adesao, q(status), q(tipoLance),
                 lance == null ? "null" : lance);
@@ -435,7 +436,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     private String comPercentual(String carta, String percentual) {
         return """
-                {"cliente_id":%d,"vendedor":"Beatriz Ramos","administradora":"AutoSystem Consórcios",
+                {"cliente_id":%d,"vendedor":"Beatriz Ramos",
                  "grupo":"GRP-2026-02","valor_carta":%s,"parcelas":80,"data_adesao":"%s","status":"ativo",
                  "tipo_lance":"fixo","valor_lance":null,"percentual_lance":%s}
                 """.formatted(cliente, carta, HOJE, percentual);

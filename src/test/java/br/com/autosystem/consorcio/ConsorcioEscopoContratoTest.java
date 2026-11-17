@@ -41,6 +41,7 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
     @BeforeEach
     void seed() {
         Long alan = vendedorAtivo("Alan Ferreira");
+        administradoraNosGrupos();
         Long beatriz = vendedorAtivo("Beatriz Ramos");
         conta("alan@autosystem.com.br", Perfil.VENDEDOR, alan);
         conta("gerente@autosystem.com.br", Perfil.GERENTE, null);
@@ -65,17 +66,17 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
 
     private Long cota(int numero, Long vendedorId) {
         return jdbc.queryForObject("""
-                INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora, grupo, valor_carta,
+                INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
                     data_adesao, status, tipo_lance)
-                VALUES (?, ?, ?, 'AutoSystem Consórcios', 'GRP-2026-02', 100000.00, 17.00, 2.00, 0.00,
+                VALUES (?, ?, ?, ?, 'GRP-2026-02', 100000.00, 17.00, 2.00, 0.00,
                     119000.00, 80, 1487.50, DATE '2026-09-05', 'em_analise', 'sem_lance') RETURNING id""",
-                Long.class, numero, cliente, vendedorId);
+                Long.class, numero, cliente, vendedorId, administradoraNosGrupos());
     }
 
     private String corpo(String vendedor) {
         return """
-                {"cliente_id":%d,"vendedor":"%s","administradora":"AutoSystem Consórcios","grupo":"GRP-2026-02",
+                {"cliente_id":%d,"vendedor":"%s","grupo":"GRP-2026-02",
                  "valor_carta":100000.00,"parcelas":80,"data_adesao":"%s","tipo_lance":"sem_lance"}
                 """.formatted(cliente, vendedor, java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO));
     }
@@ -137,7 +138,7 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
 
     private String corpoPorId(Long vendedorId) {
         return """
-                {"cliente_id":%d,"vendedor_id":%d,"administradora":"AutoSystem Consórcios","grupo":"GRP-2026-02",
+                {"cliente_id":%d,"vendedor_id":%d,"grupo":"GRP-2026-02",
                  "valor_carta":100000.00,"parcelas":80,"data_adesao":"%s","tipo_lance":"sem_lance"}
                 """.formatted(cliente, vendedorId, java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO));
     }

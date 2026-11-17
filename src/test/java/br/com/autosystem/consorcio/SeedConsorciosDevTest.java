@@ -63,6 +63,19 @@ class SeedConsorciosDevTest extends IntegracaoTest {
         assertThat(contemplada.get("placa")).isEqualTo("ASD7P83");
     }
 
+    // V18: os grupos pertencem a administradoras parceiras ficticias e cada cota a administradora do grupo.
+    @Test
+    void gruposECotasComAdministradoraParceira() {
+        assertThat(jdbc.queryForList("""
+                SELECT g.codigo || ':' || p.nome FROM consorcio_grupos g JOIN parceiros p ON p.id = g.administradora_id
+                ORDER BY g.codigo""", String.class))
+                .containsExactly("GRP-2026-01:Consórcio Aurora", "GRP-2026-02:Consórcio Aurora",
+                        "GRP-2026-03:Consórcio Aurora", "GRP-2026-04:Rota Consórcios", "GRP-2026-05:Rota Consórcios");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM consorcios c JOIN consorcio_grupos g ON g.codigo = c.grupo
+                 WHERE c.administradora_id <> g.administradora_id""", Integer.class)).isZero();
+    }
+
     @Test
     void podeExecutarOSeedNovamenteSemDuplicarCotas() {
         jdbc.execute(seedSql);

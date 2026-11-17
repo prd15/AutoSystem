@@ -267,6 +267,24 @@ BEGIN
 
     END IF;
 
+    -- Administradoras parceiras (V18), com nomes ficticios, donas dos grupos de consorcio: Aurora com os
+    -- grupos ate R$ 160 mil e Rota com os maiores. So vincula grupo que ainda nao tem administradora.
+    IF NOT EXISTS (SELECT 1 FROM parceiros WHERE tipo = 'administradora') THEN
+
+        INSERT INTO parceiros (nome, tipo, cnpj, ativo) VALUES
+            ('Consórcio Aurora', 'administradora', '22333444000105', TRUE),
+            ('Rota Consórcios',  'administradora', NULL,             TRUE),
+            ('Consórcio Antigo', 'administradora', NULL,             FALSE);
+
+    END IF;
+    UPDATE consorcio_grupos g
+       SET administradora_id = p.id
+      FROM parceiros p
+     WHERE g.administradora_id IS NULL
+       AND p.tipo = 'administradora'
+       AND p.nome = CASE WHEN g.codigo IN ('GRP-2026-04', 'GRP-2026-05') THEN 'Rota Consórcios'
+                         ELSE 'Consórcio Aurora' END;
+
     -- Consorcios (card C4): as 2 cotas do seed do front (store.ts). No front o codigo do grupo esta
     -- deslocado (carta de 120 mil no GRP-2026-01, cujo limite e 80 mil, com a taxa do GRP-2026-02);
     -- aqui cada cota fica no grupo cujo limite e taxas batem com os valores, que sao mantidos.
@@ -274,10 +292,10 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM consorcios) THEN
 
         INSERT INTO consorcios
-            (numero_cota, cliente_id, vendedor_id, administradora, grupo, valor_carta,
+            (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
              taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
              data_adesao, status, tipo_lance, valor_lance, veiculo_id)
-        SELECT d.cota, c.id, f.id, 'AutoSystem Consórcios', g.codigo, d.carta,
+        SELECT d.cota, c.id, f.id, g.administradora_id, g.codigo, d.carta,
                g.taxa_administracao, g.fundo_reserva, g.seguro, t.total, d.parcelas,
                ROUND(t.total / d.parcelas, 2),
                d.adesao, d.status, d.tipo_lance, d.lance, v.id

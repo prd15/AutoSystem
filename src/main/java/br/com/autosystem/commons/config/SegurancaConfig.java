@@ -94,6 +94,7 @@ public class SegurancaConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/configuracoes/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/parceiros/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/parceiros/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/consorcios/grupos/**").hasRole("ADMIN")
                         // Demais rotas de API: qualquer usuario logado (inclui swagger/actuator)
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html",

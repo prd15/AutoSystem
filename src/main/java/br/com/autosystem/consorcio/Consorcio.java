@@ -3,6 +3,7 @@ package br.com.autosystem.consorcio;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.BaseEntity;
 import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.parceiro.Parceiro;
 import br.com.autosystem.veiculo.Veiculo;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -40,8 +41,10 @@ public class Consorcio extends BaseEntity {
     @JoinColumn(name = "vendedor_id")
     private Funcionario vendedor;
 
-    @Column(nullable = false, length = 80)
-    private String administradora;
+    // Administradora parceira com que a cota foi feita (a do grupo na adesao; V18).
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "administradora_id", nullable = false)
+    private Parceiro administradora;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "grupo", nullable = false)
@@ -121,11 +124,11 @@ public class Consorcio extends BaseEntity {
         this.vendedor = vendedor;
     }
 
-    public String getAdministradora() {
+    public Parceiro getAdministradora() {
         return administradora;
     }
 
-    public void setAdministradora(String administradora) {
+    public void setAdministradora(Parceiro administradora) {
         this.administradora = administradora;
     }
 

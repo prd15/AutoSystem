@@ -17,6 +17,9 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.parceiro.Parceiro;
+import br.com.autosystem.parceiro.ParceiroService;
+import br.com.autosystem.parceiro.TipoParceiro;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,16 +52,18 @@ public class ConsorcioService {
     private final ClienteRepository clienteRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
+    private final ParceiroService parceiroService;
     private final Clock clock;
 
     public ConsorcioService(ConsorcioRepository repository, GrupoConsorcioRepository grupoRepository,
                             ClienteRepository clienteRepository, FuncionarioRepository funcionarioRepository,
-                            ConfiguracaoService configuracaoService, Clock clock) {
+                            ConfiguracaoService configuracaoService, ParceiroService parceiroService, Clock clock) {
         this.repository = repository;
         this.grupoRepository = grupoRepository;
         this.clienteRepository = clienteRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
+        this.parceiroService = parceiroService;
         this.clock = clock;
     }
 
@@ -72,6 +77,21 @@ public class ConsorcioService {
                         LanceConsorcio.percentualMaximoEmbutido(g.getLanceEmbutidoMaximo(),
                                 limites.lanceEmbutidoMaximo())))
                 .toList();
+    }
+
+    // PUT /api/consorcios/grupos/{codigo}/administradora (so admin): o grupo passa a pertencer a esta
+    // administradora parceira ativa. As cotas ja feitas continuam com a administradora com que foram feitas.
+    @Transactional
+    public GrupoConsorcioResponse vincularAdministradora(String codigo, Long administradoraId) {
+        GrupoConsorcio grupo = grupoRepository.findById(codigo)
+                .orElseThrow(() -> new EntityNotFoundException("Grupo de consórcio não encontrado."));
+        grupo.setAdministradora(parceiroService.parceiroAtivo(administradoraId, TipoParceiro.ADMINISTRADORA,
+                "administradora_id"));
+        Limites limites = configuracaoService.limites();
+        return GrupoConsorcioResponse.from(grupoRepository.save(grupo),
+                LanceConsorcio.percentualFixo(grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(),
+                        limites.lanceFixoMaximo()),
+                LanceConsorcio.percentualMaximoEmbutido(grupo.getLanceEmbutidoMaximo(), limites.lanceEmbutidoMaximo()));
     }
 
     @Transactional(readOnly = true)
@@ -147,6 +167,7 @@ public class ConsorcioService {
         Funcionario vendedor = vendedorDo(req, escopo, cota.getVendedor());
         GrupoConsorcio grupo = grupoRepository.findById(req.grupo().trim())
                 .orElseThrow(() -> new ValidacaoException("grupo", "Selecione um grupo de consórcio."));
+        Parceiro administradora = administradoraDaCota(cota, grupo);
         if (req.valorCarta().compareTo(grupo.getLimiteCarta()) > 0) {
             throw new ValidacaoException("valor_carta", "O valor da carta ultrapassa o limite deste grupo.");
         }
@@ -196,7 +217,7 @@ public class ConsorcioService {
 
         cota.setCliente(cliente);
         cota.setVendedor(vendedor);
-        cota.setAdministradora(req.administradora().trim());
+        cota.setAdministradora(administradora);
         cota.setGrupo(grupo);
         cota.setValorCarta(carta);
         cota.setParcelas(req.parcelas());
@@ -205,6 +226,19 @@ public class ConsorcioService {
         cota.setTipoLance(tipoLance);
         cota.setValorLance(valorLance);
         cota.setPercentualLance(percentualLance);
+    }
+
+    // A cota e da administradora do grupo, que precisa estar vinculada e ativa na adesao ou quando a cota muda
+    // de grupo. Na edicao sem trocar de grupo, a cota segue com a administradora com que foi feita.
+    private Parceiro administradoraDaCota(Consorcio cota, GrupoConsorcio grupo) {
+        if (cota.getId() != null && grupo.getCodigo().equals(cota.getGrupo().getCodigo())) {
+            return cota.getAdministradora();
+        }
+        if (grupo.getAdministradora() == null) {
+            throw new ValidacaoException("grupo",
+                    "Este grupo ainda não tem administradora parceira. Peça ao administrador para vincular uma.");
+        }
+        return parceiroService.parceiroAtivo(grupo.getAdministradora().getId(), TipoParceiro.ADMINISTRADORA, "grupo");
     }
 
     // sem_lance: sem valor. fixo: percentual explícito ou preservado, dentro da faixa vigente.
