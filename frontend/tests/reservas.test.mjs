@@ -117,6 +117,22 @@ test("formulário de reserva: validade vem com o prazo padrão e o sinal é obri
   f.runtime.unmount()
 })
 
+test("formulário de reserva: validade escolhida pela pessoa vale sobre o prazo padrão, inclusive em branco", async () => {
+  const f = fixtureReserva({ criar: async d => ({ ...d, veiculo, cliente: { nome: "Cliente API" } }) }); await f.runtime.flush()
+  const amanha = validacoes.somarDiasISO(formato.hojeISO(), 1)
+  f.controle("Válida até").props.onChange({ target: { value: amanha } }); await f.runtime.flush()
+  assert.equal(f.controle("Válida até").props.value, amanha)
+  f.controle("Válida até").props.onChange({ target: { value: "" } }); await f.runtime.flush()
+  assert.equal(f.controle("Válida até").props.value, "", "apagar não volta para o padrão")
+
+  await f.escolher("Cliente API 52998224725")
+  await f.escolher("Vendedor API 303")
+  f.controle("Sinal").props.onChange({ target: { value: "100000" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(Object.hasOwn(f.chamadas[0], "valida_ate"), false, "em branco, a API aplica o prazo padrão")
+  f.runtime.unmount()
+})
+
 test("formulário de reserva: erro de campo da API (sinal acima do preço) aparece no campo e no toast", async () => {
   const mensagem = "O sinal não pode passar do preço do veículo (R$ 100.000,00)."
   const f = fixtureReserva({ criar: async () => { throw new ApiError(422, "Confira os dados", { valor_sinal: mensagem }) } }); await f.runtime.flush()

@@ -59,31 +59,27 @@ function FormularioReserva({ veiculo, onOpenChange, onReservado }: { veiculo: Ve
   const configuracao = useLeituraVendas("configuracao-reserva", carregarConfiguracao, !semFuncionario)
   const prazo = configuracao.dados?.comercial.prazo_reserva_dias
 
+  const hoje = hojeISO()
   const [clienteId, setClienteId] = useState<number | null>(null)
   const [vendedorId, setVendedorId] = useState<number | null>(null)
-  const [validaAte, setValidaAte] = useState("")
+  // null = a pessoa ainda não mexeu: vale o prazo padrão das Configurações (ou vazio, e a API aplica o padrão).
+  const [validadeEscolhida, setValidadeEscolhida] = useState<string | null>(null)
+  const validaAte = validadeEscolhida ?? (prazo !== undefined ? somarDiasISO(hoje, prazo) : "")
   const [sinal, setSinal] = useState("")
   const [buscaCliente, setBuscaCliente] = useState(false)
   const [buscaVendedor, setBuscaVendedor] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useErrosFormulario({ cliente: clienteId, vendedor: vendedorId, valida_ate: validaAte, valor_sinal: sinal })
   const trava = useRef(false)
-  const validadeTocada = useRef(false)
-  // Campo com erro da API que recebe o foco assim que o envio termina.
-  // É estado, não ref: um novo pedido dispara o efeito mesmo quando a API responde no mesmo render.
-  const [focoPendente, setFocoPendente] = useState<{ campo: string } | null>(null)
-
-  // A validade começa no prazo padrão das Configurações; sem elas, fica vazia e a API aplica o padrão.
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect
-    if (prazo !== undefined && !validadeTocada.current) setValidaAte(somarDiasISO(hojeISO(), prazo))
-  }, [prazo])
+  // Campo com erro da API que recebe o foco assim que o formulário volta a ficar habilitado.
+  // O contador garante que cada envio com erro dispare o efeito, mesmo com o mesmo campo.
+  const focoPendente = useRef<string | null>(null)
+  const [enviosComErro, setEnviosComErro] = useState(0)
 
   const listaClientes = clientes.dados ?? []
   const listaVendedores = vendedores.dados ?? []
   const clienteSel = listaClientes.find((c) => c.id === clienteId)
   const vendedorSel = listaVendedores.find((f) => f.id === vendedorId)
-  const hoje = hojeISO()
 
   function focar(campo: string) {
     document.getElementById(`reserva-${campo}`)?.focus()
@@ -94,11 +90,10 @@ function FormularioReserva({ veiculo, onOpenChange, onReservado }: { veiculo: Ve
   const habilitado = !salvando && !semFuncionario && !carregandoOpcoes && !erroOpcoes
 
   useEffect(() => {
-    if (!habilitado || !focoPendente) return
-    focar(focoPendente.campo)
-    // eslint-disable-next-line react/set-state-in-effect
-    setFocoPendente(null)
-  }, [habilitado, focoPendente])
+    if (!habilitado || !focoPendente.current) return
+    focar(focoPendente.current)
+    focoPendente.current = null
+  }, [habilitado, enviosComErro])
 
   async function salvar(evento: React.FormEvent) {
     evento.preventDefault()
@@ -145,7 +140,7 @@ function FormularioReserva({ veiculo, onOpenChange, onReservado }: { veiculo: Ve
         }
         setErros((atual) => ({ ...atual, ...daApi }))
         const primeiroDaApi = CAMPOS.find((c) => daApi[c])
-        if (primeiroDaApi) setFocoPendente({ campo: primeiroDaApi })
+        if (primeiroDaApi) { focoPendente.current = primeiroDaApi; setEnviosComErro((n) => n + 1) }
         // Veículo vendido, já reservado ou excluído: o Estoque precisa da situação atual.
         if (erro.status === 404 || erro.status === 409) {
           onReservado()
@@ -315,7 +310,7 @@ function FormularioReserva({ veiculo, onOpenChange, onReservado }: { veiculo: Ve
                         max={prazo !== undefined ? somarDiasISO(hoje, prazo) : undefined}
                         className="bg-card tabular h-10"
                         value={validaAte}
-                        onChange={(e) => { validadeTocada.current = true; setValidaAte(e.target.value) }}
+                        onChange={(e) => setValidadeEscolhida(e.target.value)}
                       />
                     )}
                   </Field>
