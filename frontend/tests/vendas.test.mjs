@@ -510,6 +510,28 @@ test("invalidação independente preserva indicadores e faz o Estoque consultar 
   runtime.unmount(); runtimeProvider.unmount()
 })
 
+test("Estoque lê as reservas antes dos veículos, para não mostrar reservado sem reserva na virada do dia", async () => {
+  const runtime = hooks(); let consultas = 0
+  const reservas = diferida()
+  const dados = { itens: [], total: 0, resumo: { valor_em_estoque: 0, por_status: { disponivel: 0, reservado: 0, vendido: 0 } } }
+  const modulo = carregar("features/estoque/estoque-page.tsx", {
+    react: runtime.react,
+    "@/lib/opcoes": carregar("lib/opcoes.ts"),
+    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] }, reservasApi: { listar: () => reservas.promise } },
+    "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) },
+    "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
+    "@/features/vendas/vendas-context": { useVendas: () => ({ revisao: 0 }) },
+    "@/lib/format": formato, "@/lib/utils": { cn: () => "" }, sonner: { toast: { error() {} } },
+    "./excluir-dialog": {}, "./quadro-view": {}, "./veiculo-detalhes-sheet": {}, "./veiculo-sheet": {},
+    "./reserva-dialog": {}, "./cancelar-reserva-dialog": {}, "./reserva-helpers": {},
+  })
+  runtime.render(() => modulo.EstoquePage()); await runtime.flush()
+  assert.equal(consultas, 0, "veículos esperam GET /api/reservas")
+  reservas.resolve([]); await runtime.flush()
+  assert.equal(consultas, 2)
+  runtime.unmount()
+})
+
 test("provider rejeita sucesso antigo desde o início da transição, antes do unmount", async () => {
   const runtime = hooks()
   const modulo = carregar("features/vendas/vendas-context.tsx", {
