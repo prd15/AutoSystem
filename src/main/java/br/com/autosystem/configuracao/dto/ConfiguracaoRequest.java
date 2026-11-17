@@ -98,7 +98,13 @@ public record ConfiguracaoRequest(
             @NotNull(message = "Informe o prazo da primeira parcela")
             @Min(value = 1, message = "O prazo da primeira parcela deve ser de pelo menos 1 dia")
             @Max(value = 365, message = "O prazo da primeira parcela deve ser no máximo 365 dias")
-            Integer prazoPrimeiraParcela
+            Integer prazoPrimeiraParcela,
+
+            // Opcional (anterior a V18): ausente, mantem. De 0 a 10%.
+            @DecimalMin(value = "0.00", message = "O desconto da 1ª parcela do financiamento deve ficar entre 0% e 10%")
+            @DecimalMax(value = "10.00", message = "O desconto da 1ª parcela do financiamento deve ficar entre 0% e 10%")
+            @Digits(integer = 3, fraction = 2, message = "Desconto da 1ª parcela do financiamento inválido")
+            BigDecimal descontoPrimeiraParcela
     ) {
     }
 
@@ -117,7 +123,12 @@ public record ConfiguracaoRequest(
             @DecimalMin(value = "0.01", message = "O teto do lance embutido deve ser maior que zero")
             @DecimalMax(value = "100.00", message = "O teto do lance embutido não pode passar de 100%")
             @Digits(integer = 3, fraction = 2, message = "Teto do lance embutido inválido")
-            BigDecimal lanceEmbutidoMaximo
+            BigDecimal lanceEmbutidoMaximo,
+
+            @DecimalMin(value = "0.00", message = "O desconto da 1ª parcela do consórcio deve ficar entre 0% e 10%")
+            @DecimalMax(value = "10.00", message = "O desconto da 1ª parcela do consórcio deve ficar entre 0% e 10%")
+            @Digits(integer = 3, fraction = 2, message = "Desconto da 1ª parcela do consórcio inválido")
+            BigDecimal descontoPrimeiraParcela
     ) {
     }
 }

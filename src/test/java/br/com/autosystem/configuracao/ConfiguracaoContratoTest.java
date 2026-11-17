@@ -39,6 +39,8 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         c.setDiaPagamentoComissao(31);
         c.setPrazoPrimeiraParcela(30);
         c.setPrazoReservaDias(7);
+        c.setDescontoPrimeiraParcelaFinanciamento(new BigDecimal("5.00"));
+        c.setDescontoPrimeiraParcelaConsorcio(new BigDecimal("5.00"));
         repository.save(c);
     }
 
@@ -51,7 +53,9 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.comercial.limite_desconto").isNumber())
                 .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(31))
                 .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(30))
-                .andExpect(jsonPath("$.comercial.prazo_reserva_dias").value(7));
+                .andExpect(jsonPath("$.comercial.prazo_reserva_dias").value(7))
+                .andExpect(jsonPath("$.financeiro.desconto_primeira_parcela").value(5.00))
+                .andExpect(jsonPath("$.consorcio.desconto_primeira_parcela").value(5.00));
     }
 
     @Test
@@ -136,5 +140,33 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted("")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.comercial.prazo_reserva_dias").value(10));
+    }
+
+    // Card das instituicoes parceiras: desconto da 1a parcela, um para financiamento e outro para consorcio,
+    // de 0 a 10%. Opcional no PUT: ausente mantem.
+    @Test
+    void descontoDaPrimeiraParcela_putAlteraCadaUm_foraDaFaixaE422_eAusenteMantem() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto QA"},
+                 "comercial":{"comissao_padrao":1.50,"limite_desconto":10.00},
+                 "financeiro":{"dia_pagamento_comissao":30,"prazo_primeira_parcela":30%s}%s}""";
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted(",\"desconto_primeira_parcela\":10.5", "")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos['financeiro.desconto_primeira_parcela']")
+                        .value("O desconto da 1ª parcela do financiamento deve ficar entre 0% e 10%"));
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted(",\"desconto_primeira_parcela\":3",
+                                ",\"consorcio\":{\"desconto_primeira_parcela\":0}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.financeiro.desconto_primeira_parcela").value(3.00))
+                .andExpect(jsonPath("$.consorcio.desconto_primeira_parcela").value(0.00));
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted("", "")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.financeiro.desconto_primeira_parcela").value(3.00))
+                .andExpect(jsonPath("$.consorcio.desconto_primeira_parcela").value(0.00));
     }
 }

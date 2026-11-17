@@ -59,6 +59,7 @@ public abstract class IntegracaoTest {
                        dia_pagamento_comissao = DEFAULT, prazo_primeira_parcela = DEFAULT, comissao_maxima = DEFAULT,
                        venda_dias_retroativos = DEFAULT, venda_acrescimo_maximo = DEFAULT, lance_fixo_minimo = DEFAULT,
                        lance_fixo_maximo = DEFAULT, lance_embutido_maximo = DEFAULT,
-                       prazo_reserva_dias = DEFAULT""");
+                       prazo_reserva_dias = DEFAULT,
+                       desconto_primeira_parcela_financiamento = DEFAULT, desconto_primeira_parcela_consorcio = DEFAULT""");
     }
 }

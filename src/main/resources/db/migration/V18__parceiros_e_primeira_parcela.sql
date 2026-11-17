@@ -19,3 +19,11 @@ CREATE TABLE parceiros (
 -- Um nome por tipo (sem diferenciar maiusculas) e um CNPJ por parceiro.
 CREATE UNIQUE INDEX idx_parceiros_tipo_nome ON parceiros (tipo, lower(nome));
 CREATE UNIQUE INDEX idx_parceiros_cnpj      ON parceiros (cnpj) WHERE cnpj IS NOT NULL;
+
+-- Desconto da 1a parcela (em %), custeado pela concessionaria: um para financiamento e outro para consorcio,
+-- de 0 a 10%. Comeca em 5% (sugestao do card, a confirmar com o P.O.).
+ALTER TABLE configuracoes
+    ADD COLUMN desconto_primeira_parcela_financiamento NUMERIC(5,2) NOT NULL DEFAULT 5.00
+        CHECK (desconto_primeira_parcela_financiamento BETWEEN 0 AND 10),
+    ADD COLUMN desconto_primeira_parcela_consorcio     NUMERIC(5,2) NOT NULL DEFAULT 5.00
+        CHECK (desconto_primeira_parcela_consorcio BETWEEN 0 AND 10);
