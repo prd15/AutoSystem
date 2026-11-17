@@ -7,7 +7,7 @@ export function validarRespostaConfiguracoes(valor: unknown): ConfiguracoesDTO {
   if (!objeto(valor)) throw new Error("A API retornou configurações em formato incompatível. Verifique a versão do servidor e tente novamente.")
   const contrato = {
     concessionaria: { texto: ["nome"], nullable: ["cnpj", "telefone", "email", "cidade", "uf"], numero: [] },
-    comercial: { texto: [], nullable: [], numero: ["comissao_padrao", "limite_desconto", "comissao_maxima", "venda_dias_retroativos", "venda_acrescimo_maximo"] },
+    comercial: { texto: [], nullable: [], numero: ["comissao_padrao", "limite_desconto", "comissao_maxima", "venda_dias_retroativos", "venda_acrescimo_maximo", "prazo_reserva_dias"] },
     financeiro: { texto: [], nullable: [], numero: ["dia_pagamento_comissao", "prazo_primeira_parcela"] },
     consorcio: { texto: [], nullable: [], numero: ["lance_fixo_minimo", "lance_fixo_maximo", "lance_embutido_maximo"] },
   }

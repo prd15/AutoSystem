@@ -225,6 +225,9 @@ export function VeiculoSheet({
   onSalvo: () => void | Promise<void>
 }) {
   const editando = veiculo !== null
+  // Reservado só vem de uma reserva (docs/04): o formulário não oferece o status,
+  // e um veículo já reservado mantém o status até a reserva ser cancelada.
+  const reservado = veiculo?.status === "reservado"
 
   const [form, setForm] = useState<Form>(vazio)
   const [erros, setErros] = useState<Erros>({})
@@ -245,7 +248,7 @@ export function VeiculoSheet({
           ? deVeiculo(veiculo)
           : {
               ...vazio,
-              status: statusInicial,
+              status: statusInicial === "reservado" ? "disponivel" : statusInicial,
             },
       )
 
@@ -627,10 +630,11 @@ export function VeiculoSheet({
             </div>
 
             <div className="grid grid-cols-1">
-              <Field id="campo-status" label="Status" erro={erros.status}>
+              <Field id="campo-status" label="Status" erro={erros.status} dica={reservado ? "Cancele a reserva para mudar o status." : undefined}>
                 {(p) => (
                   <Select
                     value={form.status}
+                    disabled={reservado}
                     onValueChange={(valor) =>
                       campo("status")(valor as Status)
                     }
@@ -644,7 +648,7 @@ export function VeiculoSheet({
                     </SelectTrigger>
 
                     <SelectContent className="glass shadow-pop">
-                      {ORDEM_STATUS.map((status) => (
+                      {(reservado ? (["reservado"] as Status[]) : ORDEM_STATUS.filter((s) => s !== "reservado")).map((status) => (
                         <SelectItem
                           key={status}
                           value={status}

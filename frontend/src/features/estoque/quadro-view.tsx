@@ -1,6 +1,6 @@
-import { Clock, MoreHorizontal, Pencil, Plus, Receipt, Trash2 } from "lucide-react"
+import { BookmarkCheck, BookmarkX, Clock, MoreHorizontal, Pencil, Plus, Receipt, Trash2 } from "lucide-react"
 
-import type { VeiculoDTO } from "@/api"
+import type { ReservaDTO, VeiculoDTO } from "@/api"
 import { StatusDot } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,14 +15,16 @@ import { diasDesde, moedaCurta, numero } from "@/lib/format"
 import { ORDEM_STATUS, ROTULO_STATUS } from "@/lib/opcoes"
 import { cn } from "@/lib/utils"
 
+import { reservaPertoDeVencer, textoVencimento } from "./reserva-helpers"
+import { ReservaResumo } from "./reserva-resumo"
+
 type Status = VeiculoDTO["status"]
 type Veiculo = VeiculoDTO
 
 const LIMITE_PARADO = 60
-const LIMITE_RESERVA = 30
 
 /** Notas de atenção por cartão, no espírito dos avisos do print de referência. */
-function nota(v: Veiculo): { texto: string; tom: "warning" | "info" } | null {
+function nota(v: Veiculo, reserva: ReservaDTO | undefined): { texto: string; tom: "warning" | "info" } | null {
   const dias =
     v.dias_em_estoque ?? diasDesde(v.criado_em.slice(0, 10))
 
@@ -32,9 +34,10 @@ function nota(v: Veiculo): { texto: string; tom: "warning" | "info" } | null {
       tom: "warning",
     }
 
-  if (v.status === "reservado" && dias >= LIMITE_RESERVA)
+  // A reserva vale até valida_ate (docs/04): o aviso olha o vencimento, não os dias em estoque.
+  if (v.status === "reservado" && reserva && reservaPertoDeVencer(reserva))
     return {
-      texto: `Reserva aberta há ${dias} dias. Confirmar com o cliente.`,
+      texto: `Reserva ${textoVencimento(reserva.dias_restantes)}. Confirmar com o cliente.`,
       tom: "warning",
     }
 
@@ -44,23 +47,39 @@ function nota(v: Veiculo): { texto: string; tom: "warning" | "info" } | null {
   return null
 }
 
+type AcoesReserva = {
+  /** Reservas ativas visíveis para o perfil, por id do veículo. */
+  reservas: Map<number, ReservaDTO>
+  /** Vendedor: reservado sem dados na lista = reserva de outro vendedor. */
+  perfilVendedor: boolean
+  onReservar: (v: Veiculo) => void
+  onCancelarReserva: (r: ReservaDTO) => void
+}
+
 function Cartao({
   v,
   podeGerenciarEstoque,
   onEditar,
   onExcluir,
   onVender,
+  reservas,
+  perfilVendedor,
+  onReservar,
+  onCancelarReserva,
 }: {
   v: Veiculo
   podeGerenciarEstoque: boolean
   onEditar: (v: Veiculo) => void
   onExcluir: (v: Veiculo) => void
   onVender: (v: Veiculo) => void
-}) {
+} & AcoesReserva) {
   const dias =
     v.dias_em_estoque ?? diasDesde(v.criado_em.slice(0, 10))
-  const n = nota(v)
+  const reserva = v.status === "reservado" ? reservas.get(v.id) : undefined
+  const deOutroVendedor = v.status === "reservado" && !reserva && perfilVendedor
+  const n = nota(v, reserva)
   const vendido = v.status === "vendido"
+  const podeVender = !vendido && !deOutroVendedor
 
   return (
     <article
@@ -87,7 +106,7 @@ function Cartao({
           </p>
         </div>
 
-        {(podeGerenciarEstoque || !vendido) && (
+        {(podeGerenciarEstoque || podeVender) && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -111,7 +130,21 @@ function Cartao({
                 </DropdownMenuItem>
               )}
 
-              {!vendido && (
+              {v.status === "disponivel" && (
+                <DropdownMenuItem onClick={() => onReservar(v)}>
+                  <BookmarkCheck />
+                  Reservar
+                </DropdownMenuItem>
+              )}
+
+              {reserva && (
+                <DropdownMenuItem onClick={() => onCancelarReserva(reserva)}>
+                  <BookmarkX />
+                  Cancelar reserva
+                </DropdownMenuItem>
+              )}
+
+              {podeVender && (
                 <DropdownMenuItem onClick={() => onVender(v)}>
                   <Receipt />
                   Registrar venda
@@ -163,6 +196,15 @@ function Cartao({
         </div>
       </div>
 
+      {v.status === "reservado" && (
+        <ReservaResumo
+          reserva={reserva}
+          reservaDeOutroVendedor={deOutroVendedor}
+          compacto
+          className="border-border/60 mt-2.5 border-t pt-2.5"
+        />
+      )}
+
       {n && (
         <p
           className={cn(
@@ -190,6 +232,7 @@ export function QuadroView({
   onEditar,
   onExcluir,
   onVender,
+  ...acoesReserva
 }: {
   veiculos: Veiculo[]
   podeGerenciarEstoque: boolean
@@ -197,7 +240,7 @@ export function QuadroView({
   onEditar: (v: Veiculo) => void
   onExcluir: (v: Veiculo) => void
   onVender: (v: Veiculo) => void
-}) {
+} & AcoesReserva) {
   return (
     <div className="scroll-mac -mx-1 grid gap-3 overflow-x-auto px-1 pb-2 md:grid-cols-3">
       {ORDEM_STATUS.map((status) => {
@@ -238,6 +281,7 @@ export function QuadroView({
                   onEditar={onEditar}
                   onExcluir={onExcluir}
                   onVender={onVender}
+                  {...acoesReserva}
                 />
               ))}
 
@@ -249,7 +293,7 @@ export function QuadroView({
               )}
             </div>
 
-            {podeGerenciarEstoque && status !== "vendido" && (
+            {podeGerenciarEstoque && status === "disponivel" && (
               <Button
                 variant="ghost"
                 size="sm"

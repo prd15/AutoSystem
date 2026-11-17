@@ -99,7 +99,7 @@ function arvore(no) {
 }
 const configuracoesValidas = {
   concessionaria: { nome: "Loja API", cnpj: null, telefone: null, email: null, cidade: null, uf: null },
-  comercial: { comissao_padrao: 1.5, comissao_maxima: 10, limite_desconto: 5, venda_dias_retroativos: 365, venda_acrescimo_maximo: 15 },
+  comercial: { comissao_padrao: 1.5, comissao_maxima: 10, limite_desconto: 5, venda_dias_retroativos: 365, venda_acrescimo_maximo: 15, prazo_reserva_dias: 7 },
   financeiro: { dia_pagamento_comissao: 30, prazo_primeira_parcela: 365 },
   consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
 }
@@ -114,6 +114,7 @@ function fixtureFormulario(opcoes = {}) {
   const resposta = { venda: { veiculo: { marca: "Honda", modelo: "Civic" }, valor_venda: 100000 }, indicadores: { vendas_no_mes: 5 } }
   class ApiError extends Error { constructor(status, mensagem, campos = {}) { super(mensagem); this.status = status; this.campos = campos } }
   const leiturasConfiguracao = []
+  const leiturasReserva = []
   const api = {
     ApiError,
     api: { get: async (_rota, _query, signal) => {
@@ -122,7 +123,8 @@ function fixtureFormulario(opcoes = {}) {
       if (Object.hasOwn(opcoes, "respostaConfiguracoes")) return opcoes.respostaConfiguracoes
       return { ...configuracoesValidas, comercial: { ...configuracoesValidas.comercial, ...opcoes.configuracoes?.comercial }, financeiro: { ...configuracoesValidas.financeiro, ...opcoes.configuracoes?.financeiro } }
     } },
-    veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: "disponivel", cor: "prata" }] },
+    veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: opcoes.statusVeiculo ?? "disponivel", cor: "prata" }] },
+    reservasApi: { listar: async filtro => { leiturasReserva.push(filtro); return opcoes.reservas ?? [] } },
     clientesApi: { listar: async () => [{ id: 202, nome: "Cliente API", cpf: "52998224725" }] },
     funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 303, nome: "Vendedor API", comissao: 1.5 }] },
     financeiroApi: { financiamentos: { listar: async () => [{ id: 404, cliente_id: 202, veiculo_id: 101, banco: "Banco API", status: "aprovado", valor_financiado: 80000 }] } },
@@ -141,6 +143,7 @@ function fixtureFormulario(opcoes = {}) {
     react: runtime.react, "@/api": api,
     "@/auth-context": { useAuth: () => ({ usuario: { id: 1, perfil: "vendedor", funcionarioId: 303, nome: "Nome da conta diferente" } }) },
     "./vendas-context": { useVendas: () => contexto }, "./use-leitura-vendas": leitura,
+    "@/features/estoque/reserva-helpers": carregar("features/estoque/reserva-helpers.ts"),
     "./venda-contrato": contrato, "@/lib/format": formato, "@/lib/utils": { cn: (...args) => args.filter(v => typeof v === "string").join(" ") },
     sonner: { toast: { success() {}, error: (titulo, opcoes) => toasts.push({ titulo, ...opcoes }) } },
   })
@@ -155,7 +158,7 @@ function fixtureFormulario(opcoes = {}) {
   const field = rotulo => nos().find(no => no.type === "Field" && no.props.label === rotulo)
   const controle = rotulo => arvore(field(rotulo)).find(no => no.type === "Input" || no.type === "select")
   return {
-    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao,
+    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao, leiturasReserva,
     nos, botao, field, controle,
     async preparar() {
       await runtime.flush()
@@ -490,12 +493,13 @@ test("invalidação independente preserva indicadores e faz o Estoque consultar 
   const modulo = carregar("features/estoque/estoque-page.tsx", {
     react: runtime.react,
     "@/lib/opcoes": carregar("lib/opcoes.ts"),
-    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] } },
+    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] }, reservasApi: { listar: async () => [] } },
     "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) },
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "vendedor" } }) },
     "@/features/vendas/vendas-context": { useVendas: () => contexto },
     "@/lib/format": formato, "@/lib/utils": { cn: () => "" }, sonner: { toast: { error() {} } },
     "./excluir-dialog": {}, "./quadro-view": {}, "./veiculo-detalhes-sheet": {}, "./veiculo-sheet": {},
+    "./reserva-dialog": {}, "./cancelar-reserva-dialog": {}, "./reserva-helpers": {},
   })
   runtime.render(() => modulo.EstoquePage()); await runtime.flush()
   assert.equal(consultas, 2)
@@ -650,5 +654,28 @@ test("ausência de cota usa texto de compatibilidade sem afirmar validação loc
   f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Handshake")).props.onClick()
   await f.runtime.flush()
   assert.equal(f.field("Cota contemplada").props.dica, "Não há cota contemplada compatível para este cliente e veículo.")
+  f.runtime.unmount()
+})
+
+test("venda de veículo reservado: cliente da reserva vem selecionado e outro cliente mostra o 409 da API no campo", async () => {
+  const reserva = { id: 9, status: "ativa", valida_ate: "2026-11-24", dias_restantes: 7, valor_sinal: 1500, vendedor_id: 303, vendedor: "Vendedor API", veiculo: { id: 101 }, cliente: { id: 202, nome: "Cliente API" } }
+  const mensagem = "Este veículo está reservado para outro cliente até 24/11/2026."
+  const f = fixtureFormulario({ statusVeiculo: "reservado", reservas: [reserva], enviar: async () => { throw new f.ApiError(409, mensagem) } })
+  await f.runtime.flush(); await f.runtime.flush()
+  assert.deepEqual(f.leiturasReserva, [{ status: "ativa", veiculo_id: 101 }])
+  const aviso = f.nos().find(no => no.type === "p" && no.props.role === "status" && String(no.props.children).startsWith("Reservado para Cliente API"))
+  assert.ok(aviso, "mostra para quem o veículo está reservado")
+  f.controle("Valor da venda").props.onChange({ target: { value: "10000000" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas.length, 1)
+  assert.equal(f.chamadas[0].dados.cliente_id, 202, "envia o cliente da reserva pré-selecionado")
+  assert.equal(f.field("Cliente existente").props.erro, mensagem)
+  assert.equal(f.toasts.at(-1).description, mensagem)
+  f.runtime.unmount()
+})
+
+test("venda de veículo disponível não consulta reservas", async () => {
+  const f = fixtureFormulario(); await f.preparar()
+  assert.deepEqual(f.leiturasReserva, [])
   f.runtime.unmount()
 })

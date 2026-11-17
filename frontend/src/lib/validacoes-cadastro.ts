@@ -47,3 +47,17 @@ export function errosLimitesVenda(data: string, valor: number | null, preco: num
   if (valor !== null && Math.round(valor * 100) > tetoCentavos) erros.valor = `O valor da venda pode exceder o preço do veículo em até ${acrescimo.toFixed(2).replace(".", ",")}%.`
   return erros
 }
+
+/** Mesmas regras e frases do POST /api/reservas (docs/04): validade opcional, entre hoje e hoje + prazo. */
+export function erroValidadeReserva(data: string, hoje: string, prazo: number) {
+  if (!data) return
+  if (data < hoje) return "A validade da reserva não pode estar no passado."
+  const limite = somarDiasISO(hoje, prazo)
+  if (data > limite) return `A reserva pode valer no máximo ${prazo} dias (até ${limite.split("-").reverse().join("/")}).`
+}
+
+/** Sinal obrigatório e maior que zero, em centavos; o teto (preço do veículo) fica com a API. */
+export function erroSinalReserva(centavos: number | null) {
+  if (centavos === null) return "Informe o valor do sinal."
+  if (centavos <= 0) return "O sinal deve ser maior que zero."
+}

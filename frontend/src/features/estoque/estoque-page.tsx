@@ -3,6 +3,8 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  BookmarkCheck,
+  BookmarkX,
   Car,
   ChevronDown,
   Columns3,
@@ -21,9 +23,11 @@ import { toast } from "sonner"
 
 import {
   ApiError,
+  reservasApi,
   veiculosApi,
   type FiltroVeiculos,
   type ListaVeiculosDTO,
+  type ReservaDTO,
   type VeiculoDTO,
 } from "@/api"
 import { useApp } from "@/app-context"
@@ -74,8 +78,11 @@ import {
 import { ROTULO_STATUS } from "@/lib/opcoes"
 import { cn } from "@/lib/utils"
 
+import { CancelarReservaDialog } from "./cancelar-reserva-dialog"
 import { ExcluirDialog } from "./excluir-dialog"
 import { QuadroView } from "./quadro-view"
+import { ReservaDialog } from "./reserva-dialog"
+import { textoVencimento } from "./reserva-helpers"
 import { VeiculoDetalhesSheet } from "./veiculo-detalhes-sheet"
 import { VeiculoSheet } from "./veiculo-sheet"
 
@@ -376,6 +383,7 @@ export function EstoquePage() {
   const podeGerenciarEstoque =
     usuario?.perfil === "admin" ||
     usuario?.perfil === "gerente"
+  const perfilVendedor = usuario?.perfil === "vendedor"
 
   const [filtros, setFiltros] =
     useState<Filtros>(filtrosVazios)
@@ -412,6 +420,15 @@ export function EstoquePage() {
 
   const [statusNovo, setStatusNovo] =
     useState<Status>("disponivel")
+
+  const [reservando, setReservando] =
+    useState<Veiculo | null>(null)
+
+  const [cancelandoReserva, setCancelandoReserva] =
+    useState<ReservaDTO | null>(null)
+
+  // Reservas ativas visíveis para o perfil (o vendedor recebe só as próprias).
+  const [reservas, setReservas] = useState<Map<number, ReservaDTO>>(() => new Map())
 
   useEffect(() => {
     if (buscaEstoque) {
@@ -492,6 +509,22 @@ export function EstoquePage() {
     const carregar = async () => {
       setCarregando(true)
       setErroCarregamento(null)
+
+      // Reservas antes dos veículos: a leitura de reservas expira as vencidas e devolve o carro para
+      // disponível (docs/04, Expiração); GET /api/veiculos não confere. Na ordem inversa, um carro de
+      // reserva recém-vencida apareceria reservado sem dados de reserva até a próxima carga.
+      try {
+        const ativas = await reservasApi.listar({ status: "ativa" }, controller.signal)
+        if (controller.signal.aborted) return
+        setReservas(new Map(ativas.map((r) => [r.veiculo.id, r])))
+      } catch (erro) {
+        if (controller.signal.aborted) return
+        // Sem as reservas o Estoque continua utilizável; o cartão avisa que os dados não vieram.
+        setReservas(new Map())
+        toast.error("Não foi possível carregar as reservas", {
+          description: erro instanceof Error ? erro.message : undefined,
+        })
+      }
 
       try {
         const [lista, listaResumo] = await Promise.all([
@@ -831,6 +864,10 @@ export function EstoquePage() {
             setExcluindo(veiculo)
           }}
           onVender={vender}
+          reservas={reservas}
+          perfilVendedor={perfilVendedor}
+          onReservar={setReservando}
+          onCancelarReserva={setCancelandoReserva}
         />
       ) : (
         <div className="bg-card shadow-card overflow-hidden rounded-xl">
@@ -904,6 +941,15 @@ export function EstoquePage() {
                     veiculo.dias_em_estoque ??
                     diasDesde(veiculo.criado_em.slice(0, 10))
 
+                  const reserva =
+                    veiculo.status === "reservado"
+                      ? reservas.get(veiculo.id)
+                      : undefined
+                  const deOutroVendedor =
+                    perfilVendedor &&
+                    veiculo.status === "reservado" &&
+                    !reserva
+
                   const parado =
                     veiculo.status !== "vendido" &&
                     dias >= 60
@@ -969,6 +1015,11 @@ export function EstoquePage() {
                         <StatusBadge
                           status={veiculo.status}
                         />
+                        {reserva && (
+                          <p className="text-muted-foreground mt-1 text-[11.5px] whitespace-nowrap">
+                            {textoVencimento(reserva.dias_restantes)}
+                          </p>
+                        )}
                       </TableCell>
 
                       <TableCell
@@ -1024,8 +1075,30 @@ export function EstoquePage() {
                               </DropdownMenuItem>
                             )}
 
+                            {veiculo.status === "disponivel" && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  setReservando(veiculo)
+                                }
+                              >
+                                <BookmarkCheck />
+                                Reservar
+                              </DropdownMenuItem>
+                            )}
+
+                            {reserva && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  setCancelandoReserva(reserva)
+                                }
+                              >
+                                <BookmarkX />
+                                Cancelar reserva
+                              </DropdownMenuItem>
+                            )}
+
                             {veiculo.status !==
-                              "vendido" && (
+                              "vendido" && !deOutroVendedor && (
                               <DropdownMenuItem
                                 onClick={() =>
                                   vender(veiculo)
@@ -1119,6 +1192,26 @@ export function EstoquePage() {
           setVisualizando(null)
           vender(veiculo)
         }}
+        reserva={visualizando ? reservas.get(visualizando.id) : undefined}
+        reservaDeOutroVendedor={perfilVendedor && visualizando?.status === "reservado" && !reservas.has(visualizando.id)}
+        onReservar={setReservando}
+        onCancelarReserva={setCancelandoReserva}
+      />
+
+      <ReservaDialog
+        veiculo={reservando}
+        onOpenChange={(aberto) => {
+          if (!aberto) setReservando(null)
+        }}
+        onReservado={recarregar}
+      />
+
+      <CancelarReservaDialog
+        reserva={cancelandoReserva}
+        onOpenChange={(aberto) => {
+          if (!aberto) setCancelandoReserva(null)
+        }}
+        onCancelada={recarregar}
       />
 
       {podeGerenciarEstoque && (
