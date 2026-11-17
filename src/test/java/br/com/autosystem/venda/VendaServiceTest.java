@@ -149,6 +149,7 @@ class VendaServiceTest {
         f.setVeiculo(v);
         f.setValorVeiculo(new BigDecimal(valorDaVenda));
         f.setBanco(new Parceiro());
+        f.setValorParcela(new BigDecimal("2000.00"));
         f.setStatus(StatusFinanciamento.APROVADO);
         when(financiamentoRepository.travarPorId(5L)).thenReturn(Optional.of(f));
         return f;

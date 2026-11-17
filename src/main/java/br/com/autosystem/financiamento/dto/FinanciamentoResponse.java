@@ -1,6 +1,7 @@
 package br.com.autosystem.financiamento.dto;
 
 import br.com.autosystem.cliente.Cliente;
+import br.com.autosystem.commons.DescontoPrimeiraParcela;
 import br.com.autosystem.financiamento.Financiamento;
 import br.com.autosystem.financiamento.StatusFinanciamento;
 import br.com.autosystem.veiculo.Veiculo;
@@ -12,7 +13,9 @@ import java.time.LocalDate;
 // e também veiculo/cliente embutidos (formato do FinanciamentoDTO de frontend/src/api/tipos.ts),
 // para a tela listar sem uma segunda chamada. "vendedor_id" e "vendedor" são o id e o nome do
 // funcionário vinculado, ou null; é o id que separa homônimos. "banco_id" e "banco" são o id e o nome do
-// banco parceiro.
+// banco parceiro. A 1a parcela (inicio = vencimento): desconto_primeira_parcela e o % gravado no contrato,
+// primeira_parcela_com_desconto o que o cliente paga se pagar ate o vencimento; depois da confirmacao,
+// primeira_parcela_desconto e primeira_parcela_valor_pago dizem o que valeu (desconto zero se pagou atrasado).
 public record FinanciamentoResponse(
         Long id,
         Long clienteId,
@@ -30,7 +33,11 @@ public record FinanciamentoResponse(
         BigDecimal valorTotalFinanciamento,
         LocalDate inicio,
         StatusFinanciamento status,
+        BigDecimal descontoPrimeiraParcela,
+        BigDecimal primeiraParcelaComDesconto,
         LocalDate primeiraParcelaPagaEm,
+        BigDecimal primeiraParcelaDesconto,
+        BigDecimal primeiraParcelaValorPago,
         VeiculoBreve veiculo,
         ClienteBreve cliente
 ) {
@@ -49,7 +56,10 @@ public record FinanciamentoResponse(
                 f.getVendedor() == null ? null : f.getVendedor().getNome(),
                 f.getBanco().getId(), f.getBanco().getNome(), f.getValorVeiculo(), f.getEntrada(), f.getValorFinanciado(),
                 f.getParcelas(), f.getTaxaMensal(), f.getValorParcela(), f.getValorTotalFinanciamento(),
-                f.getInicio(), f.getStatus(), f.getPrimeiraParcelaPagaEm(),
+                f.getInicio(), f.getStatus(), f.getDescontoPrimeiraParcela(),
+                DescontoPrimeiraParcela.parcelaComDesconto(f.getValorParcela(), f.getDescontoPrimeiraParcela()),
+                f.getPrimeiraParcelaPagaEm(), f.getPrimeiraParcelaDesconto(),
+                f.getPrimeiraParcelaDesconto() == null ? null : f.getValorParcela().subtract(f.getPrimeiraParcelaDesconto()),
                 new VeiculoBreve(v.getId(), v.getMarca(), v.getModelo(), v.getAno(), v.getCor(), v.getPlaca()),
                 new ClienteBreve(c.getId(), c.getNome()));
     }

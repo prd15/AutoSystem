@@ -1,5 +1,6 @@
 package br.com.autosystem.financiamento;
 
+import br.com.autosystem.commons.DescontoPrimeiraParcela;
 import br.com.autosystem.financiamento.dto.SimulacaoResponse;
 
 import java.math.BigDecimal;
@@ -46,7 +47,8 @@ final class TabelaPrice {
     // parcela exata; saldo nunca negativo; CET ≈ (1+i)^12 − 1. Total e juros saem da parcela do
     // contrato (arredondada × n), para a simulação mostrar o mesmo total que o contrato grava
     // (QA #53). Juros = total − financiado, nunca negativo (taxa 0 pode perder centavos no arredondamento).
-    static SimulacaoResponse simular(BigDecimal valorVeiculo, BigDecimal entrada, int n, BigDecimal taxa) {
+    static SimulacaoResponse simular(BigDecimal valorVeiculo, BigDecimal entrada, int n, BigDecimal taxa,
+                                     BigDecimal descontoPrimeiraParcela) {
         BigDecimal financiado = valorVeiculo.subtract(entrada).max(BigDecimal.ZERO);
         BigDecimal parcela = parcela(financiado, taxa, n);
 
@@ -64,6 +66,7 @@ final class TabelaPrice {
         BigDecimal juros = total.subtract(financiado).max(BigDecimal.ZERO);
         BigDecimal cetAnual = BigDecimal.ONE.add(taxa).pow(12, MC).subtract(BigDecimal.ONE);
         return new SimulacaoResponse(dinheiro(financiado), parcelaDoContrato, total,
-                dinheiro(juros), cetAnual.setScale(6, RoundingMode.HALF_UP), tabela);
+                dinheiro(juros), cetAnual.setScale(6, RoundingMode.HALF_UP), descontoPrimeiraParcela,
+                DescontoPrimeiraParcela.parcelaComDesconto(parcelaDoContrato, descontoPrimeiraParcela), tabela);
     }
 }

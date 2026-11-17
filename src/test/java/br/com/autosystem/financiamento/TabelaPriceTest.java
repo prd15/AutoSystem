@@ -52,7 +52,7 @@ class TabelaPriceTest {
     @Test
     void simular_reproduzOSimuladorDoFront() {
         SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("109500.00"), new BigDecimal("25000.00"),
-                48, new BigDecimal("0.0189"));
+                48, new BigDecimal("0.0189"), BigDecimal.ZERO);
         double parcela = parcelaDoFront(84500, 0.0189, 48);
 
         assertThat(sim.financiado()).isEqualByComparingTo("84500.00");
@@ -76,7 +76,7 @@ class TabelaPriceTest {
     @Test
     void simular_casoDoQa_totalIgualAoDoContrato() {
         SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("100000.00"), new BigDecimal("20000.00"),
-                12, new BigDecimal("0.01"));
+                12, new BigDecimal("0.01"), BigDecimal.ZERO);
 
         assertThat(sim.parcela()).isEqualByComparingTo("7107.90");
         assertThat(sim.total()).isEqualByComparingTo("85294.80");
@@ -98,7 +98,7 @@ class TabelaPriceTest {
         BigDecimal parcelaContrato = TabelaPrice.parcelaDoContrato(financiado, i, n);
         BigDecimal totalContrato = TabelaPrice.totalDoContrato(parcelaContrato, n);
 
-        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal(valor), new BigDecimal(entrada), n, i);
+        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal(valor), new BigDecimal(entrada), n, i, BigDecimal.ZERO);
 
         assertThat(sim.parcela()).isEqualByComparingTo(parcelaContrato);
         assertThat(sim.total()).isEqualByComparingTo(totalContrato);
@@ -111,10 +111,22 @@ class TabelaPriceTest {
     @Test
     void simular_taxaZero_arredondamentoNaoGeraJurosNegativos() {
         // 100.000 / 48 = 2.083,33 -> total 99.999,84 (o mesmo que o contrato grava); juros ficam 0.
-        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("100000.00"), BigDecimal.ZERO, 48, BigDecimal.ZERO);
+        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("100000.00"), BigDecimal.ZERO, 48, BigDecimal.ZERO, BigDecimal.ZERO);
 
         assertThat(sim.parcela()).isEqualByComparingTo("2083.33");
         assertThat(sim.total()).isEqualByComparingTo("99999.84");
         assertThat(sim.juros()).isEqualByComparingTo("0.00");
+    }
+
+    // Card das instituicoes parceiras: a simulacao devolve tambem a 1a parcela com o desconto (5% de 7.107,90 =
+    // 355,395 -> 355,40; a 1a parcela sai por 6.752,50).
+    @Test
+    void simular_devolveAPrimeiraParcelaComODesconto() {
+        SimulacaoResponse sim = TabelaPrice.simular(new BigDecimal("100000.00"), new BigDecimal("20000.00"),
+                12, new BigDecimal("0.01"), new BigDecimal("5.00"));
+
+        assertThat(sim.descontoPrimeiraParcela()).isEqualByComparingTo("5.00");
+        assertThat(sim.primeiraParcelaComDesconto()).isEqualByComparingTo("6752.50");
+        assertThat(sim.parcela()).isEqualByComparingTo("7107.90");
     }
 }

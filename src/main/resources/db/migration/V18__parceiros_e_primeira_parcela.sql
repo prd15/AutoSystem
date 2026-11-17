@@ -61,3 +61,17 @@ ALTER TABLE financiamentos ADD CONSTRAINT financiamentos_status_check
 -- Dia em que a 1a parcela foi paga, informado na confirmacao. Os contratos convertidos do historico nao tem
 -- essa data registrada e ficam com ela vazia.
 ALTER TABLE financiamentos ADD COLUMN primeira_parcela_paga_em DATE;
+
+-- Desconto da 1a parcela do financiamento: o percentual das Configuracoes e gravado no contrato na criacao
+-- (mudar as Configuracoes depois nao muda o contrato). Os contratos do historico ficam com 0%.
+-- primeira_parcela_desconto e o valor dado na confirmacao: 0 quando a parcela foi paga depois do vencimento.
+ALTER TABLE financiamentos
+    ADD COLUMN desconto_primeira_parcela NUMERIC(5,2)  NOT NULL DEFAULT 0
+        CHECK (desconto_primeira_parcela BETWEEN 0 AND 100),
+    ADD COLUMN primeira_parcela_desconto NUMERIC(12,2) CHECK (primeira_parcela_desconto >= 0);
+
+-- O desconto e custeado pela loja: entra no caixa como saida "Subsidio da 1a parcela".
+ALTER TABLE lancamentos DROP CONSTRAINT lancamentos_categoria_check;
+ALTER TABLE lancamentos ADD CONSTRAINT lancamentos_categoria_check
+    CHECK (categoria IN ('venda', 'compra_veiculo', 'comissao', 'despesa_fixa', 'oficina', 'marketing',
+                         'impostos', 'financiamento', 'outros', 'subsidio'));

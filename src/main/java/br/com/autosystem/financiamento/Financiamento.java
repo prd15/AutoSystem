@@ -83,6 +83,14 @@ public class Financiamento extends BaseEntity {
     @Column(name = "primeira_parcela_paga_em")
     private LocalDate primeiraParcelaPagaEm;
 
+    // % de desconto na 1a parcela, das Configuracoes no dia da criacao (nao muda depois).
+    @Column(name = "desconto_primeira_parcela", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descontoPrimeiraParcela = BigDecimal.ZERO;
+
+    // Desconto em R$ dado na confirmacao (zero se pagou depois do vencimento); nulo antes de confirmar.
+    @Column(name = "primeira_parcela_desconto", precision = 12, scale = 2)
+    private BigDecimal primeiraParcelaDesconto;
+
     public Long getId() {
         return id;
     }
@@ -185,6 +193,22 @@ public class Financiamento extends BaseEntity {
 
     public void setInicio(LocalDate inicio) {
         this.inicio = inicio;
+    }
+
+    public BigDecimal getDescontoPrimeiraParcela() {
+        return descontoPrimeiraParcela;
+    }
+
+    public void setDescontoPrimeiraParcela(BigDecimal descontoPrimeiraParcela) {
+        this.descontoPrimeiraParcela = descontoPrimeiraParcela;
+    }
+
+    public BigDecimal getPrimeiraParcelaDesconto() {
+        return primeiraParcelaDesconto;
+    }
+
+    public void setPrimeiraParcelaDesconto(BigDecimal primeiraParcelaDesconto) {
+        this.primeiraParcelaDesconto = primeiraParcelaDesconto;
     }
 
     public LocalDate getPrimeiraParcelaPagaEm() {

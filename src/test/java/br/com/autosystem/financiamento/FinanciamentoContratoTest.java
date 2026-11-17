@@ -223,6 +223,56 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.erro").value("A 1ª parcela deste contrato já foi confirmada e ele não muda mais de status."));
     }
 
+    // Desconto da 1a parcela: o % das Configuracoes fica gravado no contrato e nao muda se elas mudarem depois.
+    @Test
+    void post_gravaODescontoDaPrimeiraParcelaDasConfiguracoes_queNaoMudaDepois() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        BigDecimal parcela = TabelaPrice.parcelaDoContrato(new BigDecimal("84500.00"), new BigDecimal("0.0189"), 48);
+        jdbc.update("UPDATE configuracoes SET desconto_primeira_parcela_financiamento = 2");
+
+        mockMvc.perform(get("/api/financiamentos"))
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].desconto_primeira_parcela").value(5.00))
+                .andExpect(jsonPath("$[0].primeira_parcela_com_desconto")
+                        .value(br.com.autosystem.commons.DescontoPrimeiraParcela
+                                .parcelaComDesconto(parcela, new BigDecimal("5.00")).doubleValue()))
+                .andExpect(jsonPath("$[0].primeira_parcela_desconto").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    // Paga ate o vencimento (inicio): vale o desconto e a loja lanca o subsidio como saida pendente.
+    @Test
+    void confirmarPrimeiraParcela_pagaAteOVencimento_aplicaODesconto_eLancaOSubsidio() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        BigDecimal parcela = TabelaPrice.parcelaDoContrato(new BigDecimal("84500.00"), new BigDecimal("0.0189"), 48);
+        BigDecimal desconto = br.com.autosystem.commons.DescontoPrimeiraParcela.valor(parcela, new BigDecimal("5.00"));
+
+        confirmar(id, HOJE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.primeira_parcela_desconto").value(desconto.doubleValue()))
+                .andExpect(jsonPath("$.primeira_parcela_valor_pago").value(parcela.subtract(desconto).doubleValue()));
+
+        var subsidio = jdbc.queryForMap("SELECT * FROM lancamentos");
+        assertThat(subsidio).containsEntry("tipo", "saida").containsEntry("categoria", "subsidio")
+                .containsEntry("status", "pendente").containsEntry("veiculo_id", nivus);
+        assertThat((BigDecimal) subsidio.get("valor")).isEqualByComparingTo(desconto);
+        assertThat(subsidio.get("vencimento").toString()).isEqualTo(HOJE.toString());
+        assertThat((String) subsidio.get("descricao"))
+                .isEqualTo("Subsídio da 1ª parcela · Financiamento #" + id + " · Banco Parceiro · Marina Alves Ribeiro");
+    }
+
+    // Paga depois do vencimento: sem desconto e sem subsidio.
+    @Test
+    void confirmarPrimeiraParcela_pagaDepoisDoVencimento_semDescontoNemSubsidio() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        jdbc.update("UPDATE financiamentos SET inicio = ? WHERE id = ?", HOJE.minusDays(1), id);
+
+        confirmar(id, HOJE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.primeira_parcela_desconto").value(0.00))
+                .andExpect(jsonPath("$.status").value("primeira_parcela_paga"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM lancamentos", Integer.class)).isZero();
+    }
+
     @Test
     void confirmarPrimeiraParcela_contratoEmAnaliseOuAprovado_409() throws Exception {
         long id = criarNivus("aprovado");
@@ -306,7 +356,10 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.cet_anual").isNumber())
                 .andExpect(jsonPath("$.tabela.length()").value(48))
                 .andExpect(jsonPath("$.tabela[0].n").value(1))
-                .andExpect(jsonPath("$.tabela[47].saldo").value(0.00));
+                .andExpect(jsonPath("$.tabela[47].saldo").value(0.00))
+                .andExpect(jsonPath("$.desconto_primeira_parcela").value(5.00))
+                .andExpect(jsonPath("$.primeira_parcela_com_desconto").value(br.com.autosystem.commons.DescontoPrimeiraParcela
+                        .parcelaComDesconto(parcela, new BigDecimal("5.00")).doubleValue()));
 
         mockMvc.perform(get("/api/financiamentos")).andExpect(jsonPath("$.length()").value(0));
     }

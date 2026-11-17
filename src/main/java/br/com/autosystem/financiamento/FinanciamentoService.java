@@ -8,7 +8,10 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.commons.DescontoPrimeiraParcela;
 import br.com.autosystem.configuracao.ConfiguracaoService;
+import br.com.autosystem.financeiro.LancamentoService;
+import br.com.autosystem.financeiro.SubsidioNoCaixa;
 import br.com.autosystem.financiamento.dto.FinanciamentoDaVendaRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoResponse;
@@ -57,17 +60,20 @@ public class FinanciamentoService {
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
     private final ParceiroService parceiroService;
+    private final LancamentoService lancamentoService;
     private final Clock clock;
 
     public FinanciamentoService(FinanciamentoRepository repository, ClienteRepository clienteRepository,
                                 VeiculoRepository veiculoRepository, FuncionarioRepository funcionarioRepository,
-                                ConfiguracaoService configuracaoService, ParceiroService parceiroService, Clock clock) {
+                                ConfiguracaoService configuracaoService, ParceiroService parceiroService,
+                                LancamentoService lancamentoService, Clock clock) {
         this.repository = repository;
         this.clienteRepository = clienteRepository;
         this.veiculoRepository = veiculoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
         this.parceiroService = parceiroService;
+        this.lancamentoService = lancamentoService;
         this.clock = clock;
     }
 
@@ -118,6 +124,7 @@ public class FinanciamentoService {
         Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), banco, req.valorVeiculo(),
                 req.entrada(), dinheiro(req.valorFinanciado()), req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(status);
+        f.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaFinanciamento());
         return FinanciamentoResponse.from(repository.save(f));
     }
 
@@ -139,6 +146,7 @@ public class FinanciamentoService {
         Financiamento f = novoContrato(cliente.get(), veiculo, vendedor, banco, req.valorVeiculo(), req.entrada(),
                 financiado, req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA);
+        f.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaFinanciamento());
         return repository.save(f);
     }
 
@@ -206,7 +214,8 @@ public class FinanciamentoService {
     }
 
     // POST /api/financiamentos/{id}/primeira-parcela (admin e gerente): o cliente pagou a 1a parcela ao banco.
-    // Daqui em diante a divida e entre o cliente e o banco e o contrato nao muda mais de status.
+    // Daqui em diante a divida e entre o cliente e o banco e o contrato nao muda mais de status. Paga ate o
+    // vencimento (inicio), vale o desconto gravado no contrato e a loja lanca o subsidio no caixa.
     @Transactional
     public FinanciamentoResponse confirmarPrimeiraParcela(Long id, LocalDate dataPagamento) {
         Financiamento f = travar(id);
@@ -215,6 +224,14 @@ public class FinanciamentoService {
             throw new BusinessException("Só contratos aguardando a 1ª parcela podem ter a 1ª parcela confirmada.");
         }
         validarDataDoPagamento(dataPagamento, Fuso.dataDe(f.getCriadoEm()));
+        BigDecimal desconto = DescontoPrimeiraParcela.naConfirmacao(f.getValorParcela(),
+                f.getDescontoPrimeiraParcela(), f.getInicio(), dataPagamento);
+        if (desconto.signum() > 0) {
+            lancamentoService.registrarSubsidio(new SubsidioNoCaixa(
+                    "Financiamento #" + f.getId() + " · " + f.getBanco().getNome() + " · " + f.getCliente().getNome(),
+                    desconto, dataPagamento, f.getVeiculo().getId()));
+        }
+        f.setPrimeiraParcelaDesconto(desconto);
         f.setPrimeiraParcelaPagaEm(dataPagamento);
         f.setStatus(StatusFinanciamento.PRIMEIRA_PARCELA_PAGA);
         return FinanciamentoResponse.from(repository.save(f));
@@ -243,7 +260,8 @@ public class FinanciamentoService {
     // Mesmas validações do cadastro (menos a do financiado, que aqui é calculado); nada é gravado.
     public SimulacaoResponse simular(SimulacaoRequest req) {
         validarValores("", req.valorVeiculo(), null, req.entrada(), null, req.parcelas(), req.taxaMensal());
-        return TabelaPrice.simular(req.valorVeiculo(), req.entrada(), req.parcelas(), req.taxaMensal());
+        return TabelaPrice.simular(req.valorVeiculo(), req.entrada(), req.parcelas(), req.taxaMensal(),
+                configuracaoService.descontoPrimeiraParcelaFinanciamento());
     }
 
     // Regras de store.criarFinanciamento, na mesma ordem (a primeira que falhar é a devolvida).

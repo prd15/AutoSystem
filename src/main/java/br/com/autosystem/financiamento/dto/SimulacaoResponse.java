@@ -12,6 +12,9 @@ public record SimulacaoResponse(
         BigDecimal total,
         BigDecimal juros,
         BigDecimal cetAnual,
+        // Desconto da 1a parcela das Configuracoes (%) e a 1a parcela com ele, se paga ate o vencimento.
+        BigDecimal descontoPrimeiraParcela,
+        BigDecimal primeiraParcelaComDesconto,
         List<Linha> tabela
 ) {
     public record Linha(int n, BigDecimal parcela, BigDecimal juros, BigDecimal amortizacao, BigDecimal saldo) {

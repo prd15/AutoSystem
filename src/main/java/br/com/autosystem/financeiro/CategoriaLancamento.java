@@ -16,12 +16,14 @@ public enum CategoriaLancamento {
     MARKETING("marketing", "Marketing"),
     IMPOSTOS("impostos", "Impostos e taxas"),
     FINANCIAMENTO("financiamento", "Parcela de financiamento"),
-    OUTROS("outros", "Outros");
+    OUTROS("outros", "Outros"),
+    // Desconto da 1a parcela de financiamento ou consorcio, custeado pela loja (V18).
+    SUBSIDIO("subsidio", "Subsídio da 1ª parcela");
 
     // Compatibilidade categoria x tipo (store lancamento-dialog): oficina e outros valem para os dois.
     private static final Set<CategoriaLancamento> DE_ENTRADA = Set.of(VENDA, OFICINA, FINANCIAMENTO, OUTROS);
     private static final Set<CategoriaLancamento> DE_SAIDA =
-            Set.of(COMPRA_VEICULO, COMISSAO, DESPESA_FIXA, OFICINA, MARKETING, IMPOSTOS, OUTROS);
+            Set.of(COMPRA_VEICULO, COMISSAO, DESPESA_FIXA, OFICINA, MARKETING, IMPOSTOS, OUTROS, SUBSIDIO);
 
     private final String valor;
     private final String rotulo;
