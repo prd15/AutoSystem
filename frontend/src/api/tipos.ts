@@ -590,3 +590,41 @@ export type SimulacaoDTO = {
     saldo: Decimal;
   }>;
 };
+
+/* ----------------------------------------------------------------------------
+ * Reservas (docs/04, seção Reservas)
+ * -------------------------------------------------------------------------- */
+
+export type StatusReserva = "ativa" | "convertida" | "cancelada" | "expirada";
+
+export type ReservaDTO = {
+  id: number;
+  status: StatusReserva;
+  /** Último dia em que a reserva vale (inclusive). */
+  valida_ate: DataISO;
+  /** Só na ativa: 0 = vence hoje. Nas demais, null. */
+  dias_restantes: number | null;
+  valor_sinal: Decimal;
+  motivo_cancelamento: string | null;
+  vendedor_id: number;
+  vendedor: string;
+  veiculo: { id: number; marca: string; modelo: string; ano: number; placa: string | null; preco: Decimal };
+  cliente: { id: number; nome: string };
+  criado_em: DataISO;
+};
+
+export type ReservaEntrada = {
+  veiculo_id: number;
+  cliente_id: number;
+  valor_sinal: Decimal;
+  /** Admin e gerente informam; para o vendedor a API usa o próprio. */
+  vendedor_id?: number;
+  /** Ausente = hoje + comercial.prazo_reserva_dias. */
+  valida_ate?: DataISO;
+};
+
+export type FiltroReservas = {
+  status?: StatusReserva;
+  vendedor_id?: number;
+  veiculo_id?: number;
+};
