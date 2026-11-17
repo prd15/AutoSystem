@@ -210,7 +210,6 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
       setErroGeral(cpfDuplicado ? null : mensagem)
       if (erro instanceof ApiError) {
         const campos = errosDaVenda(erro.campos, novoCliente, cpfDuplicado)
-        if (erro.status === 409 && erro.message.startsWith("Este veículo está reservado para outro cliente")) campos.cliente = mensagem
         const errosC: Erros = {}
         for (const [chave, mensagem] of Object.entries(campos)) if (chave.startsWith("cliente.")) errosC[chave.slice(8)] = mensagem
         setErrosCliente(atuais => ({ ...atuais, ...errosC }))
