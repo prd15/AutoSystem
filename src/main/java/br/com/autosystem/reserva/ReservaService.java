@@ -150,7 +150,7 @@ public class ReservaService {
     // POST /api/reservas/{id}/cancelar: so a ativa; o veiculo volta a disponivel. Vendedor so cancela as
     // proprias. Trava o veiculo antes de ler a reserva (mesma ordem da venda, sem risco de deadlock): se a
     // venda converteu a reserva nesse meio-tempo, o cancelamento ja a le convertida e recusa.
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public ReservaResponse cancelar(Long id, String motivo, EscopoVendas escopo) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         if (alvo.semVinculoDefinido()) {
@@ -164,6 +164,9 @@ public class ReservaService {
                 .orElseThrow(() -> new EntityNotFoundException("Reserva não encontrada."));
         if (!alvo.alcanca(reserva.getVendedor().getId())) {
             throw new AcessoNegadoException(ACESSO_NEGADO);
+        }
+        if (reserva.getStatus() == StatusReserva.ATIVA && !reserva.vigenteEm(LocalDate.now(clock))) {
+            expirar(reserva, veiculo);
         }
         if (reserva.getStatus() != StatusReserva.ATIVA) {
             throw new BusinessException(switch (reserva.getStatus()) {
@@ -204,7 +207,7 @@ public class ReservaService {
     public int expirarVencidas() {
         LocalDate hoje = LocalDate.now(clock);
         int expiradas = 0;
-        for (Long veiculoId : repository.veiculosComReservaVencida(StatusReserva.ATIVA, hoje)) {
+        for (Long veiculoId : repository.veiculosComReservaVencida(StatusReserva.ATIVA, hoje).stream().sorted().toList()) {
             Veiculo veiculo = veiculoRepository.travarPorId(veiculoId).orElse(null);
             Reserva vencida = veiculo == null ? null : repository
                     .findByVeiculoIdAndStatus(veiculoId, StatusReserva.ATIVA)

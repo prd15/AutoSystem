@@ -184,6 +184,18 @@ class ReservaContratoTest extends IntegracaoTest {
     // ---- cancelamento ----
 
     @Test
+    void cancelar_vencida_retorna409EPersisteAExpiracao() throws Exception {
+        Long id = reservaVencida(veiculo, cliente);
+
+        mockMvc.perform(post("/api/reservas/{id}/cancelar", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Esta reserva já expirou."));
+
+        assertThat(statusDaReserva(id)).isEqualTo("expirada");
+        assertThat(statusDoVeiculo(veiculo)).isEqualTo("disponivel");
+    }
+
+    @Test
     void cancelar_ativa_guardaOMotivo_eDevolveOVeiculoAoEstoque() throws Exception {
         Long id = idDaReservaCriada();
 

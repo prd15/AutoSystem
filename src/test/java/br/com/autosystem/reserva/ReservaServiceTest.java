@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -238,6 +239,17 @@ class ReservaServiceTest {
     }
 
     // ---- expiracao ----
+
+    @Test
+    void expirarVencidas_travaEmOrdemMesmoComConsultaDesordenada() {
+        when(repository.veiculosComReservaVencida(StatusReserva.ATIVA, HOJE)).thenReturn(List.of(2L, 1L));
+
+        service.expirarVencidas();
+
+        var ordem = inOrder(veiculoRepository);
+        ordem.verify(veiculoRepository).travarPorId(1L);
+        ordem.verify(veiculoRepository).travarPorId(2L);
+    }
 
     @Test
     void expirarVencidas_contaSoAsQueExpirou() {
