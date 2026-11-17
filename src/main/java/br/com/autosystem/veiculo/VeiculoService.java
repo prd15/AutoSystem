@@ -44,10 +44,13 @@ public class VeiculoService {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
+    // As leituras de veiculo expiram antes as reservas vencidas (como GET /api/reservas): sem isso, entre a
+    // meia-noite e a rotina diaria um carro de reserva vencida apareceria reservado. Por isso nao sao readOnly.
+    @Transactional
     public VeiculoListaResponse listar(String busca, StatusVeiculo status, String marca,
                                        BigDecimal precoMin, BigDecimal precoMax,
                                        String ordem, String dir, boolean vendavel) {
+        reservaService.expirarVencidas();
         Specification<Veiculo> spec = VeiculoSpecification.comFiltros(busca, status, marca, precoMin, precoMax, vendavel);
         Sort ordenacao = montarOrdenacao(ordem, dir);
         List<VeiculoResponse> itens = repository.findAll(spec, ordenacao).stream().map(this::toResponse).toList();
@@ -76,8 +79,9 @@ public class VeiculoService {
         };
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public VeiculoResponse buscarPorId(Long id) {
+        reservaService.expirarVencidas();
         return repository.findById(id)
                 .map(this::toResponse)
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
@@ -88,8 +92,9 @@ public class VeiculoService {
         return repository.buscarMarcas();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<VeiculoResponse> listarVendaveis() {
+        reservaService.expirarVencidas();
         return repository.findByStatusNotOrderByMarcaAscModeloAsc(StatusVeiculo.VENDIDO)
                 .stream().map(this::toResponse).toList();
     }

@@ -904,9 +904,13 @@ Reserva com `valida_ate` no passado expira sozinha (fica `expirada` e o veículo
 
 `disponivel`): por uma rotina diária às 00h05 de Brasília (que também roda quando a aplicação sobe) e
 
-pela conferência na leitura, em `GET /api/reservas`, `GET /api/veiculos/{id}/reserva` e em toda
+pela conferência na leitura, em `GET /api/reservas`, `GET /api/veiculos/{id}/reserva`, nas leituras de
 
-operação que confere a reserva do veículo (nova reserva, venda, edição e exclusão do veículo).
+veículo (`GET /api/veiculos`, `GET /api/veiculos/{id}`, `GET /api/veiculos/vendaveis`), em
+
+`GET /api/indicadores` e em toda operação que confere a reserva do veículo (nova reserva, venda,
+
+edição e exclusão do veículo). Assim nenhuma tela mostra como `reservado` um carro de reserva vencida.
 
 ### O que a reserva muda em outras rotas
 - `POST`/`PUT /api/veiculos`: `reservado` não se põe à mão (`422`); com a reserva ativa, o status não
