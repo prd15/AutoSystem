@@ -114,6 +114,7 @@ function fixtureFormulario(opcoes = {}) {
   const resposta = { venda: { veiculo: { marca: "Honda", modelo: "Civic" }, valor_venda: 100000 }, indicadores: { vendas_no_mes: 5 } }
   class ApiError extends Error { constructor(status, mensagem, campos = {}) { super(mensagem); this.status = status; this.campos = campos } }
   const leiturasConfiguracao = []
+  const leiturasReserva = []
   const api = {
     ApiError,
     api: { get: async (_rota, _query, signal) => {
@@ -122,7 +123,8 @@ function fixtureFormulario(opcoes = {}) {
       if (Object.hasOwn(opcoes, "respostaConfiguracoes")) return opcoes.respostaConfiguracoes
       return { ...configuracoesValidas, comercial: { ...configuracoesValidas.comercial, ...opcoes.configuracoes?.comercial }, financeiro: { ...configuracoesValidas.financeiro, ...opcoes.configuracoes?.financeiro } }
     } },
-    veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: "disponivel", cor: "prata" }] },
+    veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: opcoes.statusVeiculo ?? "disponivel", cor: "prata" }] },
+    reservasApi: { listar: async filtro => { leiturasReserva.push(filtro); return opcoes.reservas ?? [] } },
     clientesApi: { listar: async () => [{ id: 202, nome: "Cliente API", cpf: "52998224725" }] },
     funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 303, nome: "Vendedor API", comissao: 1.5 }] },
     financeiroApi: { financiamentos: { listar: async () => [{ id: 404, cliente_id: 202, veiculo_id: 101, banco: "Banco API", status: "aprovado", valor_financiado: 80000 }] } },
@@ -141,6 +143,7 @@ function fixtureFormulario(opcoes = {}) {
     react: runtime.react, "@/api": api,
     "@/auth-context": { useAuth: () => ({ usuario: { id: 1, perfil: "vendedor", funcionarioId: 303, nome: "Nome da conta diferente" } }) },
     "./vendas-context": { useVendas: () => contexto }, "./use-leitura-vendas": leitura,
+    "@/features/estoque/reserva-helpers": carregar("features/estoque/reserva-helpers.ts"),
     "./venda-contrato": contrato, "@/lib/format": formato, "@/lib/utils": { cn: (...args) => args.filter(v => typeof v === "string").join(" ") },
     sonner: { toast: { success() {}, error: (titulo, opcoes) => toasts.push({ titulo, ...opcoes }) } },
   })
@@ -155,7 +158,7 @@ function fixtureFormulario(opcoes = {}) {
   const field = rotulo => nos().find(no => no.type === "Field" && no.props.label === rotulo)
   const controle = rotulo => arvore(field(rotulo)).find(no => no.type === "Input" || no.type === "select")
   return {
-    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao,
+    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao, leiturasReserva,
     nos, botao, field, controle,
     async preparar() {
       await runtime.flush()

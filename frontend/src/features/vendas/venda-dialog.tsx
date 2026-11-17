@@ -38,12 +38,14 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { ApiError, clientesApi, configuracoesApi, consorciosApi, financeiroApi, funcionariosApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { ApiError, clientesApi, configuracoesApi, consorciosApi, financeiroApi, funcionariosApi, reservasApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { textoVencimento } from "@/features/estoque/reserva-helpers"
 import { ResumoCreditoConsorcio } from "@/features/consorcios/resumo-credito-consorcio"
 import { useLeituraVendas } from "./use-leitura-vendas"
 import { useVendas } from "./vendas-context"
 import { decimalNormalizado, errosDaVenda } from "./venda-contrato"
 import {
+  dataBR,
   hojeISO,
   iniciais,
   moeda,
@@ -127,6 +129,20 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const vendedorSel = usuarioVendedor ? vendedorAutenticado : vendedoresAtivos.find(f => f.id === vendedorId)
   const veiculo = vendaveis.find(v => v.id === veiculoId)
   const clienteSel = clientes.find(c => c.id === clienteId)
+  // Veículo reservado: só o cliente da reserva compra (docs/04). O vendedor recebe só as próprias
+  // reservas; sem dado, a reserva é de outro vendedor e a API responde 409 para outro cliente.
+  const veiculoReservado = veiculo?.status === "reservado"
+  const carregarReserva = useCallback((signal: AbortSignal) => reservasApi.listar({ status: "ativa", veiculo_id: veiculoId ?? undefined }, signal), [veiculoId])
+  const leituraReserva = useLeituraVendas(`reserva-venda:${veiculoId}`, carregarReserva, veiculoReservado)
+  const reservaDoVeiculo = veiculoReservado ? leituraReserva.dados?.[0] : undefined
+  const reservaAplicada = useRef<number | null>(null)
+  useEffect(() => {
+    if (!reservaDoVeiculo || reservaAplicada.current === reservaDoVeiculo.id) return
+    reservaAplicada.current = reservaDoVeiculo.id
+    // Pré-seleção única por reserva: depois disso a pessoa pode trocar o cliente.
+    // eslint-disable-next-line react/set-state-in-effect
+    setNovoCliente(false); setClienteId(reservaDoVeiculo.cliente.id); setFinanciamentoId(null); setConsorcioId(null)
+  }, [reservaDoVeiculo])
   useEffect(() => {
     if (!inicialAplicado.current && veiculo) { inicialAplicado.current = true; setValor(moedaCampo(veiculo.preco)) }
   }, [veiculo])
@@ -194,6 +210,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
       setErroGeral(cpfDuplicado ? null : mensagem)
       if (erro instanceof ApiError) {
         const campos = errosDaVenda(erro.campos, novoCliente, cpfDuplicado)
+        if (erro.status === 409 && erro.message.startsWith("Este veículo está reservado para outro cliente")) campos.cliente = mensagem
         const errosC: Erros = {}
         for (const [chave, mensagem] of Object.entries(campos)) if (chave.startsWith("cliente.")) errosC[chave.slice(8)] = mensagem
         setErrosCliente(atuais => ({ ...atuais, ...errosC }))
@@ -420,6 +437,16 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                   )}
                 </button>
               </div>
+
+              {veiculoReservado && (
+                <p role="status" className="bg-warning text-warning-foreground rounded-lg px-3 py-2 text-[12.5px] leading-snug">
+                  {reservaDoVeiculo
+                    ? `Reservado para ${reservaDoVeiculo.cliente.nome} até ${dataBR(reservaDoVeiculo.valida_ate)} (${textoVencimento(reservaDoVeiculo.dias_restantes)}). Enquanto a reserva valer, só este cliente pode comprar.`
+                    : leituraReserva.carregando
+                      ? "Consultando a reserva do veículo…"
+                      : "Este veículo está reservado. Enquanto a reserva valer, só o cliente da reserva pode comprar."}
+                </p>
+              )}
 
               {novoCliente ? (
                 <div className="bg-card/60 hairline rounded-xl p-4">
