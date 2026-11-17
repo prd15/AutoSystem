@@ -656,3 +656,26 @@ test("ausência de cota usa texto de compatibilidade sem afirmar validação loc
   assert.equal(f.field("Cota contemplada").props.dica, "Não há cota contemplada compatível para este cliente e veículo.")
   f.runtime.unmount()
 })
+
+test("venda de veículo reservado: cliente da reserva vem selecionado e outro cliente mostra o 409 da API no campo", async () => {
+  const reserva = { id: 9, status: "ativa", valida_ate: "2026-11-24", dias_restantes: 7, valor_sinal: 1500, vendedor_id: 303, vendedor: "Vendedor API", veiculo: { id: 101 }, cliente: { id: 202, nome: "Cliente API" } }
+  const mensagem = "Este veículo está reservado para outro cliente até 24/11/2026."
+  const f = fixtureFormulario({ statusVeiculo: "reservado", reservas: [reserva], enviar: async () => { throw new f.ApiError(409, mensagem) } })
+  await f.runtime.flush(); await f.runtime.flush()
+  assert.deepEqual(f.leiturasReserva, [{ status: "ativa", veiculo_id: 101 }])
+  const aviso = f.nos().find(no => no.type === "p" && no.props.role === "status" && String(no.props.children).startsWith("Reservado para Cliente API"))
+  assert.ok(aviso, "mostra para quem o veículo está reservado")
+  f.controle("Valor da venda").props.onChange({ target: { value: "10000000" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas.length, 1)
+  assert.equal(f.chamadas[0].dados.cliente_id, 202, "envia o cliente da reserva pré-selecionado")
+  assert.equal(f.field("Cliente existente").props.erro, mensagem)
+  assert.equal(f.toasts.at(-1).description, mensagem)
+  f.runtime.unmount()
+})
+
+test("venda de veículo disponível não consulta reservas", async () => {
+  const f = fixtureFormulario(); await f.preparar()
+  assert.deepEqual(f.leiturasReserva, [])
+  f.runtime.unmount()
+})
