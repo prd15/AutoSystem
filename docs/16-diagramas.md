@@ -599,7 +599,67 @@ Restrições que sustentam as regras de negócio:
 - **Tabelas de referência**: `configuracoes` (uma linha, criada pela migration) e `consorcio_grupos`
   (os cinco grupos, semeados pela migration).
 
-## 4. Como manter
+## 4. Complemento V17: reservas de veículo
+
+As figuras acima e os PNGs registram a V16. A V17 acrescenta as relações abaixo,
+conforme `V17__reservas_de_veiculo.sql` e a entidade `Reserva`.
+
+Vendedor, gerente e administrador podem criar, consultar e cancelar reservas pelas rotas
+`GET /api/reservas`, `POST /api/reservas`, `POST /api/reservas/{id}/cancelar` e
+`GET /api/veiculos/{id}/reserva`. O vendedor acessa somente as próprias reservas.
+O fluxo está disponível na API; a interface de reserva fica para uma entrega posterior.
+
+```mermaid
+classDiagram
+    BaseEntity <|-- Reserva
+    Veiculo "1" <-- "0..*" Reserva : veiculo
+    Cliente "1" <-- "0..*" Reserva : cliente
+    Funcionario "1" <-- "0..*" Reserva : vendedor
+    class Reserva {
+        Long id
+        BigDecimal valorSinal
+        LocalDate validaAte
+        StatusReserva status
+        String motivoCancelamento
+    }
+    class StatusReserva {
+        <<enumeration>>
+        ATIVA
+        CONVERTIDA
+        CANCELADA
+        EXPIRADA
+    }
+    Reserva --> StatusReserva
+```
+
+```mermaid
+erDiagram
+    veiculos ||--o{ reservas : veiculo_id
+    clientes ||--o{ reservas : cliente_id
+    funcionarios ||--o{ reservas : vendedor_id
+    reservas {
+        BIGINT id PK
+        BIGINT veiculo_id FK
+        BIGINT cliente_id FK
+        BIGINT vendedor_id FK
+        NUMERIC valor_sinal
+        DATE valida_ate
+        VARCHAR status
+        VARCHAR motivo_cancelamento "opcional"
+        TIMESTAMPTZ criado_em
+        TIMESTAMPTZ atualizado_em
+        BIGINT criado_por "opcional, sem FK"
+        BIGINT atualizado_por "opcional, sem FK"
+    }
+```
+
+Os três vínculos são obrigatórios. Excluir um veículo remove seu histórico de reservas
+(`CASCADE`); cliente e vendedor usam `RESTRICT`. O índice único parcial permite apenas uma
+reserva `ativa` por veículo, sem limitar o histórico. `valor_sinal` é positivo e
+`status` aceita `ativa`, `convertida`, `cancelada` e `expirada`.
+`configuracoes.prazo_reserva_dias` é obrigatório, tem padrão 7 e aceita de 1 a 30 dias.
+
+## 5. Como manter
 
 Mudou uma entidade, uma rota ou uma migration? Atualize o diagrama correspondente no mesmo PR. O do
 banco foi tirado do catálogo, não escrito à mão: aplicar as migrations num PostgreSQL descartável e
