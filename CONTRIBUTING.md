@@ -185,9 +185,9 @@ JAR, que o Spring serve na raiz. Consequências práticas:
   não falha. Falha de verdade termina em `BUILD FAILURE`.
 
 **O CI tem um segundo job, de produção.** Ele constrói a imagem do `Dockerfile`, sobe o
-`compose.prod.yaml` do zero e confere tela, API e login. Mudança no `Dockerfile`, no compose, no perfil
-`prod` ou no build do front é verificada ali. Para repetir na sua máquina, ver
-[`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md).
+`compose.prod.yaml` do zero e confere, pelo HTTPS do proxy, tela, API, login e os cookies `Secure`.
+Mudança no `Dockerfile`, no compose, no `Caddyfile`, no perfil `prod` ou no build do front é verificada
+ali. Para repetir na sua máquina, ver [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md).
 
 **Descrição do PR** (o template em `.github/pull_request_template.md` já traz as seções):
 
@@ -250,6 +250,6 @@ apareceria como "arquivo inteiro alterado" para quem usa Linux ou macOS.
 | raiz (`pom.xml`, `src/`, `mvnw`) | Back-end: Java 21, Spring Boot 3.5, PostgreSQL, Flyway |
 | `frontend/` | Front-end: React, TypeScript, Vite. Ver [`frontend/README.md`](frontend/README.md) |
 | `docs/` | Escopo, modelo de dados, regras, contrato de API, auditoria e planos da sprint |
-| `Dockerfile`, `compose.prod.yaml`, `.env.example` | Imagem e compose de produção. Ver [`docs/15`](docs/15-operacao-em-producao.md) |
+| `Dockerfile`, `compose.prod.yaml`, `Caddyfile`, `.env.example` | Imagem, compose e proxy HTTPS de produção. Ver [`docs/15`](docs/15-operacao-em-producao.md) |
 | `compose.yaml` | Postgres de desenvolvimento, que o Spring Boot sobe sozinho no perfil `dev` |
 | `.github/` | CI (`workflows/ci.yml`) e template de Pull Request |

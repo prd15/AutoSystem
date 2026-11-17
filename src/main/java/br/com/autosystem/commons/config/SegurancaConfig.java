@@ -5,6 +5,7 @@ import br.com.autosystem.commons.security.CsrfCookieFilter;
 import br.com.autosystem.commons.security.ErrosDeAcesso;
 import br.com.autosystem.commons.security.RevalidacaoDeSessaoFilter;
 import br.com.autosystem.usuario.UsuarioRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,6 +22,8 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+
+import java.util.Locale;
 
 // Seguranca do card B3: login por sessao (cookie JSESSIONID HttpOnly), CSRF via cookie
 // (XSRF-TOKEN, o SPA reenvia em X-XSRF-TOKEN) e matriz de acesso por perfil. Mensagens de
@@ -53,6 +56,11 @@ public class SegurancaConfig {
                         AnonymousAuthenticationFilter.class)
                 .securityContext(sc -> sc.securityContextRepository(contextRepository))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                // HSTS (padrao do Spring: so por HTTPS) apenas para dominio de verdade. Em localhost,
+                // onde o compose de producao e testado, o navegador passaria a forcar HTTPS em todas
+                // as portas do localhost, inclusive no servidor de desenvolvimento.
+                .headers(h -> h.httpStrictTransportSecurity(hsts -> hsts
+                        .requestMatcher(req -> req.isSecure() && !nomeLocal(req.getServerName()))))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -93,11 +101,26 @@ public class SegurancaConfig {
         return http.build();
     }
 
-    // Cookie XSRF-TOKEN legivel pelo SPA. Sai Secure quando a requisicao chega por HTTPS (ver
-    // server.forward-headers-strategy no perfil prod).
+    // Cookie XSRF-TOKEN legivel pelo SPA. Segue a mesma regra do cookie de sessao: Secure sempre que
+    // o perfil pede (server.servlet.session.cookie.secure, ligado no prod); sem isso, so quando a
+    // requisicao chega por HTTPS.
     @Bean
-    public CsrfTokenRepository csrfTokenRepository() {
-        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+    public CsrfTokenRepository csrfTokenRepository(
+            @Value("${server.servlet.session.cookie.secure:false}") boolean cookieSeguro) {
+        CookieCsrfTokenRepository repositorio = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        if (cookieSeguro) {
+            repositorio.setCookieCustomizer(cookie -> cookie.secure(true));
+        }
+        return repositorio;
+    }
+
+    private static boolean nomeLocal(String host) {
+        if (host == null) {
+            return true;
+        }
+        String nome = host.toLowerCase(Locale.ROOT);
+        return nome.equals("localhost") || nome.endsWith(".localhost")
+                || nome.startsWith("127.") || nome.equals("::1") || nome.equals("[::1]");
     }
 
     @Bean

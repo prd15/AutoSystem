@@ -50,7 +50,7 @@ jobs:
         run: npm run lint
 
   # Card E3: "docker compose -f compose.prod.yaml up -d sobe tudo numa maquina limpa". O runner e
-  # essa maquina limpa: constroi a imagem do zero e sobe aplicacao e banco como em producao.
+  # essa maquina limpa: constroi a imagem do zero e sobe aplicacao, banco e proxy HTTPS como em producao.
   docker:
     name: imagem Docker e compose de producao
     runs-on: ubuntu-latest
@@ -69,17 +69,34 @@ jobs:
           } > .env
           docker compose -f compose.prod.yaml up -d --build --wait --wait-timeout 240
 
-      - name: Confere tela, API, administrador inicial e usuario da imagem
+      # Tudo pelo proxy, em https://localhost. O certificado vem da autoridade interna do Caddy: a raiz
+      # dela sai do volume do proxy para o curl validar a cadeia de verdade (sem -k).
+      - name: Confere HTTPS, tela, API, login com cookies Secure e usuario da imagem
         run: |
           . ./.env
-          base=http://localhost:8080
-          saude=$(curl -fsS "$base/actuator/health")
+          for i in $(seq 1 15); do
+            docker compose -f compose.prod.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt caddy-raiz.crt && break
+            sleep 2
+          done
+          base=https://localhost
+          https() { curl -sS --cacert caddy-raiz.crt --retry 10 --retry-all-errors --retry-delay 2 "$@"; }
+          saude=$(https -f "$base/actuator/health")
           grep -q '"status":"UP"' <<< "$saude"
-          pagina=$(curl -fsS "$base/")
+          pagina=$(https -f "$base/")
           grep -q '<div id="root">' <<< "$pagina"
-          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/auth/eu")" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
-            -d "{\"email\":\"$ADMIN_EMAIL\",\"senha\":\"$ADMIN_SENHA\"}" "$base/api/auth/login")" = 200
+          test "$(https -o /dev/null -w '%{http_code}' "$base/api/auth/eu")" = 401
+          # HTTP vira HTTPS
+          test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/)" = "308 https://localhost/"
+          # Login por HTTPS: cookie de sessao Secure e HttpOnly, cookie do CSRF Secure, sem HSTS em localhost
+          cabecalhos=$(https -D - -o /dev/null -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$ADMIN_EMAIL\",\"senha\":\"$ADMIN_SENHA\"}" "$base/api/auth/login")
+          grep -qE '^HTTP/[0-9.]+ 200' <<< "$cabecalhos"
+          grep -qiE '^set-cookie: JSESSIONID=.*; Secure' <<< "$cabecalhos"
+          grep -qiE '^set-cookie: JSESSIONID=.*; HttpOnly' <<< "$cabecalhos"
+          grep -qiE '^set-cookie: XSRF-TOKEN=.*; Secure' <<< "$cabecalhos"
+          if grep -qi '^strict-transport-security' <<< "$cabecalhos"; then echo "HSTS nao deveria sair em localhost"; exit 1; fi
+          # A aplicacao nao publica porta: so o proxy recebe trafego de fora
+          test "$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$(docker compose -f compose.prod.yaml ps -q app)")" = "{}"
           test "$(docker compose -f compose.prod.yaml exec -T app id -u)" != 0
 
       - name: Log dos conteineres (se falhou)
