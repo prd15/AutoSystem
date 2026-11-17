@@ -74,12 +74,14 @@ public class Financiamento extends BaseEntity {
     @Column(nullable = false)
     private LocalDate inicio;
 
-    @Column(name = "parcelas_pagas", nullable = false)
-    private int parcelasPagas;
-
     @Convert(converter = StatusFinanciamentoConverter.class)
-    @Column(nullable = false, length = 12)
+    @Column(nullable = false, length = 30)
     private StatusFinanciamento status = StatusFinanciamento.EM_ANALISE;
+
+    // Dia em que o cliente pagou a 1a parcela (confirmado por admin ou gerente). Nulo antes disso e nos
+    // contratos convertidos do historico (V18).
+    @Column(name = "primeira_parcela_paga_em")
+    private LocalDate primeiraParcelaPagaEm;
 
     public Long getId() {
         return id;
@@ -185,12 +187,12 @@ public class Financiamento extends BaseEntity {
         this.inicio = inicio;
     }
 
-    public int getParcelasPagas() {
-        return parcelasPagas;
+    public LocalDate getPrimeiraParcelaPagaEm() {
+        return primeiraParcelaPagaEm;
     }
 
-    public void setParcelasPagas(int parcelasPagas) {
-        this.parcelasPagas = parcelasPagas;
+    public void setPrimeiraParcelaPagaEm(LocalDate primeiraParcelaPagaEm) {
+        this.primeiraParcelaPagaEm = primeiraParcelaPagaEm;
     }
 
     public StatusFinanciamento getStatus() {

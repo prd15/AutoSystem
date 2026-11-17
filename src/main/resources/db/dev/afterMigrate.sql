@@ -230,22 +230,25 @@ BEGIN
 
     -- Financiamentos (card C3): os 3 contratos do seed do front (store.ts), com parcela e total
     -- calculados pela Tabela Price como o servidor faz (parcela com 2 casas; total = parcela × n).
+    -- Acompanhados ate a 1a parcela (V18): um aguardando, um com a 1a parcela vencida (em atraso) e um com
+    -- a 1a parcela ja paga.
     IF NOT EXISTS (SELECT 1 FROM financiamentos) THEN
 
         INSERT INTO financiamentos
             (cliente_id, veiculo_id, vendedor_id, banco_id, valor_veiculo, entrada, valor_financiado,
-             parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, parcelas_pagas, status)
+             parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status, primeira_parcela_paga_em)
         SELECT c.id, v.id, f.id, b.id, d.valor, d.entrada, d.valor - d.entrada,
                d.parcelas, d.taxa, p.parcela, ROUND(p.parcela * d.parcelas, 2),
-               d.inicio, d.pagas, 'ativo'
+               d.inicio, d.status, d.paga_em
         FROM (VALUES
             ('52998224725', 'SDF4J77', 'Patrícia Gomes', 'Banco Horizonte',  109500.00, 25000.00, 48, 0.0189,
-             date_trunc('month', CURRENT_DATE)::date + 4, 1),
+             CURRENT_DATE + 20, 'aguardando_primeira_parcela', NULL::date),
             ('12345678909', 'HJK2Q45', 'Beatriz Ramos',  'Banco Aurora',     101900.00, 30000.00, 36, 0.0175,
-             (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 9, 3),
+             (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 9, 'primeira_parcela_paga',
+             (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 7),
             ('16899535009', 'GTR3E18', 'Alan Ferreira',  'Banco Serra Azul',  51000.00, 11000.00, 24, 0.0210,
-             (date_trunc('month', CURRENT_DATE) - interval '1 month')::date + 14, 1)
-        ) AS d(cpf, placa, vendedor, banco, valor, entrada, parcelas, taxa, inicio, pagas)
+             CURRENT_DATE - 5, 'aguardando_primeira_parcela', NULL::date)
+        ) AS d(cpf, placa, vendedor, banco, valor, entrada, parcelas, taxa, inicio, status, paga_em)
         CROSS JOIN LATERAL (
             SELECT ROUND((d.valor - d.entrada) * d.taxa / (1 - POWER(1 + d.taxa, -d.parcelas)), 2) AS parcela
         ) p

@@ -26,7 +26,7 @@ class FinanciamentoRequestValidationTest {
     private FinanciamentoRequest valido() {
         return new FinanciamentoRequest(1L, 2L, "Alan Ferreira", 7L, new BigDecimal("109500.00"),
                 new BigDecimal("25000.00"), new BigDecimal("84500.00"), 48, new BigDecimal("0.0189"),
-                LocalDate.of(2026, 10, 5), StatusFinanciamento.ATIVO, null);
+                LocalDate.of(2026, 10, 5), StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA, null);
     }
 
     @Test

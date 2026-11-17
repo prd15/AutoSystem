@@ -51,7 +51,7 @@ class RelatorioServiceIntegrationTest extends IntegracaoTest {
         Long financiamento = "financiamento".equals(forma) ? jdbc.queryForObject("""
                 INSERT INTO financiamentos (cliente_id, veiculo_id, banco_id, valor_veiculo, entrada, valor_financiado,
                     parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
-                VALUES (?, ?, ?, CAST(? AS numeric), 0, CAST(? AS numeric), 12, 0.01, 1, 12, ?, 'ativo')
+                VALUES (?, ?, ?, CAST(? AS numeric), 0, CAST(? AS numeric), 12, 0.01, 1, 12, ?, 'aguardando_primeira_parcela')
                 RETURNING id""", Long.class, cliente, veiculo, bancoParceiro(), valor, valor, data) : null;
         Long consorcio = "consorcio".equals(forma) ? jdbc.queryForObject("""
                 INSERT INTO consorcios (numero_cota, cliente_id, administradora, grupo, valor_carta,

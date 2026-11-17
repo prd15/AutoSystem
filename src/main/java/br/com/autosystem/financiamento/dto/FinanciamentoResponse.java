@@ -29,8 +29,8 @@ public record FinanciamentoResponse(
         BigDecimal valorParcela,
         BigDecimal valorTotalFinanciamento,
         LocalDate inicio,
-        int parcelasPagas,
         StatusFinanciamento status,
+        LocalDate primeiraParcelaPagaEm,
         VeiculoBreve veiculo,
         ClienteBreve cliente
 ) {
@@ -49,7 +49,7 @@ public record FinanciamentoResponse(
                 f.getVendedor() == null ? null : f.getVendedor().getNome(),
                 f.getBanco().getId(), f.getBanco().getNome(), f.getValorVeiculo(), f.getEntrada(), f.getValorFinanciado(),
                 f.getParcelas(), f.getTaxaMensal(), f.getValorParcela(), f.getValorTotalFinanciamento(),
-                f.getInicio(), f.getParcelasPagas(), f.getStatus(),
+                f.getInicio(), f.getStatus(), f.getPrimeiraParcelaPagaEm(),
                 new VeiculoBreve(v.getId(), v.getMarca(), v.getModelo(), v.getAno(), v.getCor(), v.getPlaca()),
                 new ClienteBreve(c.getId(), c.getNome()));
     }

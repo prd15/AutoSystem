@@ -340,13 +340,13 @@ class VendaCompletaContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.venda.forma_pagamento").value("financiamento"))
                 .andExpect(jsonPath("$.venda.financiamento_id").value(contrato))
                 .andExpect(jsonPath("$.venda.financiamento.id").value(contrato))
-                .andExpect(jsonPath("$.venda.financiamento.status").value("ativo"))
+                .andExpect(jsonPath("$.venda.financiamento.status").value("aguardando_primeira_parcela"))
                 .andExpect(jsonPath("$.venda.financiamento.vendedor").value("Alan Ferreira"))
                 .andExpect(jsonPath("$.venda.financiamento.banco").value("Banco Parceiro"))
                 .andExpect(jsonPath("$.venda.consorcio").value(nullValue()));
 
         Map<String, Object> f = jdbc.queryForMap("SELECT status, vendedor_id FROM financiamentos WHERE id = ?", contrato);
-        assertThat(f).containsEntry("status", "ativo").containsEntry("vendedor_id", alan);
+        assertThat(f).containsEntry("status", "aguardando_primeira_parcela").containsEntry("vendedor_id", alan);
         assertThat(jdbc.queryForObject("SELECT forma FROM lancamentos WHERE categoria = 'venda'", String.class))
                 .isEqualTo("financiamento");
     }
@@ -413,7 +413,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
         vender(corpo(nivus, clienteId(marina), "100000.00", "financiamento", contrato, null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.financiamento_id")
-                        .value("O financiamento precisa estar aprovado ou ativo para concluir a venda."));
+                        .value("O financiamento precisa estar aprovado ou aguardando a 1ª parcela para concluir a venda."));
     }
 
     // O contrato existente financia o valor negociado, como na venda com financiamento novo: contrato
@@ -431,7 +431,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
 
     @Test
     void financiamento_comConsorcioJunto_422() throws Exception {
-        Long contrato = financiamento(marina, nivus, alan, "ativo");
+        Long contrato = financiamento(marina, nivus, alan, "aguardando_primeira_parcela");
         Long cota = consorcio(marina, "150000.00", "contemplado", null);
 
         vender(corpo(nivus, clienteId(marina), "100000.00", "financiamento", contrato, cota))
@@ -561,7 +561,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
     @Test
     void consorcio_comFinanciamentoJunto_422() throws Exception {
         Long cota = consorcio(marina, "150000.00", "contemplado", null);
-        Long contrato = financiamento(marina, nivus, alan, "ativo");
+        Long contrato = financiamento(marina, nivus, alan, "aguardando_primeira_parcela");
 
         vender(corpo(nivus, clienteId(marina), "100000.00", "consorcio", contrato, cota))
                 .andExpect(status().isUnprocessableEntity())
@@ -594,7 +594,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
 
     @Test
     void get_listaEDetalhe_trazemFormaEVinculos_eSoODetalheTrazOContrato() throws Exception {
-        Long contrato = financiamento(marina, nivus, alan, "ativo");
+        Long contrato = financiamento(marina, nivus, alan, "aguardando_primeira_parcela");
         String resp = vender(corpo(nivus, clienteId(marina), "100000.00", "financiamento", contrato, null))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         long vendaId = ((Number) JsonPath.read(resp, "$.venda.id")).longValue();

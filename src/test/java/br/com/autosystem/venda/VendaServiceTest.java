@@ -358,7 +358,7 @@ class VendaServiceTest {
         var resp = service.registrar(req("100000.00", FormaPagamentoVenda.FINANCIAMENTO)).venda().resumo();
 
         assertThat(f.getVendedor()).isSameAs(alan);
-        assertThat(f.getStatus()).isEqualTo(StatusFinanciamento.ATIVO);
+        assertThat(f.getStatus()).isEqualTo(StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA);
         assertThat(resp.formaPagamento()).isEqualTo(FormaPagamentoVenda.FINANCIAMENTO);
         assertThat(resp.financiamentoId()).isEqualTo(5L);
         ArgumentCaptor<VendaNoCaixa> caixa = ArgumentCaptor.forClass(VendaNoCaixa.class);

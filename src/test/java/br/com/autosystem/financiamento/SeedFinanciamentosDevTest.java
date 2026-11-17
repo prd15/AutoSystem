@@ -30,7 +30,7 @@ class SeedFinanciamentosDevTest extends IntegracaoTest {
     void reproduzOsContratosDoFront_comParcelaETotalDoServidor() {
         List<Map<String, Object>> contratos = jdbc.queryForList("""
                 SELECT v.placa, f.nome AS vendedor, fi.valor_financiado, fi.taxa_mensal, fi.parcelas,
-                       fi.valor_parcela, fi.valor_total_financiamento, fi.parcelas_pagas, fi.status
+                       fi.valor_parcela, fi.valor_total_financiamento, fi.status, fi.primeira_parcela_paga_em
                 FROM financiamentos fi
                 JOIN veiculos v ON v.id = fi.veiculo_id
                 LEFT JOIN funcionarios f ON f.id = fi.vendedor_id
@@ -39,8 +39,10 @@ class SeedFinanciamentosDevTest extends IntegracaoTest {
         assertThat(contratos).extracting(c -> c.get("placa")).containsExactly("GTR3E18", "HJK2Q45", "SDF4J77");
         assertThat(contratos).extracting(c -> c.get("vendedor"))
                 .containsExactly("Alan Ferreira", "Beatriz Ramos", "Patrícia Gomes");
-        assertThat(contratos).extracting(c -> c.get("parcelas_pagas")).containsExactly(1, 3, 1);
-        assertThat(contratos).allSatisfy(c -> assertThat(c.get("status")).isEqualTo("ativo"));
+        // V18: acompanhados ate a 1a parcela, um em cada situacao (o GTR3E18 com a 1a parcela vencida).
+        assertThat(contratos).extracting(c -> c.get("status"))
+                .containsExactly("aguardando_primeira_parcela", "primeira_parcela_paga", "aguardando_primeira_parcela");
+        assertThat(contratos.get(1).get("primeira_parcela_paga_em")).isNotNull();
 
         for (Map<String, Object> c : contratos) {
             int n = (Integer) c.get("parcelas");

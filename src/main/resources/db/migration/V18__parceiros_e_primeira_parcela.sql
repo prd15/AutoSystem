@@ -46,3 +46,18 @@ UPDATE financiamentos f
 ALTER TABLE financiamentos ALTER COLUMN banco_id SET NOT NULL;
 ALTER TABLE financiamentos DROP COLUMN banco;
 CREATE INDEX idx_financiamentos_banco ON financiamentos (banco_id);
+
+-- Financiamento acompanhado so ate a 1a parcela: sai o pagamento parcela a parcela e o status quitado.
+-- em_analise -> aprovado -> aguardando_primeira_parcela -> primeira_parcela_paga (final) | cancelado.
+ALTER TABLE financiamentos DROP CONSTRAINT financiamentos_status_check;
+ALTER TABLE financiamentos ALTER COLUMN status TYPE VARCHAR(30);
+-- Historico: com parcela paga (ou quitado) -> 1a parcela paga; ativo sem parcela paga -> aguardando a 1a.
+-- parcelas_pagas fica como registro dos contratos antigos; a API nao usa mais.
+UPDATE financiamentos SET status = 'primeira_parcela_paga'
+ WHERE status = 'quitado' OR (status = 'ativo' AND parcelas_pagas > 0);
+UPDATE financiamentos SET status = 'aguardando_primeira_parcela' WHERE status = 'ativo';
+ALTER TABLE financiamentos ADD CONSTRAINT financiamentos_status_check
+    CHECK (status IN ('em_analise', 'aprovado', 'aguardando_primeira_parcela', 'primeira_parcela_paga', 'cancelado'));
+-- Dia em que a 1a parcela foi paga, informado na confirmacao. Os contratos convertidos do historico nao tem
+-- essa data registrada e ficam com ela vazia.
+ALTER TABLE financiamentos ADD COLUMN primeira_parcela_paga_em DATE;

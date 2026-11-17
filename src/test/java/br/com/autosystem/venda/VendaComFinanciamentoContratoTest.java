@@ -83,15 +83,15 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.venda.forma_pagamento").value("financiamento"))
                 .andExpect(jsonPath("$.venda.financiamento_id").isNumber())
-                .andExpect(jsonPath("$.venda.financiamento.status").value("ativo"))
+                .andExpect(jsonPath("$.venda.financiamento.status").value("aguardando_primeira_parcela"))
                 .andExpect(jsonPath("$.venda.financiamento.vendedor").value("Alan Ferreira"))
                 .andExpect(jsonPath("$.venda.financiamento.valor_financiado").value(87000.00))
-                .andExpect(jsonPath("$.venda.financiamento.parcelas_pagas").value(0))
+                .andExpect(jsonPath("$.venda.financiamento.primeira_parcela_paga_em").value(nullValue()))
                 .andExpect(jsonPath("$.venda.consorcio").value(nullValue()))
                 .andExpect(jsonPath("$.indicadores.veiculos_em_estoque").value(0));
 
         Map<String, Object> f = jdbc.queryForMap("SELECT * FROM financiamentos");
-        assertThat(f).containsEntry("status", "ativo").containsEntry("cliente_id", marina)
+        assertThat(f).containsEntry("status", "aguardando_primeira_parcela").containsEntry("cliente_id", marina)
                 .containsEntry("veiculo_id", nivus).containsEntry("vendedor_id", alan).containsEntry("banco_id", bancoParceiro());
         // Tabela Price no servidor: 87.000 a 1,89% a.m. em 48x = 2.773,25; total = parcela × 48.
         assertThat((BigDecimal) f.get("valor_parcela")).isEqualByComparingTo("2773.25");
