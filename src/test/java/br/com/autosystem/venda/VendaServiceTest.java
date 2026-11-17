@@ -22,6 +22,9 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.indicador.IndicadorService;
+import br.com.autosystem.reserva.Reserva;
+import br.com.autosystem.reserva.ReservaService;
+import br.com.autosystem.reserva.StatusReserva;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
@@ -67,6 +70,8 @@ class VendaServiceTest {
     // Teto de desconto vem das configuracoes (card #107); nos testes fixo em 10%, que e o padrao.
     @Mock
     br.com.autosystem.configuracao.ConfiguracaoService configuracaoService;
+    @Mock
+    ReservaService reservaService;
     @Mock
     ClienteService clienteService;
     @Mock
@@ -184,6 +189,45 @@ class VendaServiceTest {
                 .hasMessageContaining("já foi vendido");
 
         verify(vendaRepository, never()).save(any());
+    }
+
+    // Decisao do P.O. de 05/11/2026: veiculo reservado so vai para o cliente da reserva.
+    @Test
+    void registrar_veiculoReservadoParaOutroCliente_lancaBusinessException_eNaoSalva() {
+        Veiculo v = veiculo(StatusVeiculo.RESERVADO);
+        when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(v));
+        when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
+        when(reservaService.vigente(v)).thenReturn(Optional.of(reservaPara(99L)));
+
+        assertThatThrownBy(() -> service.registrar(req()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Este veículo está reservado para outro cliente até 20/09/2026.");
+        verify(vendaRepository, never()).save(any());
+    }
+
+    @Test
+    void registrar_veiculoReservadoParaOProprioCliente_vende_eConverteAReserva() {
+        Veiculo v = veiculo(StatusVeiculo.RESERVADO);
+        Reserva reserva = reservaPara(2L);
+        when(veiculoRepository.travarPorId(1L)).thenReturn(Optional.of(v));
+        when(clienteRepository.findById(2L)).thenReturn(Optional.of(cliente()));
+        when(reservaService.vigente(v)).thenReturn(Optional.of(reserva));
+        when(vendaRepository.save(any(Venda.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.registrar(req());
+
+        assertThat(v.getStatus()).isEqualTo(StatusVeiculo.VENDIDO);
+        verify(reservaService).converter(reserva);
+    }
+
+    private Reserva reservaPara(Long clienteId) {
+        Cliente dono = new Cliente();
+        dono.setId(clienteId);
+        Reserva r = new Reserva();
+        r.setCliente(dono);
+        r.setValidaAte(LocalDate.of(2026, 9, 20));
+        r.setStatus(StatusReserva.ATIVA);
+        return r;
     }
 
     @Test

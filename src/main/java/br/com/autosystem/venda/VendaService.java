@@ -27,6 +27,8 @@ import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
 import br.com.autosystem.indicador.IndicadorService;
+import br.com.autosystem.reserva.Reserva;
+import br.com.autosystem.reserva.ReservaService;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
@@ -43,6 +45,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import static br.com.autosystem.commons.Dinheiro.dinheiro;
@@ -79,6 +82,7 @@ public class VendaService {
     private final LancamentoService lancamentoService;
     private final IndicadorService indicadorService;
     private final ConfiguracaoService configuracaoService;
+    private final ReservaService reservaService;
     private final Clock clock;
 
     public VendaService(VendaRepository vendaRepository,
@@ -92,6 +96,7 @@ public class VendaService {
                         LancamentoService lancamentoService,
                         IndicadorService indicadorService,
                         ConfiguracaoService configuracaoService,
+                        ReservaService reservaService,
                         Clock clock) {
         this.vendaRepository = vendaRepository;
         this.veiculoRepository = veiculoRepository;
@@ -104,6 +109,7 @@ public class VendaService {
         this.lancamentoService = lancamentoService;
         this.indicadorService = indicadorService;
         this.configuracaoService = configuracaoService;
+        this.reservaService = reservaService;
         this.clock = clock;
     }
 
@@ -182,6 +188,7 @@ public class VendaService {
         validarAcrescimoEData(veiculo.getPreco(), valorVenda, req.dataVenda());
         Funcionario vendedor = vendedorDaVenda(req.vendedor(), req.vendedorId(), alvo);
         Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
+        Reserva reserva = reservaDoComprador(veiculo, clienteExistente);
 
         if (forma == FormaPagamentoVenda.AVISTA
                 && (req.financiamentoId() != null || req.consorcioId() != null)) {
@@ -208,7 +215,8 @@ public class VendaService {
             consorcio.setStatus(StatusConsorcio.ENCERRADO);
         }
 
-        return gravar(veiculo, cliente, vendedor, valorVenda, req.dataVenda(), forma, financiamento, consorcio, alvo);
+        return gravar(veiculo, cliente, vendedor, valorVenda, req.dataVenda(), forma, financiamento, consorcio,
+                reserva, alvo);
     }
 
     // POST /api/vendas/com-financiamento (store.registrarVendaComNovoFinanciamento): cria o contrato
@@ -223,13 +231,14 @@ public class VendaService {
         validarAcrescimoEData(veiculo.getPreco(), valorVenda, req.dataVenda());
         Cliente clienteExistente = clienteExistente(req.clienteId(), req.cliente());
         Funcionario vendedor = vendedorDaVenda(req.vendedor(), req.vendedorId(), alvo);
+        Reserva reserva = reservaDoComprador(veiculo, clienteExistente);
 
         // O cliente novo so e criado depois das regras do contrato, como no POST /api/vendas.
         Financiamento financiamento = financiamentoService.criarParaVenda(req.financiamento(), valorVenda, veiculo,
                 vendedor, () -> clienteExistente != null ? clienteExistente : clienteService.criar(req.cliente()));
 
         return gravar(veiculo, financiamento.getCliente(), vendedor, valorVenda, req.dataVenda(),
-                FormaPagamentoVenda.FINANCIAMENTO, financiamento, null, alvo);
+                FormaPagamentoVenda.FINANCIAMENTO, financiamento, null, reserva, alvo);
     }
 
     // Antes de qualquer consulta: quem nao pode registrar nao descobre por 404/409/422 se o
@@ -251,6 +260,18 @@ public class VendaService {
             throw new BusinessException("Este veículo já foi vendido.");
         }
         return veiculo;
+    }
+
+    // Veiculo reservado so vai para o cliente da reserva (decisao do P.O. de 05/11/2026); devolve a reserva,
+    // que a venda converte. Cliente novo nunca e o da reserva. Reserva vencida nao segura mais o carro.
+    private Reserva reservaDoComprador(Veiculo veiculo, Cliente clienteExistente) {
+        Reserva reserva = reservaService.vigente(veiculo).orElse(null);
+        if (reserva != null && (clienteExistente == null
+                || !reserva.getCliente().getId().equals(clienteExistente.getId()))) {
+            throw new BusinessException("Este veículo está reservado para outro cliente até "
+                    + reserva.getValidaAte().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".");
+        }
+        return reserva;
     }
 
     // cliente_id OU cliente (decisao do P.O. de 18/09/2026), nunca os dois nem nenhum: o
@@ -363,7 +384,8 @@ public class VendaService {
     // (uma venda salva com resposta 500 levaria o usuario a repetir e receber "ja foi vendido").
     private VendaRegistradaResponse gravar(Veiculo veiculo, Cliente cliente, Funcionario vendedor,
                                            BigDecimal valorVenda, LocalDate dataVenda, FormaPagamentoVenda forma,
-                                           Financiamento financiamento, Consorcio consorcio, EscopoVendas escopo) {
+                                           Financiamento financiamento, Consorcio consorcio, Reserva reserva,
+                                           EscopoVendas escopo) {
         Venda venda = new Venda();
         venda.setVeiculo(veiculo);
         venda.setCliente(cliente);
@@ -377,6 +399,9 @@ public class VendaService {
 
         // Regra: registrar a venda muda o status do veiculo automaticamente.
         veiculo.setStatus(StatusVeiculo.VENDIDO);
+        if (reserva != null) {
+            reservaService.converter(reserva);
+        }
 
         lancamentoService.registrarVenda(new VendaNoCaixa(
                 salva.getId(), veiculo.getId(), veiculo.getMarca(), veiculo.getModelo(), valorVenda, dataVenda,
