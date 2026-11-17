@@ -36,6 +36,7 @@ class SeedConsorciosDevTest extends IntegracaoTest {
                 JOIN consorcio_grupos g ON g.codigo = c.grupo
                 LEFT JOIN funcionarios f ON f.id = c.vendedor_id
                 LEFT JOIN veiculos v ON v.id = c.veiculo_id
+                WHERE c.numero_cota IN (18427, 57361)
                 ORDER BY c.numero_cota""");
 
         assertThat(cotas).extracting(c -> c.get("numero_cota")).containsExactly(18427, 57361);
@@ -63,6 +64,22 @@ class SeedConsorciosDevTest extends IntegracaoTest {
         assertThat(contemplada.get("placa")).isEqualTo("ASD7P83");
     }
 
+    // V18: acompanhadas ate a 1a parcela. As duas do front ja passaram dela (ativa e contemplada, com a data do
+    // pagamento) e a terceira aguarda, para a tela mostrar a confirmacao.
+    @Test
+    void cotasAcompanhadasAteAPrimeiraParcela() {
+        List<Map<String, Object>> cotas = jdbc.queryForList("""
+                SELECT numero_cota, status, data_adesao, vencimento_primeira_parcela, primeira_parcela_paga_em
+                FROM consorcios ORDER BY numero_cota""");
+
+        assertThat(cotas).extracting(c -> c.get("numero_cota")).containsExactly(18427, 30518, 57361);
+        assertThat(cotas).extracting(c -> c.get("status"))
+                .containsExactly("ativo", "aguardando_primeira_parcela", "contemplado");
+        assertThat(cotas.get(1).get("primeira_parcela_paga_em")).isNull();
+        assertThat(cotas.get(0).get("primeira_parcela_paga_em")).isNotNull();
+        assertThat(cotas).allSatisfy(c -> assertThat(c.get("vencimento_primeira_parcela")).isNotNull());
+    }
+
     // V18: os grupos pertencem a administradoras parceiras ficticias e cada cota a administradora do grupo.
     @Test
     void gruposECotasComAdministradoraParceira() {
@@ -79,6 +96,6 @@ class SeedConsorciosDevTest extends IntegracaoTest {
     @Test
     void podeExecutarOSeedNovamenteSemDuplicarCotas() {
         jdbc.execute(seedSql);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM consorcios", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM consorcios", Integer.class)).isEqualTo(3);
     }
 }

@@ -193,7 +193,7 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
     private String consorcio(LocalDate adesao, String tipoLance, String valorLance) {
         return """
                 {"cliente_id":%d,"vendedor":"Alan Ferreira",
-                 "grupo":"GRP-2026-02","valor_carta":120000.00,"parcelas":80,"data_adesao":"%s","status":"ativo",
+                 "grupo":"GRP-2026-02","valor_carta":120000.00,"parcelas":80,"data_adesao":"%s","status":"aguardando_primeira_parcela",
                  "tipo_lance":"%s","valor_lance":%s}""".formatted(cliente, adesao, tipoLance, valorLance);
     }
 
@@ -216,9 +216,9 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
         Long id = jdbc.queryForObject("""
                 INSERT INTO consorcios (numero_cota, cliente_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, tipo_lance)
+                    data_adesao, vencimento_primeira_parcela, status, tipo_lance)
                 VALUES (12345, ?, ?, 'GRP-2026-02', 120000.00, 17.00, 2.00, 0.00,
-                    142800.00, 80, 1785.00, DATE '2026-01-10', 'ativo', 'sem_lance') RETURNING id""",
+                    142800.00, 80, 1785.00, DATE '2026-01-10', DATE '2026-01-10', 'aguardando_primeira_parcela', 'sem_lance') RETURNING id""",
                 Long.class, cliente, administradoraNosGrupos());
 
         mockMvc.perform(put("/api/consorcios/{id}", id).contentType(MediaType.APPLICATION_JSON)

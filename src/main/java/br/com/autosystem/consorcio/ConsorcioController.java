@@ -6,6 +6,7 @@ import br.com.autosystem.consorcio.dto.AdministradoraDoGrupoRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioResponse;
 import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
+import br.com.autosystem.consorcio.dto.PrimeiraParcelaDaCotaRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -63,6 +64,13 @@ public class ConsorcioController {
     public ConsorcioResponse atualizar(@AuthenticationPrincipal UsuarioPrincipal principal,
                                        @PathVariable("id") Long id, @Valid @RequestBody ConsorcioRequest request) {
         return service.atualizar(id, request, escopoVendedor.escopo(principal));
+    }
+
+    // Confirma a 1a parcela (admin e gerente): a cota passa a ativa e depois so muda para contemplada.
+    @PostMapping("/{id}/primeira-parcela")
+    public ConsorcioResponse confirmarPrimeiraParcela(@PathVariable("id") Long id,
+                                                      @Valid @RequestBody PrimeiraParcelaDaCotaRequest request) {
+        return service.confirmarPrimeiraParcela(id, request.dataPagamento());
     }
 
     @DeleteMapping("/{id}")

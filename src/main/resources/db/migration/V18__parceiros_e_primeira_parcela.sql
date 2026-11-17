@@ -106,3 +106,16 @@ UPDATE consorcio_grupos g
                              GROUP BY c.administradora_id
                              ORDER BY count(*) DESC, c.administradora_id
                              LIMIT 1);
+
+-- Consorcio acompanhado so ate a 1a parcela: em_analise -> aguardando_primeira_parcela -> ativo (1a paga; a
+-- cota segue com a administradora) -> contemplado (informado pela administradora) | cancelado. encerrado
+-- continua sendo a cota usada numa venda. As cotas ativas do historico ja estavam pagando: seguem ativas.
+ALTER TABLE consorcios DROP CONSTRAINT consorcios_status_check;
+ALTER TABLE consorcios ALTER COLUMN status TYPE VARCHAR(30);
+ALTER TABLE consorcios ADD CONSTRAINT consorcios_status_check
+    CHECK (status IN ('em_analise', 'aguardando_primeira_parcela', 'ativo', 'contemplado', 'cancelado', 'encerrado'));
+-- Vencimento da 1a parcela da cota (as do historico ficam com a data de adesao) e o dia em que foi paga.
+ALTER TABLE consorcios ADD COLUMN vencimento_primeira_parcela DATE;
+UPDATE consorcios SET vencimento_primeira_parcela = data_adesao;
+ALTER TABLE consorcios ALTER COLUMN vencimento_primeira_parcela SET NOT NULL;
+ALTER TABLE consorcios ADD COLUMN primeira_parcela_paga_em DATE;

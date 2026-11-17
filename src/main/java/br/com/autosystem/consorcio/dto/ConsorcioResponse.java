@@ -31,6 +31,8 @@ public record ConsorcioResponse(
         int parcelas,
         BigDecimal valorParcela,
         LocalDate dataAdesao,
+        LocalDate vencimentoPrimeiraParcela,
+        LocalDate primeiraParcelaPagaEm,
         StatusConsorcio status,
         TipoLance tipoLance,
         BigDecimal valorLance,
@@ -50,7 +52,8 @@ public record ConsorcioResponse(
                 c.getVendedor() == null ? null : c.getVendedor().getNome(),
                 c.getAdministradora().getId(), c.getAdministradora().getNome(), c.getGrupo().getCodigo(), c.getValorCarta(),
                 c.getTaxaAdministracao(), c.getFundoReserva(), c.getSeguro(), c.getValorTotalPlano(),
-                c.getParcelas(), c.getValorParcela(), c.getDataAdesao(), c.getStatus(), c.getTipoLance(),
+                c.getParcelas(), c.getValorParcela(), c.getDataAdesao(), c.getVencimentoPrimeiraParcela(),
+                c.getPrimeiraParcelaPagaEm(), c.getStatus(), c.getTipoLance(),
                 c.getValorLance(), percentualDoLance(c), c.getCreditoLiquido(), c.getVeiculo() == null ? null : c.getVeiculo().getId(),
                 new ClienteBreve(cliente.getId(), cliente.getNome()));
     }

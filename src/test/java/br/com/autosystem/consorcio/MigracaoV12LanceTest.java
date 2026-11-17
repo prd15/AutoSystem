@@ -24,9 +24,9 @@ class MigracaoV12LanceTest extends IntegracaoTest {
         jdbc.update("""
                 INSERT INTO consorcios (numero_cota, cliente_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, tipo_lance, valor_lance)
+                    data_adesao, vencimento_primeira_parcela, status, tipo_lance, valor_lance)
                 VALUES (?, ?, ?, 'GRP-2026-02', 120000.00,
-                    17.00, 2.00, 0.00, 142800.00, 80, 1785.00, DATE '2026-09-05', 'ativo', ?, ?)""",
+                    17.00, 2.00, 0.00, 142800.00, 80, 1785.00, DATE '2026-09-05', DATE '2026-09-05', 'ativo', ?, ?)""",
                 numero, cliente, administradoraNosGrupos(), tipoLance,
                 valorLance == null ? null : new BigDecimal(valorLance));
     }

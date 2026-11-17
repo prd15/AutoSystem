@@ -68,9 +68,9 @@ class ConsorcioEscopoContratoTest extends IntegracaoTest {
         return jdbc.queryForObject("""
                 INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, tipo_lance)
+                    data_adesao, vencimento_primeira_parcela, status, tipo_lance)
                 VALUES (?, ?, ?, ?, 'GRP-2026-02', 100000.00, 17.00, 2.00, 0.00,
-                    119000.00, 80, 1487.50, DATE '2026-09-05', 'em_analise', 'sem_lance') RETURNING id""",
+                    119000.00, 80, 1487.50, DATE '2026-09-05', DATE '2026-09-05', 'em_analise', 'sem_lance') RETURNING id""",
                 Long.class, numero, cliente, vendedorId, administradoraNosGrupos());
     }
 

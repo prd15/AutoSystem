@@ -77,9 +77,9 @@ class VendaCompletaContratoTest extends IntegracaoTest {
         return jdbc.queryForObject("""
                 INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, veiculo_id)
+                    data_adesao, vencimento_primeira_parcela, status, veiculo_id)
                 VALUES (?, ?, NULL, ?, 'GRP-2026-03', ?,
-                    18.00, 2.00, 0.00, 150000.00, 100, 1500.00, DATE '2026-01-10', ?, ?) RETURNING id""",
+                    18.00, 2.00, 0.00, 150000.00, 100, 1500.00, DATE '2026-01-10', DATE '2026-01-10', ?, ?) RETURNING id""",
                 Long.class, proximaCota++, clienteId, administradoraNosGrupos(), new BigDecimal(carta), status, veiculoId);
     }
 

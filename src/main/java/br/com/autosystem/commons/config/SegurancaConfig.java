@@ -87,7 +87,10 @@ public class SegurancaConfig {
                         .requestMatchers(HttpMethod.POST, "/api/financiamentos/*/primeira-parcela")
                                 .hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.PATCH, "/api/financiamentos/*/status").hasAnyRole("ADMIN", "GERENTE")
-                        // Consorcios: excluir a cota (os demais verbos seguem liberados aos tres perfis)
+                        // Consorcios: confirmar a 1a parcela e excluir a cota (os demais verbos seguem liberados
+                        // aos tres perfis)
+                        .requestMatchers(HttpMethod.POST, "/api/consorcios/*/primeira-parcela")
+                                .hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.DELETE, "/api/consorcios/**").hasAnyRole("ADMIN", "GERENTE")
                         // So admin
                         .requestMatchers("/api/usuarios/**").hasRole("ADMIN")

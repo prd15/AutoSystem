@@ -74,8 +74,15 @@ public class Consorcio extends BaseEntity {
     @Column(name = "data_adesao", nullable = false)
     private LocalDate dataAdesao;
 
+    // Vencimento da 1a parcela (V18) e o dia em que foi paga (nulo antes da confirmacao e no historico).
+    @Column(name = "vencimento_primeira_parcela", nullable = false)
+    private LocalDate vencimentoPrimeiraParcela;
+
+    @Column(name = "primeira_parcela_paga_em")
+    private LocalDate primeiraParcelaPagaEm;
+
     @Convert(converter = StatusConsorcioConverter.class)
-    @Column(nullable = false, length = 12)
+    @Column(nullable = false, length = 30)
     private StatusConsorcio status = StatusConsorcio.EM_ANALISE;
 
     @Convert(converter = TipoLanceConverter.class)
@@ -239,5 +246,21 @@ public class Consorcio extends BaseEntity {
 
     public void setVeiculo(Veiculo veiculo) {
         this.veiculo = veiculo;
+    }
+
+    public LocalDate getVencimentoPrimeiraParcela() {
+        return vencimentoPrimeiraParcela;
+    }
+
+    public void setVencimentoPrimeiraParcela(LocalDate vencimentoPrimeiraParcela) {
+        this.vencimentoPrimeiraParcela = vencimentoPrimeiraParcela;
+    }
+
+    public LocalDate getPrimeiraParcelaPagaEm() {
+        return primeiraParcelaPagaEm;
+    }
+
+    public void setPrimeiraParcelaPagaEm(LocalDate primeiraParcelaPagaEm) {
+        this.primeiraParcelaPagaEm = primeiraParcelaPagaEm;
     }
 }

@@ -87,6 +87,7 @@ class AcessoPorRotaContratoTest extends IntegracaoTest {
                 new Rota(GET, "/api/consorcios", TODOS),
                 new Rota(POST, "/api/consorcios", TODOS),
                 new Rota(PUT, "/api/consorcios/{id}", TODOS),
+                new Rota(POST, "/api/consorcios/{id}/primeira-parcela", GESTAO),
                 new Rota(DELETE, "/api/consorcios/{id}", GESTAO),
 
                 new Rota(GET, "/api/comissoes", GESTAO),

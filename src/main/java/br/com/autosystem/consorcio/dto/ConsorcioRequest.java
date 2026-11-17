@@ -36,6 +36,10 @@ public record ConsorcioRequest(
         @NotNull(message = "Informe a data de adesão.")
         LocalDate dataAdesao,
 
+        // Vencimento da 1a parcela (V18): opcional; ausente no cadastro = a data de adesao, na edicao mantem.
+        // Entre a adesao e o prazo da 1a parcela das Configuracoes.
+        LocalDate vencimentoPrimeiraParcela,
+
         StatusConsorcio status,
 
         TipoLance tipoLance,

@@ -27,6 +27,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -44,6 +46,7 @@ public class ConsorcioService {
 
     static final Set<Integer> PARCELAS_VALIDAS = Set.of(36, 48, 60, 72, 80, 100, 120);
     private static final BigDecimal CARTA_MINIMA = new BigDecimal("10000.00");
+    private static final DateTimeFormatter DATA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String SEM_VINCULO =
             "Sua conta não está vinculada a um funcionário, então não é possível registrar consórcios.";
 
@@ -116,7 +119,7 @@ public class ConsorcioService {
         }
         StatusConsorcio status = req.status() != null ? req.status() : StatusConsorcio.EM_ANALISE;
         if (!StatusConsorcio.INICIAIS.contains(status)) {
-            throw new ValidacaoException("status", "A situação inicial deve ser em análise, ativo ou contemplado.");
+            throw new ValidacaoException("status", "A situação inicial deve ser em análise ou aguardando a 1ª parcela.");
         }
         // So no cadastro: cota antiga (adesao no passado) continua editavel.
         if (req.dataAdesao().isBefore(LocalDate.now(clock))) {
@@ -144,9 +147,7 @@ public class ConsorcioService {
             throw new BusinessException("Consórcios encerrados não podem ser alterados.");
         }
         StatusConsorcio status = req.status() != null ? req.status() : cota.getStatus();
-        if (!StatusConsorcio.EDITAVEIS.contains(status)) {
-            throw new ValidacaoException("status", "Situação inválida para a cota.");
-        }
+        validarMudancaDeSituacao(cota.getStatus(), status);
 
         aplicar(cota, req, alvo, status);
         return ConsorcioResponse.from(repository.save(cota));
@@ -156,10 +157,58 @@ public class ConsorcioService {
     public void excluir(Long id) {
         Consorcio cota = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
-        if (cota.getStatus() == StatusConsorcio.CONTEMPLADO || cota.getStatus() == StatusConsorcio.ENCERRADO) {
-            throw new BusinessException("Consórcios contemplados ou encerrados não podem ser excluídos.");
+        // Com a 1a parcela confirmada a cota ja e da administradora (e pode ter subsidio lancado no caixa).
+        if (StatusConsorcio.PRIMEIRA_PARCELA_CONFIRMADA.contains(cota.getStatus())) {
+            throw new BusinessException("Consórcios com a 1ª parcela confirmada não podem ser excluídos.");
         }
         repository.delete(cota);
+    }
+
+    // POST /api/consorcios/{id}/primeira-parcela (admin e gerente): o cliente pagou a 1a parcela a
+    // administradora. A cota passa a ativa e daqui em diante so muda para contemplada.
+    @Transactional
+    public ConsorcioResponse confirmarPrimeiraParcela(Long id, LocalDate dataPagamento) {
+        Consorcio cota = repository.travarPorId(id)
+                .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
+        if (StatusConsorcio.PRIMEIRA_PARCELA_CONFIRMADA.contains(cota.getStatus())) {
+            throw new BusinessException("A 1ª parcela desta cota já foi confirmada.");
+        }
+        if (cota.getStatus() != StatusConsorcio.AGUARDANDO_PRIMEIRA_PARCELA) {
+            throw new BusinessException("Só cotas aguardando a 1ª parcela podem ter a 1ª parcela confirmada.");
+        }
+        if (dataPagamento.isAfter(LocalDate.now(clock))) {
+            throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser futura.");
+        }
+        if (dataPagamento.isBefore(cota.getDataAdesao())) {
+            throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser anterior à adesão ("
+                    + cota.getDataAdesao().format(DATA_BR) + ").");
+        }
+        cota.setPrimeiraParcelaPagaEm(dataPagamento);
+        cota.setStatus(StatusConsorcio.ATIVO);
+        return ConsorcioResponse.from(repository.save(cota));
+    }
+
+    // Antes da 1a parcela a cota circula entre em analise, aguardando e cancelada; ativa so pela confirmacao.
+    // Depois dela (ativa ou contemplada) a unica mudanca e a contemplacao, informada pela administradora.
+    private static void validarMudancaDeSituacao(StatusConsorcio atual, StatusConsorcio nova) {
+        if (nova == atual) {
+            return;
+        }
+        if (StatusConsorcio.PRIMEIRA_PARCELA_CONFIRMADA.contains(atual)) {
+            if (atual == StatusConsorcio.ATIVO && nova == StatusConsorcio.CONTEMPLADO) {
+                return;
+            }
+            throw new BusinessException("Depois de confirmada a 1ª parcela, a cota só muda de situação para contemplada.");
+        }
+        if (nova == StatusConsorcio.ATIVO) {
+            throw new ValidacaoException("status", "A cota fica ativa pela confirmação da 1ª parcela.");
+        }
+        if (nova == StatusConsorcio.CONTEMPLADO) {
+            throw new ValidacaoException("status", "Só a cota ativa, com a 1ª parcela confirmada, pode ser contemplada.");
+        }
+        if (!StatusConsorcio.ANTES_DA_PRIMEIRA_PARCELA.contains(nova)) {
+            throw new ValidacaoException("status", "Situação inválida para a cota.");
+        }
     }
 
     // Regras da tela, na ordem dela (a primeira que falhar é a devolvida), e plano com as taxas do grupo.
@@ -200,6 +249,7 @@ public class ConsorcioService {
             }
             valorLance = valorDoLance(tipoLance, req.valorLance(), percentualLance, carta, grupo, limites);
         }
+        LocalDate vencimento = vencimentoDaPrimeiraParcela(cota, req, limites);
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
@@ -222,10 +272,40 @@ public class ConsorcioService {
         cota.setValorCarta(carta);
         cota.setParcelas(req.parcelas());
         cota.setDataAdesao(req.dataAdesao());
+        cota.setVencimentoPrimeiraParcela(vencimento);
         cota.setStatus(status);
         cota.setTipoLance(tipoLance);
         cota.setValorLance(valorLance);
         cota.setPercentualLance(percentualLance);
+    }
+
+    // Ausente: no cadastro e a data de adesao; na edicao fica o que estava, andando junto com a adesao se ela
+    // mudar (mesma distancia em dias). Conferido no cadastro, quando vem no corpo ou quando a adesao muda: nao
+    // antes da adesao nem depois do prazo da 1a parcela das Configuracoes.
+    private static LocalDate vencimentoDaPrimeiraParcela(Consorcio cota, ConsorcioRequest req, Limites limites) {
+        boolean nova = cota.getId() == null;
+        if (!nova && req.vencimentoPrimeiraParcela() == null && req.dataAdesao().equals(cota.getDataAdesao())) {
+            return cota.getVencimentoPrimeiraParcela();
+        }
+        LocalDate vencimento;
+        if (req.vencimentoPrimeiraParcela() != null) {
+            vencimento = req.vencimentoPrimeiraParcela();
+        } else if (nova) {
+            vencimento = req.dataAdesao();
+        } else {
+            vencimento = req.dataAdesao().plusDays(
+                    ChronoUnit.DAYS.between(cota.getDataAdesao(), cota.getVencimentoPrimeiraParcela()));
+        }
+        if (vencimento.isBefore(req.dataAdesao())) {
+            throw new ValidacaoException("vencimento_primeira_parcela",
+                    "O vencimento da 1ª parcela não pode ser anterior à data de adesão.");
+        }
+        LocalDate limite = req.dataAdesao().plusDays(limites.prazoPrimeiraParcela());
+        if (vencimento.isAfter(limite)) {
+            throw new ValidacaoException("vencimento_primeira_parcela", "O vencimento da 1ª parcela deve ser em até "
+                    + limites.prazoPrimeiraParcela() + " dias depois da adesão (até " + limite.format(DATA_BR) + ").");
+        }
+        return vencimento;
     }
 
     // A cota e da administradora do grupo, que precisa estar vinculada e ativa na adesao ou quando a cota muda

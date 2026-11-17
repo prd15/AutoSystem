@@ -107,7 +107,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     @Test
     void post_semLance_descartaValorDoLance() throws Exception {
-        criar(corpo("Beatriz Ramos", "GRP-2026-02", "120000.00", 80, HOJE, "ativo", "sem_lance", "5000.00"))
+        criar(corpo("Beatriz Ramos", "GRP-2026-02", "120000.00", 80, HOJE, "aguardando_primeira_parcela", "sem_lance", "5000.00"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.valor_lance").value(nullValue()));
     }
@@ -143,32 +143,32 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     @Test
     void put_recalculaPlanoPeloNovoGrupo_eMantemONumeroDaCota() throws Exception {
-        ResultActions criada = criar(padrao("ativo")).andExpect(status().isCreated());
+        ResultActions criada = criar(padrao("aguardando_primeira_parcela")).andExpect(status().isCreated());
         long id = idDe(criada);
         int numero = JsonPath.read(criada.andReturn().getResponse().getContentAsString(), "$.numero_cota");
 
-        atualizar(id, corpo("Beatriz Ramos", "GRP-2026-03", "150000.00", 100, HOJE, "contemplado", "livre", "30000.00"))
+        atualizar(id, corpo("Beatriz Ramos", "GRP-2026-03", "150000.00", 100, HOJE, "em_analise", "livre", "30000.00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.numero_cota").value(numero))
                 .andExpect(jsonPath("$.taxa_administracao").value(18.00))
                 .andExpect(jsonPath("$.valor_total_plano").value(180000.00))
                 .andExpect(jsonPath("$.valor_parcela").value(1800.00))
-                .andExpect(jsonPath("$.status").value("contemplado"))
+                .andExpect(jsonPath("$.status").value("em_analise"))
                 .andExpect(jsonPath("$.valor_lance").value(30000.00));
     }
 
     @Test
     void put_mesmoVendedorJaDesligado_continuaEditavel() throws Exception {
-        long id = idDe(criar(padrao("ativo")).andExpect(status().isCreated()));
+        long id = idDe(criar(padrao("aguardando_primeira_parcela")).andExpect(status().isCreated()));
         jdbc.update("UPDATE funcionarios SET status = 'inativo' WHERE id = ?", beatriz);
 
-        atualizar(id, padrao("ativo")).andExpect(status().isOk())
+        atualizar(id, padrao("aguardando_primeira_parcela")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.vendedor").value("Beatriz Ramos"));
     }
 
     @Test
     void put_encerradaNaoAltera_eEncerradoNaoSeEscolhe() throws Exception {
-        long id = idDe(criar(padrao("ativo")).andExpect(status().isCreated()));
+        long id = idDe(criar(padrao("aguardando_primeira_parcela")).andExpect(status().isCreated()));
 
         atualizar(id, padrao("encerrado"))
                 .andExpect(status().isUnprocessableEntity())
@@ -178,7 +178,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.status").value("cancelado"));
 
         jdbc.update("UPDATE consorcios SET status = 'encerrado' WHERE id = ?", id);
-        atualizar(id, padrao("ativo"))
+        atualizar(id, padrao("aguardando_primeira_parcela"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.erro").value("Consórcios encerrados não podem ser alterados."));
     }
@@ -186,13 +186,13 @@ class ConsorcioContratoTest extends IntegracaoTest {
     @Test
     void delete_emAnalise_204_contemplada_409_inexistente_404() throws Exception {
         long emAnalise = idDe(criar(padrao(null)).andExpect(status().isCreated()));
-        long contemplada = idDe(criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, HOJE,
-                "contemplado", "sem_lance", null)).andExpect(status().isCreated()));
+        long contemplada = idDe(criar(padrao(null)).andExpect(status().isCreated()));
+        jdbc.update("UPDATE consorcios SET status = 'contemplado' WHERE id = ?", contemplada);
 
         mockMvc.perform(delete("/api/consorcios/{id}", emAnalise)).andExpect(status().isNoContent());
         mockMvc.perform(delete("/api/consorcios/{id}", contemplada))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Consórcios contemplados ou encerrados não podem ser excluídos."));
+                .andExpect(jsonPath("$.erro").value("Consórcios com a 1ª parcela confirmada não podem ser excluídos."));
         mockMvc.perform(delete("/api/consorcios/{id}", 9999))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.erro").value("Consórcio não encontrado."));
@@ -200,7 +200,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     @Test
     void put_inexistente_404() throws Exception {
-        atualizar(9999, padrao("ativo"))
+        atualizar(9999, padrao("aguardando_primeira_parcela"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.erro").value("Consórcio não encontrado."));
     }
@@ -220,7 +220,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
     // ---- lance fixo e lance embutido ----
 
     private String comLance(String carta, String tipoLance, String lance) {
-        return corpo("Beatriz Ramos", "GRP-2026-02", carta, 80, HOJE, "ativo", tipoLance, lance);
+        return corpo("Beatriz Ramos", "GRP-2026-02", carta, 80, HOJE, "aguardando_primeira_parcela", tipoLance, lance);
     }
 
     @Test
@@ -299,7 +299,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
 
     @Test
     void post_semLance_creditoLiquidoEACartaInteira() throws Exception {
-        criar(padrao("ativo"))
+        criar(padrao("aguardando_primeira_parcela"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.credito_liquido").value(120000.00));
     }
@@ -363,8 +363,8 @@ class ConsorcioContratoTest extends IntegracaoTest {
     void percentualOriginalPersiste_emEdicaoStatusCancelamentoEConsulta() throws Exception {
         for (String percentual : new String[]{"22.50", "25.00"}) {
             long id = idDe(criar(comPercentual("100000.01", percentual)).andExpect(status().isCreated()));
-            for (String situacao : new String[]{"ativo", "contemplado", "cancelado"}) {
-                atualizar(id, comPercentual("100000.01", percentual).replace("\"ativo\"", "\"" + situacao + "\""))
+            for (String situacao : new String[]{"aguardando_primeira_parcela", "em_analise", "cancelado"}) {
+                atualizar(id, comPercentual("100000.01", percentual).replace("\"aguardando_primeira_parcela\"", "\"" + situacao + "\""))
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.percentual_lance").value(Double.parseDouble(percentual)));
                 mockMvc.perform(get("/api/consorcios")).andExpect(status().isOk())
@@ -384,8 +384,8 @@ class ConsorcioContratoTest extends IntegracaoTest {
         long id = idDe(criar(comPercentual("10000", "25")));
         jdbc.update("UPDATE consorcios SET percentual_lance=NULL, valor_carta=8000, valor_lance=1999.99 WHERE id=?", id);
         mockMvc.perform(get("/api/consorcios")).andExpect(jsonPath("$[0].percentual_lance").value(nullValue()));
-        for (String situacao : new String[]{"ativo", "contemplado", "cancelado"}) {
-            atualizar(id, comPercentual("8000", "null").replace("\"ativo\"", "\"" + situacao + "\""))
+        for (String situacao : new String[]{"aguardando_primeira_parcela", "em_analise", "cancelado"}) {
+            atualizar(id, comPercentual("8000", "null").replace("\"aguardando_primeira_parcela\"", "\"" + situacao + "\""))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.valor_lance").value(1999.99))
                     .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
         }
@@ -420,8 +420,8 @@ class ConsorcioContratoTest extends IntegracaoTest {
                 UPDATE consorcios SET valor_carta=8000, percentual_lance=NULL, valor_lance=1999.99,
                 taxa_administracao=10, fundo_reserva=1, seguro=0, valor_total_plano=8880, valor_parcela=111
                 WHERE id=?""", id);
-        for (String situacao : new String[]{"contemplado", "cancelado", "ativo"}) {
-            atualizar(id, comPercentual("8000", "null").replace("\"ativo\"", "\"" + situacao + "\""))
+        for (String situacao : new String[]{"em_analise", "cancelado", "aguardando_primeira_parcela"}) {
+            atualizar(id, comPercentual("8000", "null").replace("\"aguardando_primeira_parcela\"", "\"" + situacao + "\""))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.taxa_administracao").value(10))
                     .andExpect(jsonPath("$.fundo_reserva").value(1))
                     .andExpect(jsonPath("$.valor_total_plano").value(8880))
@@ -437,7 +437,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
     private String comPercentual(String carta, String percentual) {
         return """
                 {"cliente_id":%d,"vendedor":"Beatriz Ramos",
-                 "grupo":"GRP-2026-02","valor_carta":%s,"parcelas":80,"data_adesao":"%s","status":"ativo",
+                 "grupo":"GRP-2026-02","valor_carta":%s,"parcelas":80,"data_adesao":"%s","status":"aguardando_primeira_parcela",
                  "tipo_lance":"fixo","valor_lance":null,"percentual_lance":%s}
                 """.formatted(cliente, carta, HOJE, percentual);
     }
@@ -484,7 +484,7 @@ class ConsorcioContratoTest extends IntegracaoTest {
         criar(comLance("120000.00", "livre", "10000.00"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
-        criar(padrao("ativo"))
+        criar(padrao("aguardando_primeira_parcela"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.percentual_lance").value(nullValue()));
     }

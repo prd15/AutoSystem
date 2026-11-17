@@ -24,14 +24,14 @@ class ConsorcioRequestValidationTest {
     @Test
     void corpoValido_semViolacoes() {
         var req = new ConsorcioRequest(1L, "Beatriz Ramos", "GRP-2026-02",
-                new BigDecimal("120000.00"), 80, LocalDate.of(2026, 9, 5), StatusConsorcio.ATIVO,
+                new BigDecimal("120000.00"), 80, LocalDate.of(2026, 9, 5), null, StatusConsorcio.AGUARDANDO_PRIMEIRA_PARCELA,
                 TipoLance.SEM_LANCE, null, null, null);
         assertThat(validator.validate(req)).isEmpty();
     }
 
     @Test
     void camposObrigatorios_usamAsMensagensDaTela() {
-        var req = new ConsorcioRequest(null, null, "", new BigDecimal("0.00"), null, null, null, null, null, null, null);
+        var req = new ConsorcioRequest(null, null, "", new BigDecimal("0.00"), null, null, null, null, null, null, null, null);
 
         assertThat(validator.validate(req))
                 .extracting(v -> v.getPropertyPath() + ": " + v.getMessage())
