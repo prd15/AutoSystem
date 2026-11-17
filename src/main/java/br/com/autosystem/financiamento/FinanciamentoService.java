@@ -77,9 +77,10 @@ public class FinanciamentoService {
         this.clock = clock;
     }
 
-    // Vendedor logado vê só os próprios contratos (por vendedor_id); admin/gerente veem todos.
+    // Vendedor logado vê só os próprios contratos (por vendedor_id); admin/gerente veem todos. emAtraso
+    // (opcional) filtra pela 1a parcela vencida e nao confirmada.
     @Transactional(readOnly = true)
-    public List<FinanciamentoResponse> listar(EscopoVendas escopo) {
+    public List<FinanciamentoResponse> listar(EscopoVendas escopo, Boolean emAtraso) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         List<Financiamento> contratos;
         if (alvo.irrestrito()) {
@@ -89,7 +90,11 @@ public class FinanciamentoService {
         } else {
             contratos = repository.findByVendedorIdOrderByInicioDescIdDesc(alvo.funcionarioId());
         }
-        return contratos.stream().map(FinanciamentoResponse::from).toList();
+        LocalDate hoje = LocalDate.now(clock);
+        return contratos.stream()
+                .map(f -> FinanciamentoResponse.from(f, hoje))
+                .filter(r -> emAtraso == null || r.emAtraso() == emAtraso)
+                .toList();
     }
 
     @Transactional
@@ -125,7 +130,7 @@ public class FinanciamentoService {
                 req.entrada(), dinheiro(req.valorFinanciado()), req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(status);
         f.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaFinanciamento());
-        return FinanciamentoResponse.from(repository.save(f));
+        return FinanciamentoResponse.from(repository.save(f), LocalDate.now(clock));
     }
 
     // Contrato criado junto com a venda (store.registrarVendaComNovoFinanciamento): mesmas regras do
@@ -210,7 +215,7 @@ public class FinanciamentoService {
             throw new BusinessException("Este contrato pagou uma venda e não volta para em análise nem para aprovado.");
         }
         f.setStatus(novo);
-        return FinanciamentoResponse.from(repository.save(f));
+        return FinanciamentoResponse.from(repository.save(f), LocalDate.now(clock));
     }
 
     // POST /api/financiamentos/{id}/primeira-parcela (admin e gerente): o cliente pagou a 1a parcela ao banco.
@@ -234,7 +239,7 @@ public class FinanciamentoService {
         f.setPrimeiraParcelaDesconto(desconto);
         f.setPrimeiraParcelaPagaEm(dataPagamento);
         f.setStatus(StatusFinanciamento.PRIMEIRA_PARCELA_PAGA);
-        return FinanciamentoResponse.from(repository.save(f));
+        return FinanciamentoResponse.from(repository.save(f), LocalDate.now(clock));
     }
 
     private static void exigirNaoFinal(Financiamento f) {

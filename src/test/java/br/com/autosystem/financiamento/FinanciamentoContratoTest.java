@@ -273,6 +273,33 @@ class FinanciamentoContratoTest extends IntegracaoTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM lancamentos", Integer.class)).isZero();
     }
 
+    // A consulta indica a 1a parcela em atraso (vencida e nao confirmada) e filtra por ela.
+    @Test
+    void get_marcaAPrimeiraParcelaEmAtraso_eFiltraPorEla() throws Exception {
+        long atrasado = criarNivus("aguardando_primeira_parcela");
+        jdbc.update("UPDATE financiamentos SET inicio = ? WHERE id = ?", HOJE.minusDays(3), atrasado);
+        criar("""
+                {"cliente_id":%d,"veiculo_id":%d,"banco_id":%d,"valor_veiculo":101900.00,"entrada":30000.00,
+                 "valor_financiado":71900.00,"parcelas":36,"taxa_mensal":0.0175,"inicio":"%s",
+                 "status":"aguardando_primeira_parcela"}
+                """.formatted(cliente, kicks, bancoParceiro(), INICIO_TARDIO)).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/financiamentos").param("em_atraso", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(atrasado))
+                .andExpect(jsonPath("$[0].em_atraso").value(true))
+                .andExpect(jsonPath("$[0].dias_em_atraso").value(3));
+        mockMvc.perform(get("/api/financiamentos").param("em_atraso", "false"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].em_atraso").value(false))
+                .andExpect(jsonPath("$[0].dias_em_atraso").value(0));
+
+        // Confirmada a 1a parcela, sai do atraso.
+        confirmar(atrasado, HOJE).andExpect(status().isOk()).andExpect(jsonPath("$.em_atraso").value(false));
+        mockMvc.perform(get("/api/financiamentos").param("em_atraso", "true")).andExpect(jsonPath("$.length()").value(0));
+    }
+
     @Test
     void confirmarPrimeiraParcela_contratoEmAnaliseOuAprovado_409() throws Exception {
         long id = criarNivus("aprovado");

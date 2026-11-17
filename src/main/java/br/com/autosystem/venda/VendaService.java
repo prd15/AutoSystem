@@ -164,7 +164,7 @@ public class VendaService {
         if (!alvo.alcanca(venda.getVendedor().getId())) {
             throw new AcessoNegadoException(ACESSO_NEGADO_VENDA);
         }
-        return VendaDetalheResponse.from(venda);
+        return VendaDetalheResponse.from(venda, LocalDate.now(clock));
     }
 
     @Transactional
@@ -412,7 +412,7 @@ public class VendaService {
 
         // As consultas dos indicadores sao SQL direto: o flush leva para o banco o que o JPA ainda segura.
         vendaRepository.flush();
-        return new VendaRegistradaResponse(VendaDetalheResponse.from(salva), indicadorService.indicadores(escopo));
+        return new VendaRegistradaResponse(VendaDetalheResponse.from(salva, LocalDate.now(clock)), indicadorService.indicadores(escopo));
     }
 
     // Forma da entrada no caixa: financiamento e consorcio se repetem; a vista entra como pix.
