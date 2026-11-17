@@ -236,10 +236,14 @@ BEGIN
 
         INSERT INTO financiamentos
             (cliente_id, veiculo_id, vendedor_id, banco_id, valor_veiculo, entrada, valor_financiado,
-             parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status, primeira_parcela_paga_em)
+             parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status, primeira_parcela_paga_em,
+             desconto_primeira_parcela, primeira_parcela_desconto)
         SELECT c.id, v.id, f.id, b.id, d.valor, d.entrada, d.valor - d.entrada,
                d.parcelas, d.taxa, p.parcela, ROUND(p.parcela * d.parcelas, 2),
-               d.inicio, d.status, d.paga_em
+               d.inicio, d.status, d.paga_em,
+               -- Os que aguardam a 1a parcela nascem com o desconto das Configuracoes; o ja pago e historico (0%).
+               CASE WHEN d.paga_em IS NULL THEN cfg.desconto_primeira_parcela_financiamento ELSE 0 END,
+               CASE WHEN d.paga_em IS NULL THEN NULL ELSE 0 END
         FROM (VALUES
             ('52998224725', 'SDF4J77', 'Patrícia Gomes', 'Banco Horizonte',  109500.00, 25000.00, 48, 0.0189,
              CURRENT_DATE + 20, 'aguardando_primeira_parcela', NULL::date),
@@ -255,6 +259,7 @@ BEGIN
         JOIN clientes c ON c.cpf = d.cpf
         JOIN veiculos v ON v.placa = d.placa
         JOIN parceiros b ON b.tipo = 'banco' AND b.nome = d.banco
+        CROSS JOIN (SELECT desconto_primeira_parcela_financiamento FROM configuracoes ORDER BY id LIMIT 1) cfg
         LEFT JOIN funcionarios f ON f.nome = d.vendedor;
 
         -- As tres vendas do seed pagas por financiamento (as mesmas cuja entrada no caixa tem forma
@@ -296,11 +301,13 @@ BEGIN
             (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
              taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
              data_adesao, vencimento_primeira_parcela, primeira_parcela_paga_em, status, tipo_lance, valor_lance,
-             veiculo_id)
+             veiculo_id, desconto_primeira_parcela, primeira_parcela_desconto)
         SELECT d.cota, c.id, f.id, g.administradora_id, g.codigo, d.carta,
                g.taxa_administracao, g.fundo_reserva, g.seguro, t.total, d.parcelas,
                ROUND(t.total / d.parcelas, 2),
-               d.adesao, d.adesao + 5, d.paga_em, d.status, d.tipo_lance, d.lance, v.id
+               d.adesao, d.adesao + 5, d.paga_em, d.status, d.tipo_lance, d.lance, v.id,
+               CASE WHEN d.paga_em IS NULL THEN cfg.desconto_primeira_parcela_consorcio ELSE 0 END,
+               CASE WHEN d.paga_em IS NULL THEN NULL ELSE 0 END
         FROM (VALUES
             (18427, '98765432100', 'Beatriz Ramos',  'GRP-2026-02', 120000.00,  80, CURRENT_DATE - 24,
              CURRENT_DATE - 21, 'ativo',                       'sem_lance', NULL::numeric, NULL::varchar),
@@ -310,6 +317,7 @@ BEGIN
              NULL::date,        'aguardando_primeira_parcela', 'sem_lance', NULL::numeric, NULL::varchar)
         ) AS d(cota, cpf, vendedor, grupo, carta, parcelas, adesao, paga_em, status, tipo_lance, lance, placa)
         JOIN consorcio_grupos g ON g.codigo = d.grupo
+        CROSS JOIN (SELECT desconto_primeira_parcela_consorcio FROM configuracoes ORDER BY id LIMIT 1) cfg
         CROSS JOIN LATERAL (
             SELECT ROUND(d.carta * (1 + (g.taxa_administracao + g.fundo_reserva + g.seguro) / 100), 2) AS total
         ) t

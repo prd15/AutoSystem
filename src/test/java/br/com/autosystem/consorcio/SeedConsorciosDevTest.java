@@ -78,6 +78,9 @@ class SeedConsorciosDevTest extends IntegracaoTest {
         assertThat(cotas.get(1).get("primeira_parcela_paga_em")).isNull();
         assertThat(cotas.get(0).get("primeira_parcela_paga_em")).isNotNull();
         assertThat(cotas).allSatisfy(c -> assertThat(c.get("vencimento_primeira_parcela")).isNotNull());
+        assertThat(jdbc.queryForList("SELECT desconto_primeira_parcela FROM consorcios ORDER BY numero_cota",
+                BigDecimal.class)).usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(BigDecimal.ZERO, new BigDecimal("5"), BigDecimal.ZERO);
     }
 
     // V18: os grupos pertencem a administradoras parceiras ficticias e cada cota a administradora do grupo.

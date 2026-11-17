@@ -43,6 +43,12 @@ class SeedFinanciamentosDevTest extends IntegracaoTest {
         assertThat(contratos).extracting(c -> c.get("status"))
                 .containsExactly("aguardando_primeira_parcela", "primeira_parcela_paga", "aguardando_primeira_parcela");
         assertThat(contratos.get(1).get("primeira_parcela_paga_em")).isNotNull();
+        // Os que aguardam nascem com o desconto das Configuracoes (5%); o ja pago e historico, sem desconto.
+        assertThat(jdbc.queryForList("""
+                SELECT desconto_primeira_parcela FROM financiamentos fi JOIN veiculos v ON v.id = fi.veiculo_id
+                ORDER BY v.placa""", BigDecimal.class))
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("5"), BigDecimal.ZERO, new BigDecimal("5"));
 
         for (Map<String, Object> c : contratos) {
             int n = (Integer) c.get("parcelas");
