@@ -510,9 +510,11 @@ export function EstoquePage() {
       setCarregando(true)
       setErroCarregamento(null)
 
-      // Reservas antes dos veículos: a leitura de reservas expira as vencidas e devolve o carro para
-      // disponível (docs/04, Expiração); GET /api/veiculos não confere. Na ordem inversa, um carro de
-      // reserva recém-vencida apareceria reservado sem dados de reserva até a próxima carga.
+      // Reservas antes dos veículos, em sequência: as duas leituras expiram as vencidas (docs/04,
+      // Expiração), cada uma com o "hoje" do momento em que roda. Lendo os veículos depois, um carro
+      // nunca vem reservado sem a reserva na lista, nem na virada do dia. Em paralelo, os veículos
+      // podiam ser lidos antes da meia-noite e as reservas depois: o carro apareceria reservado sem
+      // dados (para o vendedor, "de outro vendedor", sem a ação de vender) até a próxima carga.
       try {
         const ativas = await reservasApi.listar({ status: "ativa" }, controller.signal)
         if (controller.signal.aborted) return

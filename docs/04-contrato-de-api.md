@@ -670,7 +670,7 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | Vendedor não é funcionário de cargo vendedor e ativo | `422` `campos.vendedor` "Selecione um vendedor ativo cadastrado." |
 | Nome de vendedor com homônimo ativo | `422` `campos.vendedor` "Há mais de um vendedor ativo com este nome. Selecione pelo identificador." |
 | Cliente inexistente | `404` "Cliente não encontrado." |
-| Veículo com [reserva](#reservas) ativa de outro cliente (cliente novo também é "outro") | `409` "Este veículo está reservado para outro cliente até dd/MM/aaaa." Vendido ao cliente da reserva, a reserva vira `convertida`; reserva vencida não segura o carro (fica `expirada`). Vale também em `POST /api/vendas/com-financiamento` |
+| Veículo com [reserva](#reservas) ativa de outro cliente (cliente novo também é "outro") | `409` "Este veículo está reservado para outro cliente até dd/MM/aaaa.", com a mesma frase em `campos.cliente_id`. Vendido ao cliente da reserva, a reserva vira `convertida`; reserva vencida não segura o carro (fica `expirada`). Vale também em `POST /api/vendas/com-financiamento` |
 | À vista com financiamento ou consórcio | `422` `campos.forma_pagamento` "Venda à vista não deve possuir financiamento ou consórcio vinculado." |
 | Financiamento sem id | `422` `campos.financiamento_id` "Selecione o financiamento utilizado na venda." |
 | Financiamento inexistente | `404` "Financiamento não encontrado." |
@@ -904,9 +904,13 @@ Reserva com `valida_ate` no passado expira sozinha (fica `expirada` e o veículo
 
 `disponivel`): por uma rotina diária às 00h05 de Brasília (que também roda quando a aplicação sobe) e
 
-pela conferência na leitura, em `GET /api/reservas`, `GET /api/veiculos/{id}/reserva` e em toda
+pela conferência na leitura, em `GET /api/reservas`, `GET /api/veiculos/{id}/reserva`, nas leituras de
 
-operação que confere a reserva do veículo (nova reserva, venda, edição e exclusão do veículo).
+veículo (`GET /api/veiculos`, `GET /api/veiculos/{id}`, `GET /api/veiculos/vendaveis`), em
+
+`GET /api/indicadores` e em toda operação que confere a reserva do veículo (nova reserva, venda,
+
+edição e exclusão do veículo). Assim nenhuma tela mostra como `reservado` um carro de reserva vencida.
 
 ### O que a reserva muda em outras rotas
 - `POST`/`PUT /api/veiculos`: `reservado` não se põe à mão (`422`); com a reserva ativa, o status não

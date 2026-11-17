@@ -15,6 +15,7 @@ import java.time.format.DateTimeFormatter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -119,10 +120,12 @@ class ReservaVeiculoVendaContratoTest extends IntegracaoTest {
     void venderReservadoParaOutroCliente_retorna409_eNadaMuda() throws Exception {
         Long reserva = reservar(cliente);
 
+        String mensagem = "Este veículo está reservado para outro cliente até "
+                + hoje.plusDays(7).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".";
         vender(outroCliente)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Este veículo está reservado para outro cliente até "
-                        + hoje.plusDays(7).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + "."));
+                .andExpect(jsonPath("$.erro").value(mensagem))
+                .andExpect(jsonPath("$.campos.cliente_id").value(mensagem));
 
         assertThat(statusDoVeiculo()).isEqualTo("reservado");
         assertThat(statusDaReserva(reserva)).isEqualTo("ativa");
@@ -188,7 +191,90 @@ class ReservaVeiculoVendaContratoTest extends IntegracaoTest {
         assertThat(statusDoVeiculo()).isEqualTo("vendido");
     }
 
+    // ---- leituras de veiculo conferem a expiracao, sem esperar a rotina diaria ----
+
+    @Test
+    void listarVeiculos_comReservaVencida_mostraDisponivel_eExpiraAReserva() throws Exception {
+        Long vencida = reservaVencida();
+
+        mockMvc.perform(get("/api/veiculos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itens[?(@.id == %d)].status".formatted(veiculo)).value("disponivel"))
+                .andExpect(jsonPath("$.resumo.por_status.reservado").value(0));
+
+        assertThat(statusDaReserva(vencida)).isEqualTo("expirada");
+        assertThat(statusDoVeiculo()).isEqualTo("disponivel");
+    }
+
+    @Test
+    void buscarVeiculo_comReservaVencida_mostraDisponivel() throws Exception {
+        Long vencida = reservaVencida();
+
+        mockMvc.perform(get("/api/veiculos/{id}", veiculo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("disponivel"));
+
+        assertThat(statusDaReserva(vencida)).isEqualTo("expirada");
+    }
+
+    @Test
+    void vendaveis_comReservaVencida_mostraDisponivel() throws Exception {
+        reservaVencida();
+
+        mockMvc.perform(get("/api/veiculos/vendaveis"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == %d)].status".formatted(veiculo)).value("disponivel"));
+    }
+
+    @Test
+    void indicadores_comReservaVencida_naoContamComoReservado() throws Exception {
+        reservaVencida();
+
+        mockMvc.perform(get("/api/indicadores"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservados").value(0));
+    }
+
+    // Reserva valendo continua segurando o carro nas leituras.
+    @Test
+    void listarVeiculos_comReservaValendo_continuaReservado() throws Exception {
+        Long reserva = reservar(cliente);
+
+        mockMvc.perform(get("/api/veiculos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itens[?(@.id == %d)].status".formatted(veiculo)).value("reservado"))
+                .andExpect(jsonPath("$.resumo.por_status.reservado").value(1));
+
+        assertThat(statusDaReserva(reserva)).isEqualTo("ativa");
+    }
+
+    // A venda devolve os indicadores na mesma transacao: ela nao pode expirar reservas de outros carros,
+    // senao travaria as linhas deles no meio da venda (risco de deadlock com uma leitura do Estoque).
+    @Test
+    void venda_naoExpiraReservaVencidaDeOutroVeiculo() throws Exception {
+        Long outroVeiculo = jdbc.queryForObject("""
+                INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco, placa, status)
+                VALUES ('Fiat', 'Argo', 2021, 'Branco', 2000, 70000.00, 'RES2B22', 'reservado') RETURNING id""",
+                Long.class);
+        Long vencida = jdbc.queryForObject("""
+                INSERT INTO reservas (veiculo_id, cliente_id, vendedor_id, valor_sinal, valida_ate, status)
+                VALUES (?, ?, ?, 1000.00, ?, 'ativa') RETURNING id""",
+                Long.class, outroVeiculo, outroCliente, patricia, hoje.minusDays(1));
+
+        vender(cliente).andExpect(status().isCreated());
+
+        assertThat(statusDaReserva(vencida)).isEqualTo("ativa");
+    }
+
     // ---- apoio ----
+
+    private Long reservaVencida() {
+        jdbc.update("UPDATE veiculos SET status = 'reservado' WHERE id = ?", veiculo);
+        return jdbc.queryForObject("""
+                INSERT INTO reservas (veiculo_id, cliente_id, vendedor_id, valor_sinal, valida_ate, status)
+                VALUES (?, ?, ?, 1000.00, ?, 'ativa') RETURNING id""",
+                Long.class, veiculo, cliente, patricia, hoje.minusDays(1));
+    }
 
     private Long reservar(Long clienteId) throws Exception {
         String json = mockMvc.perform(post("/api/reservas").contentType(MediaType.APPLICATION_JSON).content("""

@@ -125,7 +125,7 @@ function fixtureFormulario(opcoes = {}) {
     } },
     veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: opcoes.statusVeiculo ?? "disponivel", cor: "prata" }] },
     reservasApi: { listar: async filtro => { leiturasReserva.push(filtro); return opcoes.reservas ?? [] } },
-    clientesApi: { listar: async () => [{ id: 202, nome: "Cliente API", cpf: "52998224725" }] },
+    clientesApi: { listar: async () => [{ id: 202, nome: "Cliente API", cpf: "52998224725" }, ...(opcoes.outrosClientes ?? [])] },
     funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 303, nome: "Vendedor API", comissao: 1.5 }] },
     financeiroApi: { financiamentos: { listar: async () => [{ id: 404, cliente_id: 202, veiculo_id: 101, banco: "Banco API", status: "aprovado", valor_financiado: 80000 }] } },
     consorciosApi: { listar: async () => opcoes.cotas ?? [{ id: 505, numero_cota: 999, cliente_id: 202, veiculo_id: null, status: "contemplado", valor_carta: 120000 }] },
@@ -510,6 +510,28 @@ test("invalidação independente preserva indicadores e faz o Estoque consultar 
   runtime.unmount(); runtimeProvider.unmount()
 })
 
+test("Estoque lê as reservas antes dos veículos, para não mostrar reservado sem reserva na virada do dia", async () => {
+  const runtime = hooks(); let consultas = 0
+  const reservas = diferida()
+  const dados = { itens: [], total: 0, resumo: { valor_em_estoque: 0, por_status: { disponivel: 0, reservado: 0, vendido: 0 } } }
+  const modulo = carregar("features/estoque/estoque-page.tsx", {
+    react: runtime.react,
+    "@/lib/opcoes": carregar("lib/opcoes.ts"),
+    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] }, reservasApi: { listar: () => reservas.promise } },
+    "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) },
+    "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
+    "@/features/vendas/vendas-context": { useVendas: () => ({ revisao: 0 }) },
+    "@/lib/format": formato, "@/lib/utils": { cn: () => "" }, sonner: { toast: { error() {} } },
+    "./excluir-dialog": {}, "./quadro-view": {}, "./veiculo-detalhes-sheet": {}, "./veiculo-sheet": {},
+    "./reserva-dialog": {}, "./cancelar-reserva-dialog": {}, "./reserva-helpers": {},
+  })
+  runtime.render(() => modulo.EstoquePage()); await runtime.flush()
+  assert.equal(consultas, 0, "veículos esperam GET /api/reservas")
+  reservas.resolve([]); await runtime.flush()
+  assert.equal(consultas, 2)
+  runtime.unmount()
+})
+
 test("provider rejeita sucesso antigo desde o início da transição, antes do unmount", async () => {
   const runtime = hooks()
   const modulo = carregar("features/vendas/vendas-context.tsx", {
@@ -660,7 +682,7 @@ test("ausência de cota usa texto de compatibilidade sem afirmar validação loc
 test("venda de veículo reservado: cliente da reserva vem selecionado e outro cliente mostra o 409 da API no campo", async () => {
   const reserva = { id: 9, status: "ativa", valida_ate: "2026-11-24", dias_restantes: 7, valor_sinal: 1500, vendedor_id: 303, vendedor: "Vendedor API", veiculo: { id: 101 }, cliente: { id: 202, nome: "Cliente API" } }
   const mensagem = "Este veículo está reservado para outro cliente até 24/11/2026."
-  const f = fixtureFormulario({ statusVeiculo: "reservado", reservas: [reserva], enviar: async () => { throw new f.ApiError(409, mensagem) } })
+  const f = fixtureFormulario({ statusVeiculo: "reservado", reservas: [reserva], enviar: async () => { throw new f.ApiError(409, mensagem, { cliente_id: mensagem }) } })
   await f.runtime.flush(); await f.runtime.flush()
   assert.deepEqual(f.leiturasReserva, [{ status: "ativa", veiculo_id: 101 }])
   const aviso = f.nos().find(no => no.type === "p" && no.props.role === "status" && String(no.props.children).startsWith("Reservado para Cliente API"))
@@ -671,6 +693,31 @@ test("venda de veículo reservado: cliente da reserva vem selecionado e outro cl
   assert.equal(f.chamadas[0].dados.cliente_id, 202, "envia o cliente da reserva pré-selecionado")
   assert.equal(f.field("Cliente existente").props.erro, mensagem)
   assert.equal(f.toasts.at(-1).description, mensagem)
+  f.runtime.unmount()
+})
+
+test("409 sem campos não vai para o campo do cliente: o campo vem de ApiError.campos, não do texto", async () => {
+  const reserva = { id: 9, status: "ativa", valida_ate: "2026-11-24", dias_restantes: 7, valor_sinal: 1500, vendedor_id: 303, vendedor: "Vendedor API", veiculo: { id: 101 }, cliente: { id: 202, nome: "Cliente API" } }
+  const mensagem = "Este veículo está reservado para outro cliente até 24/11/2026."
+  const f = fixtureFormulario({ statusVeiculo: "reservado", reservas: [reserva], enviar: async () => { throw new f.ApiError(409, mensagem) } })
+  await f.runtime.flush(); await f.runtime.flush()
+  f.controle("Valor da venda").props.onChange({ target: { value: "10000000" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.field("Cliente existente").props.erro, undefined)
+  assert.equal(f.toasts.at(-1).description, mensagem, "a mensagem continua no toast")
+  f.runtime.unmount()
+})
+
+test("venda de veículo reservado: a pré-seleção vale uma vez; trocar o cliente depois é respeitado", async () => {
+  const reserva = { id: 9, status: "ativa", valida_ate: "2026-11-24", dias_restantes: 7, valor_sinal: 1500, vendedor_id: 303, vendedor: "Vendedor API", veiculo: { id: 101 }, cliente: { id: 202, nome: "Cliente API" } }
+  const f = fixtureFormulario({ statusVeiculo: "reservado", reservas: [reserva], outrosClientes: [{ id: 203, nome: "Outro Cliente", cpf: "16899535009" }], enviar: async () => { throw new f.ApiError(409, "x", { cliente_id: "x" }) } })
+  await f.runtime.flush(); await f.runtime.flush()
+  f.nos().find(no => no.type === "CommandItem" && no.props.value === "Outro Cliente 16899535009").props.onSelect()
+  await f.runtime.flush(); await f.runtime.flush()
+  f.controle("Valor da venda").props.onChange({ target: { value: "10000000" } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas[0].dados.cliente_id, 203, "envia o cliente que a pessoa escolheu depois da pré-seleção")
+  assert.equal(f.field("Cliente existente").props.erro, "x", "o 409 com campos.cliente_id aparece no campo do cliente")
   f.runtime.unmount()
 })
 
