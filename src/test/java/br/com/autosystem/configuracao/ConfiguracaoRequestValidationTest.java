@@ -27,7 +27,7 @@ class ConfiguracaoRequestValidationTest {
     private ConfiguracaoRequest valido() {
         return new ConfiguracaoRequest(
                 new Concessionaria("Auto X", "12.345.678/0001-90", "(34) 3333-0000", "contato@x.com", "Uberlandia", "MG"),
-                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null),
+                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null, null),
                 new Financeiro(30, 30), null);
     }
 
@@ -40,7 +40,7 @@ class ConfiguracaoRequestValidationTest {
     void nomeVazio_geraViolacao() {
         var req = new ConfiguracaoRequest(
                 new Concessionaria("  ", null, null, null, null, null),
-                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null),
+                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null, null),
                 new Financeiro(30, 30), null);
         assertThat(validator.validate(req))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("concessionaria.nome"));
@@ -50,7 +50,7 @@ class ConfiguracaoRequestValidationTest {
     void comissaoAcimaDe100_geraViolacao() {
         var req = new ConfiguracaoRequest(
                 new Concessionaria("Auto X", null, null, null, null, null),
-                new Comercial(new BigDecimal("150.00"), new BigDecimal("10.00"), null, null, null),
+                new Comercial(new BigDecimal("150.00"), new BigDecimal("10.00"), null, null, null, null),
                 new Financeiro(30, 30), null);
         assertThat(validator.validate(req))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("comercial.comissaoPadrao"));
@@ -60,7 +60,7 @@ class ConfiguracaoRequestValidationTest {
     void diaDePagamentoForaDoIntervalo_geraViolacao() {
         var req = new ConfiguracaoRequest(
                 new Concessionaria("Auto X", null, null, null, null, null),
-                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null),
+                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null, null),
                 new Financeiro(40, 30), null);
         assertThat(validator.validate(req))
                 .anyMatch(v -> v.getPropertyPath().toString().equals("financeiro.diaPagamentoComissao"));
@@ -90,10 +90,22 @@ class ConfiguracaoRequestValidationTest {
                 .anyMatch(v -> v.getPropertyPath().toString().equals("concessionaria.uf"));
     }
 
+    @Test
+    void prazoDaReserva_foraDe1a30_geraViolacao() {
+        for (int dias : new int[] {0, 31}) {
+            var req = new ConfiguracaoRequest(
+                    new Concessionaria("Auto X", null, null, null, null, null),
+                    new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null, dias),
+                    new Financeiro(30, 30), null);
+            assertThat(validator.validate(req))
+                    .anyMatch(v -> v.getPropertyPath().toString().equals("comercial.prazoReservaDias"));
+        }
+    }
+
     private ConfiguracaoRequest comUf(String uf) {
         return new ConfiguracaoRequest(
                 new Concessionaria("Auto X", null, null, null, null, uf),
-                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null),
+                new Comercial(new BigDecimal("1.50"), new BigDecimal("10.00"), null, null, null, null),
                 new Financeiro(30, 30), null);
     }
 }

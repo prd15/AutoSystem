@@ -50,6 +50,9 @@ public class ConfiguracaoService {
         if (comercial.vendaAcrescimoMaximo() != null) {
             c.setVendaAcrescimoMaximo(comercial.vendaAcrescimoMaximo().setScale(2, RoundingMode.HALF_UP));
         }
+        if (comercial.prazoReservaDias() != null) {
+            c.setPrazoReservaDias(comercial.prazoReservaDias());
+        }
         if (c.getComissaoPadrao().compareTo(c.getComissaoMaxima()) > 0) {
             throw new ValidacaoException("comercial.comissao_padrao",
                     "A comissão padrão não pode passar do teto de comissão (" + percentual(c.getComissaoMaxima()) + "%).");
@@ -108,6 +111,12 @@ public class ConfiguracaoService {
     @Transactional(readOnly = true)
     public int diaPagamentoComissao() {
         return carregar().getDiaPagamentoComissao();
+    }
+
+    // Prazo da reserva de veiculo, em dias: validade padrao e maxima (ReservaService).
+    @Transactional(readOnly = true)
+    public int prazoReservaDias() {
+        return carregar().getPrazoReservaDias();
     }
 
     // Limites das decisoes do P.O., lidos a cada operacao (so o admin os altera, em PUT /api/configuracoes).

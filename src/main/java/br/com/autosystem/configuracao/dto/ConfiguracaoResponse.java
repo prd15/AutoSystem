@@ -18,9 +18,11 @@ public record ConfiguracaoResponse(
     }
 
     // comissao_maxima: teto da comissao de qualquer vendedor; venda_dias_retroativos: quantos dias
-    // atras a data da venda pode estar; venda_acrescimo_maximo: % acima do preco do veiculo.
+    // atras a data da venda pode estar; venda_acrescimo_maximo: % acima do preco do veiculo;
+    // prazo_reserva_dias: quantos dias uma reserva de veiculo vale (no maximo e por padrao).
     public record Comercial(BigDecimal comissaoPadrao, BigDecimal limiteDesconto, BigDecimal comissaoMaxima,
-                            Integer vendaDiasRetroativos, BigDecimal vendaAcrescimoMaximo) {
+                            Integer vendaDiasRetroativos, BigDecimal vendaAcrescimoMaximo,
+                            Integer prazoReservaDias) {
     }
 
     public record Financeiro(Integer diaPagamentoComissao, Integer prazoPrimeiraParcela) {
@@ -36,7 +38,7 @@ public record ConfiguracaoResponse(
                 new Concessionaria(c.getNome(), c.getCnpj(), c.getTelefone(), c.getEmail(),
                         c.getCidade(), c.getUf()),
                 new Comercial(c.getComissaoPadrao(), c.getLimiteDesconto(), c.getComissaoMaxima(),
-                        c.getVendaDiasRetroativos(), c.getVendaAcrescimoMaximo()),
+                        c.getVendaDiasRetroativos(), c.getVendaAcrescimoMaximo(), c.getPrazoReservaDias()),
                 new Financeiro(c.getDiaPagamentoComissao(), c.getPrazoPrimeiraParcela()),
                 new Consorcio(c.getLanceFixoMinimo(), c.getLanceFixoMaximo(), c.getLanceEmbutidoMaximo()));
     }

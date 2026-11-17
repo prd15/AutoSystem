@@ -38,6 +38,7 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         c.setLimiteDesconto(new BigDecimal("10.00"));
         c.setDiaPagamentoComissao(31);
         c.setPrazoPrimeiraParcela(30);
+        c.setPrazoReservaDias(7);
         repository.save(c);
     }
 
@@ -49,7 +50,8 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.comercial.comissao_padrao").isNumber())
                 .andExpect(jsonPath("$.comercial.limite_desconto").isNumber())
                 .andExpect(jsonPath("$.financeiro.dia_pagamento_comissao").value(31))
-                .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(30));
+                .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(30))
+                .andExpect(jsonPath("$.comercial.prazo_reserva_dias").value(7));
     }
 
     @Test
@@ -109,5 +111,30 @@ class ConfiguracaoContratoTest extends IntegracaoTest {
         mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted(1)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.financeiro.prazo_primeira_parcela").value(1));
+    }
+
+    // Decisao do P.O. de 05/11/2026: prazo da reserva de 7 dias, editavel. Opcional no PUT, como os outros
+    // limites comerciais: ausente mantem; presente, fica entre 1 e 30 dias.
+    @Test
+    void prazoDaReserva_putSemOCampoMantem_eComOCampoAltera() throws Exception {
+        String corpo = """
+                {"concessionaria":{"nome":"Auto QA"},
+                 "comercial":{"comissao_padrao":1.50,"limite_desconto":10.00%s},
+                 "financeiro":{"dia_pagamento_comissao":30,"prazo_primeira_parcela":30}}""";
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted(",\"prazo_reserva_dias\":31")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos['comercial.prazo_reserva_dias']")
+                        .value("O prazo da reserva deve ser de no máximo 30 dias"));
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted(",\"prazo_reserva_dias\":10")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comercial.prazo_reserva_dias").value(10));
+
+        mockMvc.perform(put("/api/configuracoes").contentType(MediaType.APPLICATION_JSON).content(corpo.formatted("")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comercial.prazo_reserva_dias").value(10));
     }
 }
