@@ -115,6 +115,11 @@ class AcessoPorRotaContratoTest extends IntegracaoTest {
                 new Rota(PUT, "/api/funcionarios/{id}/acesso", GESTAO),
                 new Rota(PUT, "/api/funcionarios/{id}/acesso/senha", GESTAO),
 
+                new Rota(GET, "/api/parceiros", TODOS),
+                new Rota(GET, "/api/parceiros/{id}", TODOS),
+                new Rota(POST, "/api/parceiros", SO_ADMIN),
+                new Rota(PUT, "/api/parceiros/{id}", SO_ADMIN),
+
                 new Rota(GET, "/api/indicadores", TODOS),
                 new Rota(GET, "/api/indicadores/faturamento-mensal", TODOS),
                 new Rota(GET, "/api/indicadores/estoque-por-marca", TODOS),

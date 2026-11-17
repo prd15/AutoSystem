@@ -46,6 +46,10 @@ public abstract class IntegracaoTest {
     void limparBanco() {
         // consorcio_grupos nao entra: e dado de referencia semeado pela migration (como configuracoes).
         jdbc.execute("TRUNCATE TABLE reservas, consorcios, financiamentos, lancamentos, vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
+        // Parceiros sao referenciados pelos grupos de consorcio (dado de referencia): TRUNCATE ... CASCADE
+        // apagaria os grupos junto, entao sai por DELETE, com o id recomecando do 1.
+        jdbc.execute("DELETE FROM parceiros");
+        jdbc.execute("ALTER TABLE parceiros ALTER COLUMN id RESTART WITH 1");
         // As Configuracoes sao um registro unico que varios testes alteram: volta aos valores das
         // migrations, para um teste nao herdar o dia de pagamento ou o limite que outro deixou.
         jdbc.update("""
