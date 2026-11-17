@@ -17,26 +17,29 @@ import {
 } from "@/auth-context"
 import { AppShell } from "@/components/app-shell"
 import { CommandPalette } from "@/components/command-palette"
+import {
+  ClientesPage,
+  ConfiguracoesPage,
+  ConsorciosPage,
+  EstoquePage,
+  FinanceiroPage,
+  FinanciamentosPage,
+  FuncionariosPage,
+  PaginaSobDemanda,
+  RelatoriosPage,
+  VendasPage,
+  VisaoGeralPage,
+} from "@/components/paginas-sob-demanda"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { LoginPage } from "@/features/auth/login-page"
-import { ClientesPage } from "@/features/clientes/clientes-page"
 import { ConsorcioSheet } from "@/features/consorcios/consorcio-sheet"
-import { ConsorciosPage } from "@/features/consorcios/consorcios-page"
 import { ConsorciosProvider } from "@/features/consorcios/consorcios-context"
-import { EstoquePage } from "@/features/estoque/estoque-page"
 import { FinanciamentoSheet } from "@/features/financiamentos/financiamento-sheet"
-import { FinanciamentosPage } from "@/features/financiamentos/financiamentos-page"
-import { FinanceiroPage } from "@/features/financeiro/financeiro-page"
-import { FuncionariosPage } from "@/features/funcionarios/funcionarios-page"
-import { ConfiguracoesPage } from "@/features/configuracoes/configuracoes-page"
-import { RelatoriosPage } from "@/features/relatorios/relatorios-page"
 import { VendaDialog } from "@/features/vendas/venda-dialog"
-import { VendasPage } from "@/features/vendas/vendas-page"
 import { VendasProvider } from "@/features/vendas/vendas-context"
-import { VisaoGeralPage } from "@/features/visao-geral/visao-geral-page"
 
 function Conteudo() {
   const {
@@ -183,7 +186,9 @@ function Conteudo() {
   return (
     <>
       <AppShell acoes={acoes}>
-        {pagina}
+        <PaginaSobDemanda key={rota}>
+          {pagina}
+        </PaginaSobDemanda>
       </AppShell>
 
       <VendaDialog

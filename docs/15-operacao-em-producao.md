@@ -1,8 +1,9 @@
 # 15 — Operação em produção
 
-Como subir o AutoSystem fora do ambiente de desenvolvimento: o compose de produção, o perfil
+Como subir o AutoSystem fora do ambiente de desenvolvimento: o compose de produção, o HTTPS, o perfil
 `prod`, as variáveis de ambiente, a primeira subida, o que aparece no log e a política de backup.
-Cards E2 e E3 do [plano do back-end](12-plano-implementacao-backend.md).
+Cards E2 e E3 do [plano do back-end](12-plano-implementacao-backend.md) e o card do HTTPS com cookie
+de sessão `Secure`.
 
 ## Subir com Docker
 
@@ -10,24 +11,25 @@ Cards E2 e E3 do [plano do back-end](12-plano-implementacao-backend.md).
 nem PostgreSQL instalados.
 
 ```bash
-cp .env.example .env        # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
+cp .env.example .env        # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA (e DOMINIO, ver HTTPS)
 docker compose -f compose.prod.yaml up -d --build
-docker compose -f compose.prod.yaml ps      # os dois serviços devem ficar "healthy"
+docker compose -f compose.prod.yaml ps      # banco e aplicação "healthy", proxy "running"
 ```
 
-Depois, abrir `http://localhost:8080` e entrar com o e-mail e a senha do administrador inicial. Com o
-primeiro acesso feito, `ADMIN_EMAIL` e `ADMIN_SENHA` podem sair do `.env`.
+Depois, abrir `https://localhost` (ou `https://<DOMINIO>`) e entrar com o e-mail e a senha do
+administrador inicial. Com o primeiro acesso feito, `ADMIN_EMAIL` e `ADMIN_SENHA` podem sair do `.env`.
 
 O que o `compose.prod.yaml` sobe:
 
 | Serviço | O que é | Detalhes |
 |---|---|---|
 | `postgres` | PostgreSQL 16 | Dados no volume nomeado `dados-postgres`; **sem porta publicada**, só a aplicação o alcança; `healthcheck` com `pg_isready` |
-| `app` | A imagem do `Dockerfile` | Só sobe depois que o banco está `healthy`; publica a porta `APP_PORT` (padrão 8080); `healthcheck` em `/actuator/health` |
+| `app` | A imagem do `Dockerfile` | Só sobe depois que o banco está `healthy`; **sem porta publicada**, só o proxy a alcança; `healthcheck` em `/actuator/health` |
+| `proxy` | Caddy 2 (`Caddyfile`) | Só sobe depois que a aplicação está `healthy`; publica as portas 80 e 443 (`HTTP_PORT`/`HTTPS_PORT`); certificados no volume `dados-caddy` |
 
-Os dois reiniciam sozinhos se caírem ou se a máquina reiniciar (`restart: unless-stopped`), e o log de
-cada contêiner é limitado a 3 arquivos de 10 MB. Sem `DB_NAME`, `DB_USER` ou `DB_PASS` no `.env`, o
-próprio Compose recusa subir e diz qual falta.
+Os três reiniciam sozinhos se caírem ou se a máquina reiniciar (`restart: unless-stopped`), e o log
+de cada contêiner é limitado a 3 arquivos de 10 MB. Sem `DB_NAME`, `DB_USER` ou `DB_PASS` no `.env`,
+o próprio Compose recusa subir e diz qual falta.
 
 A imagem é construída em três estágios: o front (Node 24), o JAR (JDK 21 e Maven) e a imagem final,
 que leva só a JRE 21 e o JAR e roda com um usuário sem privilégio. Ela já sai com
@@ -76,6 +78,49 @@ Se a versão nova der problema, voltar:
 Sem a imagem anterior guardada, o caminho é voltar o código (`git checkout <versão anterior>`) e subir
 com `--build`.
 
+## HTTPS
+
+Quem chega de fora entra sempre pelo proxy (`proxy`, configurado no `Caddyfile`), em HTTPS. A
+aplicação não publica porta: só o proxy a alcança, pela rede interna do compose. O proxy:
+
+- responde em HTTPS na 443 e redireciona o HTTP da porta 80 para o HTTPS (`308`);
+- repassa a requisição para a aplicação com os cabeçalhos `X-Forwarded-*`. O perfil `prod` confia
+  neles (`server.forward-headers-strategy: native`, só vindos de endereço interno) e trata a
+  requisição como HTTPS;
+- guarda certificados e a própria autoridade interna no volume `dados-caddy`, que sobrevive ao `down`.
+
+O certificado depende do `DOMINIO` do `.env`:
+
+| `DOMINIO` | Certificado | O que precisa |
+|---|---|---|
+| Nome público (ex.: `loja.exemplo.com.br`) | Let's Encrypt, tirado e renovado pelo Caddy sozinho | O nome apontando (DNS) para esta máquina e as portas **80 e 443** abertas para a internet: o Let's Encrypt confere o domínio pela 80 |
+| `localhost` (padrão) ou o IP da máquina na rede da loja (ex.: `192.168.0.10`) | Autoridade interna do Caddy | Nada para subir. O navegador mostra aviso de certificado até a raiz dessa autoridade ser instalada no computador |
+
+Para tirar o aviso no uso dentro da loja, copiar a raiz da autoridade interna e instalá-la em cada
+computador que acessa o sistema (no Windows, em "Autoridades de Certificação Raiz Confiáveis"; no
+macOS, no Acesso às Chaves, marcada como "Confiar sempre"):
+
+```bash
+docker compose -f compose.prod.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt autosystem-raiz.crt
+```
+
+A raiz só muda se o volume `dados-caddy` for apagado (`down -v`).
+
+**Cookies.** No perfil `prod`, o cookie de sessão (`JSESSIONID`) sai `Secure`, `HttpOnly` e
+`SameSite=Lax`, e o do CSRF (`XSRF-TOKEN`) sai `Secure`. Isso vale mesmo que o proxy deixe de mandar
+`X-Forwarded-Proto`: o navegador nunca os envia por HTTP. `COOKIE_SEGURO=false` desliga o `Secure` e
+serve só para rodar a aplicação **sem** o proxy, em HTTP puro (por exemplo com `java -jar`). Sem isso,
+fora do `localhost` o navegador descarta o cookie e o login não se mantém.
+
+**HSTS.** Em domínio público, toda resposta por HTTPS leva `Strict-Transport-Security` (1 ano, com
+subdomínios): depois da primeira visita, o navegador nem tenta mais o HTTP. Em `localhost`, `*.localhost`
+e `127.*` o cabeçalho não sai de propósito. Quem testa o compose de produção na própria máquina não
+fica com o navegador forçando HTTPS no servidor de desenvolvimento, que também roda em `localhost`.
+
+**Portas.** `HTTP_PORT` e `HTTPS_PORT` mudam as portas publicadas (útil para testar ao lado de outro
+serviço que já usa 80/443). Com domínio público, mantenha 80 e 443. Em outra porta, o redirecionamento
+do HTTP aponta para a 443, então acesse direto `https://localhost:<HTTPS_PORT>`.
+
 ## Perfil `prod`
 
 Liga-se com `SPRING_PROFILES_ACTIVE=prod` (ou `--spring.profiles.active=prod`). O arquivo é
@@ -91,6 +136,7 @@ Liga-se com `SPRING_PROFILES_ACTIVE=prod` (ou `--spring.profiles.active=prod`). 
 | Corpo de erro | Mensagem em linguagem natural (`{ erro, campos }`) | Igual; nunca leva stack trace, nome de exceção nem mensagem técnica |
 | Log | `INFO` | `INFO` na aplicação, `WARN` no Hibernate |
 | Primeiro usuário | Contas do seed | Administrador criado na primeira subida a partir das variáveis (abaixo) |
+| Cookies e HSTS | Sem `Secure` (HTTP local) | Sessão `Secure` + `HttpOnly` + `SameSite=Lax`, CSRF `Secure`; HSTS em domínio público (ver [HTTPS](#https)) |
 
 ## Variáveis de ambiente
 
@@ -106,10 +152,12 @@ Nenhum segredo fica no repositório. Em produção, tudo vem do ambiente.
 | `DB_PASS` | sim | Senha do banco |
 | `ADMIN_EMAIL` | só na primeira subida | E-mail do administrador inicial |
 | `ADMIN_SENHA` | só na primeira subida | Senha do administrador inicial (6 a 72 caracteres) |
+| `COOKIE_SEGURO` | não (padrão `true`) | Cookies de sessão e do CSRF só por HTTPS. `false` apenas para rodar sem o proxy, em HTTP |
 
 No compose de produção elas vêm do `.env` (modelo em `.env.example`, que fica fora do Git).
-`SPRING_PROFILES_ACTIVE`, `DB_HOST` e `DB_PORT` o próprio compose define, e há uma a mais, só dele:
-`APP_PORT`, a porta publicada na máquina (padrão 8080).
+`SPRING_PROFILES_ACTIVE`, `DB_HOST` e `DB_PORT` o próprio compose define, e há três só dele, para o
+proxy: `DOMINIO` (padrão `localhost`), `HTTP_PORT` (padrão 80) e `HTTPS_PORT` (padrão 443). Ver
+[HTTPS](#https).
 
 Faltando uma variável obrigatória do banco, a aplicação **não sobe** e diz qual falta, antes de
 tentar qualquer conexão:
@@ -237,12 +285,6 @@ e a aplicação sobe com `DB_NAME=autosystem_restaurado`. A restauração está 
 
 ## O que fica de fora
 
-- **HTTPS.** A aplicação fala HTTP. Para expor fora da rede local é preciso um proxy com TLS na
-  frente (Nginx, Caddy, Traefik). O perfil `prod` já lê os cabeçalhos `X-Forwarded-*` do proxy
-  (`server.forward-headers-strategy: native`): com o proxy repassando `X-Forwarded-Proto: https`, os
-  cookies de sessão (`JSESSIONID`) e do CSRF (`XSRF-TOKEN`) saem `Secure` sozinhos, sem mudar nada na
-  aplicação. O proxy precisa ficar na mesma rede privada da aplicação (o Tomcat só confia nesses
-  cabeçalhos vindos de endereços internos).
 - **Backup automático dentro do compose.** O agendamento é do `cron` da máquina (exemplo acima), e
   levar os arquivos para fora dela é de quem opera a instalação.
 - **Métricas e alertas**: só o `health` está exposto.

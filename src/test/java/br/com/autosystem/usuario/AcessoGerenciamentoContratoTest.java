@@ -123,7 +123,12 @@ class AcessoGerenciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void funcionarioInexistente_404() throws Exception {
-        atualizar(login("admin@autosystem.com.br", SENHA), 99999, "x@autosystem.com.br", "vendedor", true)
+        MockHttpSession admin = login("admin@autosystem.com.br", SENHA);
+
+        atualizar(admin, 99999, "x@autosystem.com.br", "vendedor", true)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Funcionário não encontrado."));
+        redefinir(admin, 99999, "outra-senha")
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.erro").value("Funcionário não encontrado."));
     }
