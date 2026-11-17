@@ -13,14 +13,14 @@ import java.util.Optional;
 public interface FinanciamentoRepository extends JpaRepository<Financiamento, Long> {
 
     // @EntityGraph traz cliente, veiculo e vendedor na mesma consulta (sem N+1 na listagem).
-    @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor"})
+    @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor", "banco"})
     List<Financiamento> findAllByOrderByInicioDescIdDesc();
 
     // Filtra-vendedor por vinculo (vendedor.id), como em vendas.
-    @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor"})
+    @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor", "banco"})
     List<Financiamento> findByVendedorIdOrderByInicioDescIdDesc(Long vendedorId);
 
-    @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor"})
+    @EntityGraph(attributePaths = {"cliente", "veiculo", "vendedor", "banco"})
     Optional<Financiamento> findById(Long id);
 
     // O contrato pagou uma venda (vendas.financiamento_id)? Consulta pela entidade Venda so no JPQL,

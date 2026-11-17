@@ -42,6 +42,12 @@ public class ParceiroService {
     @Transactional
     public ParceiroResponse atualizar(Long id, ParceiroRequest req) {
         Parceiro p = carregar(id);
+        // Um banco com contratos nao vira administradora (nem o contrario): o contrato ficaria apontando
+        // para um parceiro do tipo errado.
+        if (req.tipo() != p.getTipo() && repository.emUso(id)) {
+            throw new BusinessException("Este parceiro já está em uso e não pode mudar de tipo.", "tipo",
+                    "Este parceiro já está em uso e não pode mudar de tipo.");
+        }
         aplicar(p, req);
         return ParceiroResponse.from(repository.save(p));
     }

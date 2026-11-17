@@ -92,10 +92,10 @@ class VeiculoExclusaoIntegrationTest extends IntegracaoTest {
         Long veiculoId = novoVeiculo();
         Long clienteId = novoCliente();
         jdbc.update("""
-                INSERT INTO financiamentos (cliente_id, veiculo_id, banco, valor_veiculo, entrada, valor_financiado,
+                INSERT INTO financiamentos (cliente_id, veiculo_id, banco_id, valor_veiculo, entrada, valor_financiado,
                     parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
-                VALUES (?, ?, 'Itaú', 100000.00, 20000.00, 80000.00, 48, 0.018900, 2390.00, 114720.00,
-                    CURRENT_DATE + 10, 'cancelado')""", clienteId, veiculoId);
+                VALUES (?, ?, ?, 100000.00, 20000.00, 80000.00, 48, 0.018900, 2390.00, 114720.00,
+                    CURRENT_DATE + 10, 'cancelado')""", clienteId, veiculoId, bancoParceiro());
 
         mockMvc.perform(delete("/api/veiculos/{id}", veiculoId))
                 .andExpect(status().isConflict())

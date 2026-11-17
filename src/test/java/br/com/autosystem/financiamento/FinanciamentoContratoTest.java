@@ -58,10 +58,10 @@ class FinanciamentoContratoTest extends IntegracaoTest {
     private String corpo(Long veiculoId, String valor, String entrada, String financiado, int parcelas,
                          String taxa, String status, String vendedor) {
         return """
-                {"cliente_id":%d,"veiculo_id":%d,"vendedor":%s,"banco":"Itaú","valor_veiculo":%s,
+                {"cliente_id":%d,"veiculo_id":%d,"vendedor":%s,"banco_id":%d,"valor_veiculo":%s,
                  "entrada":%s,"valor_financiado":%s,"parcelas":%d,"taxa_mensal":%s,"inicio":"%s","status":%s}
                 """.formatted(cliente, veiculoId, vendedor == null ? "null" : "\"" + vendedor + "\"",
-                valor, entrada, financiado, parcelas, taxa, INICIO, status == null ? "null" : "\"" + status + "\"");
+                bancoParceiro(), valor, entrada, financiado, parcelas, taxa, INICIO, status == null ? "null" : "\"" + status + "\"");
     }
 
     private ResultActions criar(String corpo) throws Exception {
@@ -87,11 +87,39 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.parcelas_pagas").value(0))
                 .andExpect(jsonPath("$.status").value("em_analise"))        // ausente -> em análise
                 .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"))
+                .andExpect(jsonPath("$.banco_id").value(bancoParceiro()))
+                .andExpect(jsonPath("$.banco").value("Banco Parceiro"))
                 .andExpect(jsonPath("$.cliente_id").value(cliente))
                 .andExpect(jsonPath("$.veiculo_id").value(nivus))
                 .andExpect(jsonPath("$.veiculo.placa").value("SDF4J77"))
                 .andExpect(jsonPath("$.veiculo.modelo").value("Nivus Highline"))
                 .andExpect(jsonPath("$.cliente.nome").value("Marina Alves Ribeiro"));
+    }
+
+    // Card das instituicoes parceiras: o contrato exige um banco parceiro ativo (nao vale administradora).
+    @Test
+    void post_bancoInativoOuQueNaoEBanco_retorna422NoBancoId() throws Exception {
+        jdbc.update("UPDATE parceiros SET ativo = FALSE WHERE id = ?", bancoParceiro());
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.banco_id")
+                        .value("O banco Banco Parceiro está inativo e não pode ser usado em contratos novos."));
+
+        Long administradora = jdbc.queryForObject(
+                "INSERT INTO parceiros (nome, tipo) VALUES ('Consórcio Aurora', 'administradora') RETURNING id", Long.class);
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null)
+                .replace("\"banco_id\":" + bancoParceiro(), "\"banco_id\":" + administradora))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.banco_id").value("Selecione um banco parceiro cadastrado."));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financiamentos", Integer.class)).isZero();
+    }
+
+    @Test
+    void post_semBanco_retorna422() throws Exception {
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null)
+                .replace("\"banco_id\":" + bancoParceiro(), "\"banco_id\":null"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.banco_id").value("Selecione o banco parceiro."));
     }
 
     @Test
@@ -161,9 +189,9 @@ class FinanciamentoContratoTest extends IntegracaoTest {
     void get_listaPorInicioDecrescente() throws Exception {
         criarNivus("ativo");
         criar("""
-                {"cliente_id":%d,"veiculo_id":%d,"banco":"BB","valor_veiculo":101900.00,"entrada":30000.00,
+                {"cliente_id":%d,"veiculo_id":%d,"banco_id":%d,"valor_veiculo":101900.00,"entrada":30000.00,
                  "valor_financiado":71900.00,"parcelas":36,"taxa_mensal":0.0175,"inicio":"%s"}
-                """.formatted(cliente, kicks, INICIO_TARDIO)).andExpect(status().isCreated());
+                """.formatted(cliente, kicks, bancoParceiro(), INICIO_TARDIO)).andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/financiamentos"))
                 .andExpect(status().isOk())

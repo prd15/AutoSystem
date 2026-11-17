@@ -27,3 +27,22 @@ ALTER TABLE configuracoes
         CHECK (desconto_primeira_parcela_financiamento BETWEEN 0 AND 10),
     ADD COLUMN desconto_primeira_parcela_consorcio     NUMERIC(5,2) NOT NULL DEFAULT 5.00
         CHECK (desconto_primeira_parcela_consorcio BETWEEN 0 AND 10);
+
+-- Financiamento passa a apontar para um banco parceiro. O texto de cada contrato vira um parceiro (um por
+-- nome, sem diferenciar maiusculas nem espacos nas pontas), com a grafia mais usada (no empate, a do contrato
+-- mais antigo), e o contrato guarda o id.
+INSERT INTO parceiros (nome, tipo)
+SELECT DISTINCT ON (lower(nome)) nome, 'banco'
+  FROM (SELECT trim(banco) AS nome, count(*) AS vezes, min(id) AS primeiro
+          FROM financiamentos
+         GROUP BY trim(banco)) grafias
+ ORDER BY lower(nome), vezes DESC, primeiro;
+
+ALTER TABLE financiamentos ADD COLUMN banco_id BIGINT REFERENCES parceiros(id) ON DELETE RESTRICT;
+UPDATE financiamentos f
+   SET banco_id = p.id
+  FROM parceiros p
+ WHERE p.tipo = 'banco' AND lower(p.nome) = lower(trim(f.banco));
+ALTER TABLE financiamentos ALTER COLUMN banco_id SET NOT NULL;
+ALTER TABLE financiamentos DROP COLUMN banco;
+CREATE INDEX idx_financiamentos_banco ON financiamentos (banco_id);

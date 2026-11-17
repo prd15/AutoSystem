@@ -227,9 +227,9 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
 
     private String financiamento(Long veiculoId, LocalDate inicio) {
         return """
-                {"cliente_id":%d,"veiculo_id":%d,"banco":"Itaú","valor_veiculo":100000.00,"entrada":20000.00,
+                {"cliente_id":%d,"veiculo_id":%d,"banco_id":%d,"valor_veiculo":100000.00,"entrada":20000.00,
                  "valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}"""
-                .formatted(cliente, veiculoId, inicio);
+                .formatted(cliente, veiculoId, bancoParceiro(), inicio);
     }
 
     private ResultActions criarFinanciamento(String corpo) throws Exception {
@@ -264,9 +264,9 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
     void primeiraParcelaDaVendaComFinanciamento_422NoCampoDoContrato() throws Exception {
         mockMvc.perform(post("/api/vendas/com-financiamento").contentType(MediaType.APPLICATION_JSON).content("""
                         {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Alan Ferreira","valor_venda":100000.00,
-                         "data_venda":"%s","financiamento":{"banco":"Itaú","valor_veiculo":100000.00,"entrada":20000.00,
+                         "data_venda":"%s","financiamento":{"banco_id":%d,"valor_veiculo":100000.00,"entrada":20000.00,
                          "parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}}"""
-                        .formatted(veiculo(), cliente, HOJE, HOJE.plusDays(31))))
+                        .formatted(veiculo(), cliente, HOJE, bancoParceiro(), HOJE.plusDays(31))))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.inicio']").exists());
     }

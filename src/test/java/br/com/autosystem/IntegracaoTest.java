@@ -37,6 +37,18 @@ public abstract class IntegracaoTest {
         return funcionarios.findById(vendedorAtivo(nome)).orElseThrow();
     }
 
+    private Long bancoParceiro;
+
+    // Banco parceiro ativo para os testes que registram financiamento (V18: o contrato aponta para um
+    // parceiro). Criado na primeira chamada de cada teste e reaproveitado nas seguintes.
+    protected Long bancoParceiro() {
+        if (bancoParceiro == null) {
+            bancoParceiro = jdbc.queryForObject(
+                    "INSERT INTO parceiros (nome, tipo) VALUES ('Banco Parceiro', 'banco') RETURNING id", Long.class);
+        }
+        return bancoParceiro;
+    }
+
     // CPF e UNIQUE e nao ha validacao de digito no banco: basta ser unico dentro do teste.
     private String cpfSintetico() {
         return String.valueOf(10000000000L + (System.nanoTime() % 89999999999L));
@@ -49,6 +61,7 @@ public abstract class IntegracaoTest {
         // Parceiros sao referenciados pelos grupos de consorcio (dado de referencia): TRUNCATE ... CASCADE
         // apagaria os grupos junto, entao sai por DELETE, com o id recomecando do 1.
         jdbc.execute("DELETE FROM parceiros");
+        bancoParceiro = null;
         jdbc.execute("ALTER TABLE parceiros ALTER COLUMN id RESTART WITH 1");
         // As Configuracoes sao um registro unico que varios testes alteram: volta aos valores das
         // migrations, para um teste nao herdar o dia de pagamento ou o limite que outro deixou.

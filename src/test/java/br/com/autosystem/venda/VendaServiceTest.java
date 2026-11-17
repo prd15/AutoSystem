@@ -22,6 +22,7 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.indicador.IndicadorService;
+import br.com.autosystem.parceiro.Parceiro;
 import br.com.autosystem.reserva.Reserva;
 import br.com.autosystem.reserva.ReservaService;
 import br.com.autosystem.reserva.StatusReserva;
@@ -147,6 +148,7 @@ class VendaServiceTest {
         f.setCliente(cliente());
         f.setVeiculo(v);
         f.setValorVeiculo(new BigDecimal(valorDaVenda));
+        f.setBanco(new Parceiro());
         f.setStatus(StatusFinanciamento.APROVADO);
         when(financiamentoRepository.travarPorId(5L)).thenReturn(Optional.of(f));
         return f;

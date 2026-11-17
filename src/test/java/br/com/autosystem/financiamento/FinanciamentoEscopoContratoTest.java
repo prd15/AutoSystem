@@ -70,12 +70,12 @@ class FinanciamentoEscopoContratoTest extends IntegracaoTest {
 
     private Long contrato(Long veiculoId, Long vendedorId) {
         return jdbc.queryForObject("""
-                INSERT INTO financiamentos (cliente_id, veiculo_id, vendedor_id, banco, valor_veiculo, entrada,
+                INSERT INTO financiamentos (cliente_id, veiculo_id, vendedor_id, banco_id, valor_veiculo, entrada,
                     valor_financiado, parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio,
                     parcelas_pagas, status)
-                VALUES (?, ?, ?, 'Itaú', 100000.00, 20000.00, 80000.00, 48, 0.0189, 2400.00, 115200.00,
+                VALUES (?, ?, ?, ?, 100000.00, 20000.00, 80000.00, 48, 0.0189, 2400.00, 115200.00,
                     DATE '2026-10-05', 0, 'ativo') RETURNING id""",
-                Long.class, cliente, veiculoId, vendedorId);
+                Long.class, cliente, veiculoId, vendedorId, bancoParceiro());
     }
 
     private MockHttpSession login(String email) throws Exception {
@@ -104,9 +104,9 @@ class FinanciamentoEscopoContratoTest extends IntegracaoTest {
     @Test
     void vendedor_registraSempreEmNomeProprio_mesmoInformandoOutroVendedor() throws Exception {
         String corpo = """
-                {"cliente_id":%d,"veiculo_id":%d,"vendedor":"Beatriz Ramos","banco":"Itaú","valor_veiculo":100000.00,
+                {"cliente_id":%d,"veiculo_id":%d,"vendedor":"Beatriz Ramos","banco_id":%d,"valor_veiculo":100000.00,
                  "entrada":20000.00,"valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}
-                """.formatted(cliente, veiculo("CCC0003"), java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).plusDays(10));
+                """.formatted(cliente, veiculo("CCC0003"), bancoParceiro(), java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).plusDays(10));
 
         mockMvc.perform(post("/api/financiamentos").session(login("alan@autosystem.com.br")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(corpo))
@@ -143,9 +143,9 @@ class FinanciamentoEscopoContratoTest extends IntegracaoTest {
 
     private String corpoContrato(Long veiculoId, String vendedorJson) {
         return """
-                {"cliente_id":%d,"veiculo_id":%d,%s"banco":"Itaú","valor_veiculo":100000.00,
+                {"cliente_id":%d,"veiculo_id":%d,%s"banco_id":%d,"valor_veiculo":100000.00,
                  "entrada":20000.00,"valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}
-                """.formatted(cliente, veiculoId, vendedorJson,
+                """.formatted(cliente, veiculoId, vendedorJson, bancoParceiro(),
                 java.time.LocalDate.now(br.com.autosystem.commons.Fuso.PADRAO).plusDays(10));
     }
 

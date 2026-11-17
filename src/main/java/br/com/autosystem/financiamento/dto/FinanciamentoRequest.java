@@ -2,9 +2,7 @@ package br.com.autosystem.financiamento.dto;
 
 import br.com.autosystem.financiamento.StatusFinanciamento;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,9 +22,9 @@ public record FinanciamentoRequest(
 
         String vendedor,
 
-        @NotBlank(message = "Informe o banco.")
-        @Size(max = 60, message = "O banco deve ter no máximo 60 caracteres")
-        String banco,
+        // Banco parceiro ativo (GET /api/parceiros?tipo=banco&ativo=true).
+        @NotNull(message = "Selecione o banco parceiro.")
+        Long bancoId,
 
         @NotNull(message = "Informe um valor de veículo válido.")
         @Digits(integer = 10, fraction = 2, message = "O valor do veículo excede o formato permitido (máx. 10 dígitos e 2 casas)")

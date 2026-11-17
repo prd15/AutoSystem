@@ -21,4 +21,8 @@ public interface ParceiroRepository extends JpaRepository<Parceiro, Long> {
     Optional<Parceiro> mesmoNome(@Param("tipo") TipoParceiro tipo, @Param("nome") String nome);
 
     Optional<Parceiro> findByCnpj(String cnpj);
+
+    // O parceiro ja esta em algum contrato? JPQL sobre Financiamento, sem o pacote parceiro depender dele.
+    @Query("select count(f) > 0 from Financiamento f where f.banco.id = :id")
+    boolean emUso(@Param("id") Long id);
 }

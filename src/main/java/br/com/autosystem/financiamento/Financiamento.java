@@ -3,6 +3,7 @@ package br.com.autosystem.financiamento;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.BaseEntity;
 import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.parceiro.Parceiro;
 import br.com.autosystem.veiculo.Veiculo;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -42,8 +43,10 @@ public class Financiamento extends BaseEntity {
     @JoinColumn(name = "vendedor_id")
     private Funcionario vendedor;
 
-    @Column(nullable = false, length = 60)
-    private String banco;
+    // Banco parceiro que financia (V18): quem paga o veiculo a loja e recebe as parcelas do cliente.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "banco_id", nullable = false)
+    private Parceiro banco;
 
     @Column(name = "valor_veiculo", nullable = false, precision = 12, scale = 2)
     private BigDecimal valorVeiculo;
@@ -110,11 +113,11 @@ public class Financiamento extends BaseEntity {
         this.vendedor = vendedor;
     }
 
-    public String getBanco() {
+    public Parceiro getBanco() {
         return banco;
     }
 
-    public void setBanco(String banco) {
+    public void setBanco(Parceiro banco) {
         this.banco = banco;
     }
 

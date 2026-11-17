@@ -55,13 +55,13 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
                          String taxa, String banco) {
         return """
                 {"veiculo_id":%d,%s,"vendedor":"Alan Ferreira","valor_venda":%s,"data_venda":"%s",
-                 "financiamento":{"banco":"%s","valor_veiculo":%s,"entrada":%s,"parcelas":%d,
+                 "financiamento":{"banco_id":%s,"valor_veiculo":%s,"entrada":%s,"parcelas":%d,
                                   "taxa_mensal":%s,"inicio":"%s"}}
                 """.formatted(nivus, cliente, valorVenda, HOJE, banco, valorVeiculo, entrada, parcelas, taxa, INICIO);
     }
 
     private String corpoValido() {
-        return corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 48, "0.0189", "Itaú");
+        return corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 48, "0.0189", String.valueOf(bancoParceiro()));
     }
 
     private ResultActions vender(String corpo) throws Exception {
@@ -92,7 +92,7 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
 
         Map<String, Object> f = jdbc.queryForMap("SELECT * FROM financiamentos");
         assertThat(f).containsEntry("status", "ativo").containsEntry("cliente_id", marina)
-                .containsEntry("veiculo_id", nivus).containsEntry("vendedor_id", alan).containsEntry("banco", "Itaú");
+                .containsEntry("veiculo_id", nivus).containsEntry("vendedor_id", alan).containsEntry("banco_id", bancoParceiro());
         // Tabela Price no servidor: 87.000 a 1,89% a.m. em 48x = 2.773,25; total = parcela × 48.
         assertThat((BigDecimal) f.get("valor_parcela")).isEqualByComparingTo("2773.25");
         assertThat((BigDecimal) f.get("valor_total_financiamento")).isEqualByComparingTo("133116.00");
@@ -119,10 +119,10 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
     @Test
     void falhaDepoisDeCriarOCliente_desfazTudo() throws Exception {
         jdbc.update("""
-                INSERT INTO financiamentos (cliente_id, veiculo_id, banco, valor_veiculo, entrada, valor_financiado,
+                INSERT INTO financiamentos (cliente_id, veiculo_id, banco_id, valor_veiculo, entrada, valor_financiado,
                     parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
-                VALUES (?, ?, 'Itaú', 112000.00, 12000.00, 100000.00, 48, 0.018900, 3000.00, 144000.00,
-                    DATE '2026-10-05', 'em_analise')""", marina, nivus);
+                VALUES (?, ?, ?, 112000.00, 12000.00, 100000.00, 48, 0.018900, 3000.00, 144000.00,
+                    DATE '2026-10-05', 'em_analise')""", marina, nivus, bancoParceiro());
 
         vender(corpoValido().replace("\"cliente_id\":" + marina, CLIENTE_NOVO))
                 .andExpect(status().isConflict())
@@ -134,7 +134,7 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void valorDoVeiculoDiferenteDoValorDaVenda_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "111999.98", "25000.00", 48, "0.0189", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "111999.98", "25000.00", 48, "0.0189", String.valueOf(bancoParceiro())))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.valor_veiculo']")
                         .value("O valor do veículo no financiamento deve ser igual ao valor negociado na venda."));
@@ -143,43 +143,54 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void valorDoVeiculoDentroDaToleranciaDeUmCentavo_ehAceito() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "111999.99", "25000.00", 48, "0.0189", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "111999.99", "25000.00", 48, "0.0189", String.valueOf(bancoParceiro())))
                 .andExpect(status().isCreated());
     }
 
     @Test
     void valorDoVeiculoZero_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "0", "0", 48, "0.0189", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "0", "0", 48, "0.0189", String.valueOf(bancoParceiro())))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.valor_veiculo']").value("Informe um valor de veículo válido."));
     }
 
     @Test
     void entradaMaiorOuIgualAoValor_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "112000.00", 48, "0.0189", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "112000.00", 48, "0.0189", String.valueOf(bancoParceiro())))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.entrada']").value("A entrada deve ser menor que o valor do veículo."));
     }
 
     @Test
     void parcelasInvalidas_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 50, "0.0189", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 50, "0.0189", String.valueOf(bancoParceiro())))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.parcelas']").value("Selecione uma quantidade de parcelas válida."));
     }
 
     @Test
     void taxaNegativa_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 48, "-0.01", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 48, "-0.01", String.valueOf(bancoParceiro())))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.taxa_mensal']").value("A taxa mensal não pode ser negativa."));
     }
 
     @Test
-    void semBanco_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 48, "0.0189", " "))
+    void bancoInativo_422NoCampoDoContrato_eNadaFicaGravado() throws Exception {
+        jdbc.update("UPDATE parceiros SET ativo = FALSE WHERE id = ?", bancoParceiro());
+
+        vender(corpoValido())
                 .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.campos['financiamento.banco']").value("Selecione o banco do financiamento."));
+                .andExpect(jsonPath("$.campos['financiamento.banco_id']")
+                        .value("O banco Banco Parceiro está inativo e não pode ser usado em contratos novos."));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM vendas", Integer.class)).isZero();
+    }
+
+    @Test
+    void semBanco_422() throws Exception {
+        vender(corpo("\"cliente_id\":" + marina, "112000.00", "112000.00", "25000.00", 48, "0.0189", "null"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos['financiamento.banco_id']").value("Selecione o banco parceiro."));
     }
 
     @Test
@@ -201,7 +212,7 @@ class VendaComFinanciamentoContratoTest extends IntegracaoTest {
     // Venda financiada nao aceita desconto (regra DESCONTO do card).
     @Test
     void comDesconto_422() throws Exception {
-        vender(corpo("\"cliente_id\":" + marina, "110000.00", "110000.00", "25000.00", 48, "0.0189", "Itaú"))
+        vender(corpo("\"cliente_id\":" + marina, "110000.00", "110000.00", "25000.00", 48, "0.0189", String.valueOf(bancoParceiro())))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.valor_venda").value("Desconto é permitido somente em vendas à vista."));
     }

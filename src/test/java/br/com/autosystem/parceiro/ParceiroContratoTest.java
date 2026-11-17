@@ -102,6 +102,32 @@ class ParceiroContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.ativo").value(true));
     }
 
+    // Banco com contrato nao vira administradora: o contrato ficaria com um parceiro do tipo errado.
+    @Test
+    void atualizar_tipoDeParceiroEmUso_retorna409_masInativarPode() throws Exception {
+        Long banco = bancoParceiro();
+        Long cliente = jdbc.queryForObject("""
+                INSERT INTO clientes (nome, cpf, telefone) VALUES ('Cliente', '52998224725', '34999990000') RETURNING id""",
+                Long.class);
+        Long veiculo = jdbc.queryForObject("""
+                INSERT INTO veiculos (marca, modelo, ano, cor, quilometragem, preco)
+                VALUES ('Honda', 'Civic', 2022, 'Prata', 1000, 100000.00) RETURNING id""", Long.class);
+        jdbc.update("""
+                INSERT INTO financiamentos (cliente_id, veiculo_id, banco_id, valor_veiculo, entrada, valor_financiado,
+                    parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
+                VALUES (?, ?, ?, 100000.00, 20000.00, 80000.00, 48, 0.0189, 2400.00, 115200.00, CURRENT_DATE + 10,
+                    'em_analise')""", cliente, veiculo, banco);
+
+        mockMvc.perform(put("/api/parceiros/{id}", banco).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Banco Parceiro\",\"tipo\":\"administradora\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.campos.tipo").value("Este parceiro já está em uso e não pode mudar de tipo."));
+        mockMvc.perform(put("/api/parceiros/{id}", banco).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Banco Parceiro\",\"tipo\":\"banco\",\"ativo\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ativo").value(false));
+    }
+
     @Test
     void atualizar_paraNomeDeOutro_retorna409() throws Exception {
         criar("{\"nome\":\"Banco Norte\",\"tipo\":\"banco\"}").andExpect(status().isCreated());

@@ -71,9 +71,28 @@ class SeedFinanciamentosDevTest extends IntegracaoTest {
         });
     }
 
+    // V18: cada contrato aponta para um banco parceiro ativo, com nome ficticio.
+    @Test
+    void cadaContratoTemUmBancoParceiroAtivo() {
+        List<Map<String, Object>> bancos = jdbc.queryForList("""
+                SELECT v.placa, p.nome, p.tipo, p.ativo
+                FROM financiamentos fi
+                JOIN veiculos v ON v.id = fi.veiculo_id
+                JOIN parceiros p ON p.id = fi.banco_id
+                ORDER BY v.placa""");
+
+        assertThat(bancos).extracting(b -> b.get("nome"))
+                .containsExactly("Banco Serra Azul", "Banco Aurora", "Banco Horizonte");
+        assertThat(bancos).allSatisfy(b -> {
+            assertThat(b.get("tipo")).isEqualTo("banco");
+            assertThat(b.get("ativo")).isEqualTo(true);
+        });
+    }
+
     @Test
     void podeExecutarOSeedNovamenteSemDuplicarContratos() {
         jdbc.execute(seedSql);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financiamentos", Integer.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM parceiros WHERE tipo = 'banco'", Integer.class)).isEqualTo(4);
     }
 }

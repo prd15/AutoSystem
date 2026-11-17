@@ -18,6 +18,9 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.parceiro.Parceiro;
+import br.com.autosystem.parceiro.ParceiroService;
+import br.com.autosystem.parceiro.TipoParceiro;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
@@ -51,16 +54,18 @@ public class FinanciamentoService {
     private final VeiculoRepository veiculoRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
+    private final ParceiroService parceiroService;
     private final Clock clock;
 
     public FinanciamentoService(FinanciamentoRepository repository, ClienteRepository clienteRepository,
                                 VeiculoRepository veiculoRepository, FuncionarioRepository funcionarioRepository,
-                                ConfiguracaoService configuracaoService, Clock clock) {
+                                ConfiguracaoService configuracaoService, ParceiroService parceiroService, Clock clock) {
         this.repository = repository;
         this.clienteRepository = clienteRepository;
         this.veiculoRepository = veiculoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
+        this.parceiroService = parceiroService;
         this.clock = clock;
     }
 
@@ -94,6 +99,7 @@ public class FinanciamentoService {
         if (!StatusFinanciamento.INICIAIS.contains(status)) {
             throw new ValidacaoException("status", "A situação inicial deve ser em análise, aprovado ou ativo.");
         }
+        Parceiro banco = parceiroService.parceiroAtivo(req.bancoId(), TipoParceiro.BANCO, "banco_id");
 
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
@@ -106,7 +112,7 @@ public class FinanciamentoService {
         }
         exigirVeiculoSemFinanciamento(veiculo);
 
-        Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), req.banco(), req.valorVeiculo(),
+        Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), banco, req.valorVeiculo(),
                 req.entrada(), dinheiro(req.valorFinanciado()), req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(status);
         return FinanciamentoResponse.from(repository.save(f));
@@ -123,10 +129,11 @@ public class FinanciamentoService {
         validarValores("financiamento.", req.valorVeiculo(), valorVenda, req.entrada(), null, req.parcelas(),
                 req.taxaMensal());
         validarPrimeiraParcela("financiamento.", req.inicio());
+        Parceiro banco = parceiroService.parceiroAtivo(req.bancoId(), TipoParceiro.BANCO, "financiamento.banco_id");
         exigirVeiculoSemFinanciamento(veiculo);
 
         BigDecimal financiado = dinheiro(req.valorVeiculo()).subtract(dinheiro(req.entrada()));
-        Financiamento f = novoContrato(cliente.get(), veiculo, vendedor, req.banco(), req.valorVeiculo(), req.entrada(),
+        Financiamento f = novoContrato(cliente.get(), veiculo, vendedor, banco, req.valorVeiculo(), req.entrada(),
                 financiado, req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(StatusFinanciamento.ATIVO);
         return repository.save(f);
@@ -153,14 +160,14 @@ public class FinanciamentoService {
     }
 
     // Parcela e total sempre pela Tabela Price, a partir do financiado já arredondado.
-    private static Financiamento novoContrato(Cliente cliente, Veiculo veiculo, Funcionario vendedor, String banco,
+    private static Financiamento novoContrato(Cliente cliente, Veiculo veiculo, Funcionario vendedor, Parceiro banco,
                                               BigDecimal valorVeiculo, BigDecimal entrada, BigDecimal financiado,
                                               int parcelas, BigDecimal taxa, LocalDate inicio) {
         Financiamento f = new Financiamento();
         f.setCliente(cliente);
         f.setVeiculo(veiculo);
         f.setVendedor(vendedor);
-        f.setBanco(banco.trim());
+        f.setBanco(banco);
         f.setValorVeiculo(dinheiro(valorVeiculo));
         f.setEntrada(dinheiro(entrada));
         f.setValorFinanciado(financiado);
