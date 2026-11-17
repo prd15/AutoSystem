@@ -198,6 +198,13 @@ class ConsorcioContratoTest extends IntegracaoTest {
     }
 
     @Test
+    void put_inexistente_404() throws Exception {
+        atualizar(9999, padrao("ativo"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Consórcio não encontrado."));
+    }
+
+    @Test
     void get_ordenaPorAdesaoDecrescente() throws Exception {
         criar(corpo("Beatriz Ramos", "GRP-2026-02", "100000.00", 80, HOJE, null, "sem_lance", null));
         criar(corpo("Beatriz Ramos", "GRP-2026-02", "110000.00", 80, DEPOIS, null, "sem_lance", null));
