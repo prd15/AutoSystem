@@ -119,3 +119,10 @@ ALTER TABLE consorcios ADD COLUMN vencimento_primeira_parcela DATE;
 UPDATE consorcios SET vencimento_primeira_parcela = data_adesao;
 ALTER TABLE consorcios ALTER COLUMN vencimento_primeira_parcela SET NOT NULL;
 ALTER TABLE consorcios ADD COLUMN primeira_parcela_paga_em DATE;
+
+-- Desconto da 1a parcela do consorcio, como no financiamento: o % das Configuracoes e gravado na cota na
+-- adesao e o valor dado fica registrado na confirmacao (0 se paga depois do vencimento). Historico com 0%.
+ALTER TABLE consorcios
+    ADD COLUMN desconto_primeira_parcela NUMERIC(5,2)  NOT NULL DEFAULT 0
+        CHECK (desconto_primeira_parcela BETWEEN 0 AND 100),
+    ADD COLUMN primeira_parcela_desconto NUMERIC(12,2) CHECK (primeira_parcela_desconto >= 0);

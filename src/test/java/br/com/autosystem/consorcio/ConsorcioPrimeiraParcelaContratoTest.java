@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -167,6 +168,60 @@ class ConsorcioPrimeiraParcelaContratoTest extends IntegracaoTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.erro").value("Consórcios com a 1ª parcela confirmada não podem ser excluídos."));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM consorcios", Integer.class)).isEqualTo(1);
+    }
+
+    // Desconto da 1a parcela: o % do consorcio nas Configuracoes fica gravado na cota. Paga ate o vencimento,
+    // vale o desconto e o subsidio vai para o caixa (1.785,00 × 5% = 89,25).
+    @Test
+    void confirmar_ateOVencimento_aplicaODescontoGravado_eLancaOSubsidio() throws Exception {
+        long id = idDe(criar(corpo("aguardando_primeira_parcela", HOJE.plusDays(5))));
+        jdbc.update("UPDATE configuracoes SET desconto_primeira_parcela_consorcio = 2");
+
+        confirmar(id, HOJE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.desconto_primeira_parcela").value(5.00))
+                .andExpect(jsonPath("$.primeira_parcela_com_desconto").value(1695.75))
+                .andExpect(jsonPath("$.primeira_parcela_desconto").value(89.25))
+                .andExpect(jsonPath("$.primeira_parcela_valor_pago").value(1695.75));
+
+        var subsidio = jdbc.queryForMap("SELECT * FROM lancamentos");
+        assertThat(subsidio).containsEntry("tipo", "saida").containsEntry("categoria", "subsidio")
+                .containsEntry("status", "pendente");
+        assertThat((java.math.BigDecimal) subsidio.get("valor")).isEqualByComparingTo("89.25");
+        assertThat((String) subsidio.get("descricao")).startsWith("Subsídio da 1ª parcela · Consórcio cota ")
+                .endsWith(" · Administradora Parceira · Letícia Barbosa Faria");
+    }
+
+    @Test
+    void confirmar_depoisDoVencimento_semDescontoNemSubsidio() throws Exception {
+        long id = idDe(criar(corpo("aguardando_primeira_parcela", null)));
+        jdbc.update("UPDATE consorcios SET data_adesao = ?, vencimento_primeira_parcela = ? WHERE id = ?",
+                HOJE.minusDays(5), HOJE.minusDays(1), id);
+
+        confirmar(id, HOJE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.primeira_parcela_desconto").value(0.00))
+                .andExpect(jsonPath("$.primeira_parcela_valor_pago").value(1785.00));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM lancamentos", Integer.class)).isZero();
+    }
+
+    // A consulta indica a 1a parcela em atraso e filtra por ela.
+    @Test
+    void listar_marcaAPrimeiraParcelaEmAtraso_eFiltra() throws Exception {
+        long atrasada = idDe(criar(corpo("aguardando_primeira_parcela", null)));
+        jdbc.update("UPDATE consorcios SET data_adesao = ?, vencimento_primeira_parcela = ? WHERE id = ?",
+                HOJE.minusDays(10), HOJE.minusDays(4), atrasada);
+        idDe(criar(corpo("aguardando_primeira_parcela", HOJE.plusDays(3))));
+
+        mockMvc.perform(get("/api/consorcios").param("em_atraso", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(atrasada))
+                .andExpect(jsonPath("$[0].em_atraso").value(true))
+                .andExpect(jsonPath("$[0].dias_em_atraso").value(4));
+        mockMvc.perform(get("/api/consorcios").param("em_atraso", "false"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].dias_em_atraso").value(0));
     }
 
     // ---- apoio ----

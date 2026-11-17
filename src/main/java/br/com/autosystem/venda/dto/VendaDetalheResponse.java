@@ -17,11 +17,11 @@ public record VendaDetalheResponse(
         ConsorcioResponse consorcio
 ) {
 
-    // hoje: o contrato embutido diz se a 1a parcela esta em atraso.
+    // hoje: o contrato e a cota embutidos dizem se a 1a parcela esta em atraso.
     public static VendaDetalheResponse from(Venda v, LocalDate hoje) {
         return new VendaDetalheResponse(
                 VendaResponse.from(v),
                 v.getFinanciamento() == null ? null : FinanciamentoResponse.from(v.getFinanciamento(), hoje),
-                v.getConsorcio() == null ? null : ConsorcioResponse.from(v.getConsorcio()));
+                v.getConsorcio() == null ? null : ConsorcioResponse.from(v.getConsorcio(), hoje));
     }
 }

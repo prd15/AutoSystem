@@ -7,11 +7,14 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.commons.DescontoPrimeiraParcela;
 import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.configuracao.ConfiguracaoService.Limites;
 import br.com.autosystem.consorcio.dto.ConsorcioRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioResponse;
 import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
+import br.com.autosystem.financeiro.LancamentoService;
+import br.com.autosystem.financeiro.SubsidioNoCaixa;
 import br.com.autosystem.funcionario.Cargo;
 import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
@@ -56,17 +59,20 @@ public class ConsorcioService {
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
     private final ParceiroService parceiroService;
+    private final LancamentoService lancamentoService;
     private final Clock clock;
 
     public ConsorcioService(ConsorcioRepository repository, GrupoConsorcioRepository grupoRepository,
                             ClienteRepository clienteRepository, FuncionarioRepository funcionarioRepository,
-                            ConfiguracaoService configuracaoService, ParceiroService parceiroService, Clock clock) {
+                            ConfiguracaoService configuracaoService, ParceiroService parceiroService,
+                            LancamentoService lancamentoService, Clock clock) {
         this.repository = repository;
         this.grupoRepository = grupoRepository;
         this.clienteRepository = clienteRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
         this.parceiroService = parceiroService;
+        this.lancamentoService = lancamentoService;
         this.clock = clock;
     }
 
@@ -97,8 +103,9 @@ public class ConsorcioService {
                 LanceConsorcio.percentualMaximoEmbutido(grupo.getLanceEmbutidoMaximo(), limites.lanceEmbutidoMaximo()));
     }
 
+    // emAtraso (opcional) filtra pela 1a parcela vencida e nao confirmada.
     @Transactional(readOnly = true)
-    public List<ConsorcioResponse> listar(EscopoVendas escopo) {
+    public List<ConsorcioResponse> listar(EscopoVendas escopo, Boolean emAtraso) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         List<Consorcio> cotas;
         if (alvo.irrestrito()) {
@@ -108,7 +115,11 @@ public class ConsorcioService {
         } else {
             cotas = repository.findByVendedorIdOrderByDataAdesaoDescIdDesc(alvo.funcionarioId());
         }
-        return cotas.stream().map(ConsorcioResponse::from).toList();
+        LocalDate hoje = LocalDate.now(clock);
+        return cotas.stream()
+                .map(c -> ConsorcioResponse.from(c, hoje))
+                .filter(r -> emAtraso == null || r.emAtraso() == emAtraso)
+                .toList();
     }
 
     @Transactional
@@ -128,8 +139,9 @@ public class ConsorcioService {
 
         Consorcio cota = new Consorcio();
         aplicar(cota, req, alvo, status);
+        cota.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaConsorcio());
         cota.setNumeroCota(sortearNumeroCota(repository.numerosDeCotaEmUso(), ThreadLocalRandom.current()));
-        return ConsorcioResponse.from(repository.save(cota));
+        return ConsorcioResponse.from(repository.save(cota), LocalDate.now(clock));
     }
 
     // Recalcula plano apenas quando carta/grupo/parcelas mudam; status preserva o histórico.
@@ -150,7 +162,7 @@ public class ConsorcioService {
         validarMudancaDeSituacao(cota.getStatus(), status);
 
         aplicar(cota, req, alvo, status);
-        return ConsorcioResponse.from(repository.save(cota));
+        return ConsorcioResponse.from(repository.save(cota), LocalDate.now(clock));
     }
 
     @Transactional
@@ -165,7 +177,8 @@ public class ConsorcioService {
     }
 
     // POST /api/consorcios/{id}/primeira-parcela (admin e gerente): o cliente pagou a 1a parcela a
-    // administradora. A cota passa a ativa e daqui em diante so muda para contemplada.
+    // administradora. A cota passa a ativa e daqui em diante so muda para contemplada. Paga ate o vencimento,
+    // vale o desconto gravado na cota e a loja lanca o subsidio no caixa.
     @Transactional
     public ConsorcioResponse confirmarPrimeiraParcela(Long id, LocalDate dataPagamento) {
         Consorcio cota = repository.travarPorId(id)
@@ -183,9 +196,17 @@ public class ConsorcioService {
             throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser anterior à adesão ("
                     + cota.getDataAdesao().format(DATA_BR) + ").");
         }
+        BigDecimal desconto = DescontoPrimeiraParcela.naConfirmacao(cota.getValorParcela(),
+                cota.getDescontoPrimeiraParcela(), cota.getVencimentoPrimeiraParcela(), dataPagamento);
+        if (desconto.signum() > 0) {
+            lancamentoService.registrarSubsidio(new SubsidioNoCaixa("Consórcio cota " + cota.getNumeroCota() + " · "
+                    + cota.getAdministradora().getNome() + " · " + cota.getCliente().getNome(), desconto, dataPagamento,
+                    cota.getVeiculo() == null ? null : cota.getVeiculo().getId()));
+        }
+        cota.setPrimeiraParcelaDesconto(desconto);
         cota.setPrimeiraParcelaPagaEm(dataPagamento);
         cota.setStatus(StatusConsorcio.ATIVO);
-        return ConsorcioResponse.from(repository.save(cota));
+        return ConsorcioResponse.from(repository.save(cota), LocalDate.now(clock));
     }
 
     // Antes da 1a parcela a cota circula entre em analise, aguardando e cancelada; ativa so pela confirmacao.

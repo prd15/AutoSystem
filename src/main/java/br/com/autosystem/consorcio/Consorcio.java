@@ -81,6 +81,14 @@ public class Consorcio extends BaseEntity {
     @Column(name = "primeira_parcela_paga_em")
     private LocalDate primeiraParcelaPagaEm;
 
+    // % de desconto na 1a parcela, das Configuracoes na adesao (nao muda depois).
+    @Column(name = "desconto_primeira_parcela", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descontoPrimeiraParcela = BigDecimal.ZERO;
+
+    // Desconto em R$ dado na confirmacao (zero se pagou depois do vencimento); nulo antes de confirmar.
+    @Column(name = "primeira_parcela_desconto", precision = 12, scale = 2)
+    private BigDecimal primeiraParcelaDesconto;
+
     @Convert(converter = StatusConsorcioConverter.class)
     @Column(nullable = false, length = 30)
     private StatusConsorcio status = StatusConsorcio.EM_ANALISE;
@@ -262,5 +270,21 @@ public class Consorcio extends BaseEntity {
 
     public void setPrimeiraParcelaPagaEm(LocalDate primeiraParcelaPagaEm) {
         this.primeiraParcelaPagaEm = primeiraParcelaPagaEm;
+    }
+
+    public BigDecimal getDescontoPrimeiraParcela() {
+        return descontoPrimeiraParcela;
+    }
+
+    public void setDescontoPrimeiraParcela(BigDecimal descontoPrimeiraParcela) {
+        this.descontoPrimeiraParcela = descontoPrimeiraParcela;
+    }
+
+    public BigDecimal getPrimeiraParcelaDesconto() {
+        return primeiraParcelaDesconto;
+    }
+
+    public void setPrimeiraParcelaDesconto(BigDecimal primeiraParcelaDesconto) {
+        this.primeiraParcelaDesconto = primeiraParcelaDesconto;
     }
 }
