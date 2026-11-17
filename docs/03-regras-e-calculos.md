@@ -191,9 +191,47 @@ Simulação e contrato usam o **mesmo** total: a parcela arredondada para 2 casa
 centavos). Com taxa zero o arredondamento pode deixar o total alguns centavos abaixo do principal
 (100.000 / 48 → 2.083,33 × 48 = 99.999,84); nesse caso os juros ficam em 0.
 
-O simulador mostra as 5 primeiras linhas da tabela de amortização. A próxima parcela de um
-contrato é `inicio + parcelas_pagas` meses, preservando o dia quando o mês seguinte tem
-menos dias (`lib/financeiro.ts:4`).
+O simulador mostra as 5 primeiras linhas da tabela de amortização. Desde a `V18` a loja não
+acompanha as parcelas depois da 1ª (ver abaixo), então `parcelas_pagas` e a "próxima parcela"
+deixaram de valer na API; a coluna fica no banco como registro dos contratos antigos.
+
+### Financiamento e consórcio por instituições parceiras, só até a 1ª parcela (`V18`)
+
+Origem: revisão do sistema com o professor (nov/2026). O banco paga o veículo à loja e recebe as
+parcelas do cliente; no consórcio, a parcela é paga à administradora. A loja intermedia e acompanha
+o contrato ou a cota **até a 1ª parcela**. Implementação: `parceiro/ParceiroService.java`,
+`financiamento/FinanciamentoService.java`, `consorcio/ConsorcioService.java`,
+`commons/DescontoPrimeiraParcela.java` e `commons/AtrasoPrimeiraParcela.java`.
+
+```
+
+Financiamento: em_analise → aprovado → aguardando_primeira_parcela → primeira_parcela_paga (final)
+               qualquer um antes da 1ª parcela → cancelado (final)
+Consórcio:     em_analise ⇄ aguardando_primeira_parcela ⇄ cancelado
+               aguardando_primeira_parcela → ativo (1ª paga) → contemplado → encerrado (venda)
+
+desconto da 1ª parcela (R$) = parcela × percentual gravado no contrato/cota ÷ 100   (2 casas, HALF_UP)
+1ª parcela com desconto     = parcela − desconto
+desconto na confirmação     = desconto, se data do pagamento ≤ vencimento; senão 0
+dias em atraso              = hoje − vencimento, se aguarda a 1ª parcela e hoje > vencimento; senão 0
+
+```
+
+- **Parceiro do tipo certo e ativo** em contrato ou cota novos: banco no financiamento (também o
+  criado com a venda) e a administradora do grupo na cota. Contrato e cota antigos continuam com o
+  parceiro com que foram feitos, mesmo que ele seja inativado depois.
+- **Percentual gravado na criação:** `financeiro.desconto_primeira_parcela` (contrato) e
+  `consorcio.desconto_primeira_parcela` (cota), de 0 a 10%, inicial 5% (a confirmar com o P.O.).
+  Mudar as Configurações não muda contratos e cotas já feitos.
+- **Vencimento:** no financiamento é o `inicio`; na cota, `vencimento_primeira_parcela` (padrão:
+  a data de adesão; até `financeiro.prazo_primeira_parcela` dias depois dela).
+- **Subsídio:** desconto maior que zero na confirmação vira uma saída **pendente** no caixa,
+  categoria `subsidio` ("Subsídio da 1ª parcela"), com vencimento no dia do pagamento. O gerente a
+  quita quando acertar com o banco ou a administradora.
+- **Depois da 1ª parcela** o contrato não muda mais de status e a cota só passa a contemplada
+  (`409`); a cota com a 1ª parcela confirmada também não se exclui.
+- Exemplo: parcela de R$ 2.693,56 com 5% → desconto R$ 134,68, 1ª parcela R$ 2.558,88 se paga até o
+  vencimento; um dia depois, R$ 2.693,56 e nenhum subsídio.
 
 ### Derivações da tela de estoque
 
