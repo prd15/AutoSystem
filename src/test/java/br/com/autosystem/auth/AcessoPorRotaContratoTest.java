@@ -121,6 +121,11 @@ class AcessoPorRotaContratoTest extends IntegracaoTest {
 
                 new Rota(GET, "/api/relatorios", GESTAO),
 
+                new Rota(GET, "/api/reservas", TODOS),
+                new Rota(POST, "/api/reservas", TODOS),
+                new Rota(POST, "/api/reservas/{id}/cancelar", TODOS),
+                new Rota(GET, "/api/veiculos/{id}/reserva", TODOS),
+
                 new Rota(GET, "/api/usuarios", SO_ADMIN),
                 new Rota(GET, "/api/usuarios/{id}", SO_ADMIN),
 
