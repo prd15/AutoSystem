@@ -1,5 +1,7 @@
 import {
   CalendarDays,
+  BookmarkCheck,
+  BookmarkX,
   Car,
   CircleDollarSign,
   Fuel,
@@ -11,7 +13,7 @@ import {
   ShoppingCart,
 } from "lucide-react"
 
-import type { Cambio, Combustivel, VeiculoDTO } from "@/api"
+import type { Cambio, Combustivel, ReservaDTO, VeiculoDTO } from "@/api"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,6 +25,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { dataBR, diasDesde, moeda, numero } from "@/lib/format"
+
+import { ReservaResumo } from "./reserva-resumo"
 
 type Veiculo = VeiculoDTO
 
@@ -48,6 +52,11 @@ type VeiculoDetalhesSheetProps = {
   veiculo: Veiculo | null
   onEditar?: (veiculo: Veiculo) => void
   onRegistrarVenda?: (veiculo: Veiculo) => void
+  /** Reserva ativa do veículo, quando a API a devolve para este perfil. */
+  reserva?: ReservaDTO
+  reservaDeOutroVendedor?: boolean
+  onReservar?: (veiculo: Veiculo) => void
+  onCancelarReserva?: (reserva: ReservaDTO) => void
 }
 
 function LinhaDetalhe({
@@ -90,6 +99,10 @@ export function VeiculoDetalhesSheet({
   veiculo,
   onEditar,
   onRegistrarVenda,
+  reserva,
+  reservaDeOutroVendedor = false,
+  onReservar,
+  onCancelarReserva,
 }: VeiculoDetalhesSheetProps) {
   if (!veiculo) {
     return null
@@ -145,6 +158,18 @@ export function VeiculoDetalhesSheet({
         </SheetHeader>
 
         <div className="scroll-mac flex-1 overflow-y-auto px-6 py-5">
+          {veiculo.status === "reservado" && (
+            <section className="mb-6" aria-labelledby="detalhe-reserva">
+              <p id="detalhe-reserva" className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-[0.08em] uppercase">
+                Reserva
+              </p>
+
+              <div className="bg-warning/40 rounded-xl border px-4 py-3">
+                <ReservaResumo reserva={reserva} reservaDeOutroVendedor={reservaDeOutroVendedor} />
+              </div>
+            </section>
+          )}
+
           <section>
             <p className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-[0.08em] uppercase">
               Dados do veículo
@@ -237,7 +262,7 @@ export function VeiculoDetalhesSheet({
           </section>
         </div>
 
-        <SheetFooter className="flex-row items-center justify-end gap-2 border-t px-6 py-4">
+        <SheetFooter className="flex-row flex-wrap items-center justify-end gap-2 border-t px-6 py-4">
           {onEditar && (
             <Button
               type="button"
@@ -252,7 +277,35 @@ export function VeiculoDetalhesSheet({
             </Button>
           )}
 
-          {onRegistrarVenda && veiculo.status !== "vendido" && (
+          {onCancelarReserva && reserva && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onOpenChange(false)
+                onCancelarReserva(reserva)
+              }}
+            >
+              <BookmarkX className="size-4" />
+              Cancelar reserva
+            </Button>
+          )}
+
+          {onReservar && veiculo.status === "disponivel" && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onOpenChange(false)
+                onReservar(veiculo)
+              }}
+            >
+              <BookmarkCheck className="size-4" />
+              Reservar
+            </Button>
+          )}
+
+          {onRegistrarVenda && veiculo.status !== "vendido" && !(veiculo.status === "reservado" && reservaDeOutroVendedor) && (
             <Button
               type="button"
               onClick={() => {

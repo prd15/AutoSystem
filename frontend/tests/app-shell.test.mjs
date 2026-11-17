@@ -57,19 +57,26 @@ for (const recurso of ["clientes", "veiculos"]) test(`mutação ${recurso} atual
 })
 
 for (const perfil of ["admin", "gerente", "vendedor"]) test(`Estoque ${perfil}: consulta API e restringe ações de gestão`, async () => {
-  const runtime = hooks(); let consultas = 0
+  const runtime = hooks(); let consultas = 0; const filtrosReserva = [], ordem = []
   const dados = { itens: [], total: 0, resumo: { valor_em_estoque: 0, por_status: { disponivel: 0, reservado: 0, vendido: 0 } } }
   const modulo = carregar("features/estoque/estoque-page.tsx", {
     react: runtime.react,
     "@/lib/opcoes": carregar("lib/opcoes.ts"),
-    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] } },
+    "@/api": { veiculosApi: { listar: async () => { consultas++; ordem.push("veiculos"); return dados }, marcas: async () => [] }, reservasApi: { listar: async filtro => { filtrosReserva.push(filtro); ordem.push("reservas"); return [] } } },
     "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) }, "@/auth-context": { useAuth: () => ({ usuario: { perfil } }) },
     "@/features/vendas/vendas-context": { useVendas: () => ({ revisao: 0 }) },
     "@/lib/format": carregar("lib/format.ts"), "@/lib/utils": { cn: () => "" }, sonner: { toast: { error() {} } },
     "./excluir-dialog": { ExcluirDialog: "ExcluirDialog" }, "./quadro-view": { QuadroView: "QuadroView" }, "./veiculo-detalhes-sheet": { VeiculoDetalhesSheet: "VeiculoDetalhesSheet" }, "./veiculo-sheet": { VeiculoSheet: "VeiculoSheet" },
+    "./reserva-dialog": { ReservaDialog: "ReservaDialog" }, "./cancelar-reserva-dialog": { CancelarReservaDialog: "CancelarReservaDialog" }, "./reserva-helpers": carregar("features/estoque/reserva-helpers.ts"),
   })
   runtime.render(() => modulo.EstoquePage()); const tree = await runtime.flush()
   assert.equal(consultas, 2)
+  // Todos os perfis reservam; a lista de reservas ativas vem da API (o vendedor recebe só as próprias).
+  assert.deepEqual(filtrosReserva, [{ status: "ativa" }])
+  // A leitura de reservas expira as vencidas: precisa vir antes da lista de veículos.
+  assert.deepEqual(ordem, ["reservas", "veiculos", "veiculos"])
+  assert.equal(arvore(tree).some(no => no.type === "ReservaDialog"), true)
+  assert.equal(arvore(tree).some(no => no.type === "CancelarReservaDialog"), true)
   assert.equal(arvore(tree).some(no => no.type === "VeiculoSheet"), perfil !== "vendedor")
   assert.equal(arvore(tree).some(no => no.type === "ExcluirDialog"), perfil !== "vendedor")
   runtime.unmount()

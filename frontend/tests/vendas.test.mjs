@@ -490,12 +490,13 @@ test("invalidação independente preserva indicadores e faz o Estoque consultar 
   const modulo = carregar("features/estoque/estoque-page.tsx", {
     react: runtime.react,
     "@/lib/opcoes": carregar("lib/opcoes.ts"),
-    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] } },
+    "@/api": { veiculosApi: { listar: async () => { consultas++; return dados }, marcas: async () => [] }, reservasApi: { listar: async () => [] } },
     "@/app-context": { useApp: () => ({ setBuscaEstoque() {} }) },
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "vendedor" } }) },
     "@/features/vendas/vendas-context": { useVendas: () => contexto },
     "@/lib/format": formato, "@/lib/utils": { cn: () => "" }, sonner: { toast: { error() {} } },
     "./excluir-dialog": {}, "./quadro-view": {}, "./veiculo-detalhes-sheet": {}, "./veiculo-sheet": {},
+    "./reserva-dialog": {}, "./cancelar-reserva-dialog": {}, "./reserva-helpers": {},
   })
   runtime.render(() => modulo.EstoquePage()); await runtime.flush()
   assert.equal(consultas, 2)
