@@ -45,6 +45,7 @@ type Configuracoes = {
     comissao_maxima: string
     venda_dias_retroativos: string
     venda_acrescimo_maximo: string
+    prazo_reserva_dias: string
   }
 
   financeiro: {
@@ -58,7 +59,7 @@ function formulario(dados: ConfiguracoesDTO): Configuracoes {
   validarRespostaConfiguracoes(dados)
   return {
     concessionaria: { nome: dados.concessionaria.nome, cnpj: dados.concessionaria.cnpj ?? "", telefone: dados.concessionaria.telefone ?? "", email: dados.concessionaria.email ?? "", cidade: dados.concessionaria.cidade ?? "", uf: dados.concessionaria.uf ?? "" },
-    comercial: { comissaoPadrao: dados.comercial.comissao_padrao.toFixed(2).replace(".", ","), limiteDesconto: dados.comercial.limite_desconto.toFixed(2).replace(".", ","), comissao_maxima: String(dados.comercial.comissao_maxima).replace(".", ","), venda_dias_retroativos: String(dados.comercial.venda_dias_retroativos), venda_acrescimo_maximo: String(dados.comercial.venda_acrescimo_maximo).replace(".", ",") },
+    comercial: { comissaoPadrao: dados.comercial.comissao_padrao.toFixed(2).replace(".", ","), limiteDesconto: dados.comercial.limite_desconto.toFixed(2).replace(".", ","), comissao_maxima: String(dados.comercial.comissao_maxima).replace(".", ","), venda_dias_retroativos: String(dados.comercial.venda_dias_retroativos), venda_acrescimo_maximo: String(dados.comercial.venda_acrescimo_maximo).replace(".", ","), prazo_reserva_dias: String(dados.comercial.prazo_reserva_dias) },
     financeiro: { diaPagamentoComissao: String(dados.financeiro.dia_pagamento_comissao), prazoPrimeiraParcela: String(dados.financeiro.prazo_primeira_parcela) },
     consorcio: Object.fromEntries(Object.entries(dados.consorcio).map(([chave, valor]) => [chave, String(valor).replace(".", ",")])) as Configuracoes["consorcio"],
   }
@@ -66,7 +67,7 @@ function formulario(dados: ConfiguracoesDTO): Configuracoes {
 
 const formularioVazio: Configuracoes = {
   concessionaria: { nome: "", cnpj: "", telefone: "", email: "", cidade: "", uf: "" },
-  comercial: { comissaoPadrao: "", limiteDesconto: "", comissao_maxima: "", venda_dias_retroativos: "", venda_acrescimo_maximo: "" },
+  comercial: { comissaoPadrao: "", limiteDesconto: "", comissao_maxima: "", venda_dias_retroativos: "", venda_acrescimo_maximo: "", prazo_reserva_dias: "" },
   financeiro: { diaPagamentoComissao: "", prazoPrimeiraParcela: "" },
   consorcio: { lance_fixo_minimo: "", lance_fixo_maximo: "", lance_embutido_maximo: "" },
 }
@@ -85,6 +86,8 @@ function validarConfiguracoes(configuracoes: Configuracoes) {
   }
   const dias = configuracoes.comercial.venda_dias_retroativos
   if (!/^\d+$/.test(dias) || Number(dias) > 365) erros["comercial.venda_dias_retroativos"] = "Informe de 0 a 365 dias inteiros."
+  const reserva = configuracoes.comercial.prazo_reserva_dias
+  if (!/^\d+$/.test(reserva) || Number(reserva) < 1 || Number(reserva) > 30) erros["comercial.prazo_reserva_dias"] = "Informe de 1 a 30 dias inteiros."
   const prazo = configuracoes.financeiro.prazoPrimeiraParcela
   if (prazo.trim() && (!/^\d+$/.test(prazo) || Number(prazo) < 1 || Number(prazo) > 365)) erros["financeiro.prazo_primeira_parcela"] = "O prazo da primeira parcela deve estar entre 1 e 365 dias."
   if (Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")) > Number(configuracoes.comercial.comissao_maxima.replace(",", "."))) erros["comercial.comissao_padrao"] = "A comissão padrão não pode passar do teto de comissão."
@@ -432,7 +435,7 @@ export function ConfiguracoesPage() {
       if (negocioAlterado && podeAlterarConfiguracoesGerais && configuracoesCarregadas) {
         const dados = await configuracoesApi.salvar({
           concessionaria: configuracoes.concessionaria,
-          comercial: { comissao_padrao: Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")), limite_desconto: Number(configuracoes.comercial.limiteDesconto.replace(",", ".")), comissao_maxima: Number(configuracoes.comercial.comissao_maxima.replace(",", ".")), venda_dias_retroativos: Number(configuracoes.comercial.venda_dias_retroativos), venda_acrescimo_maximo: Number(configuracoes.comercial.venda_acrescimo_maximo.replace(",", ".")) },
+          comercial: { comissao_padrao: Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")), limite_desconto: Number(configuracoes.comercial.limiteDesconto.replace(",", ".")), comissao_maxima: Number(configuracoes.comercial.comissao_maxima.replace(",", ".")), venda_dias_retroativos: Number(configuracoes.comercial.venda_dias_retroativos), venda_acrescimo_maximo: Number(configuracoes.comercial.venda_acrescimo_maximo.replace(",", ".")), prazo_reserva_dias: Number(configuracoes.comercial.prazo_reserva_dias) },
           financeiro: { dia_pagamento_comissao: Number(configuracoes.financeiro.diaPagamentoComissao), prazo_primeira_parcela: Number(configuracoes.financeiro.prazoPrimeiraParcela) },
           consorcio: { lance_fixo_minimo: Number(configuracoes.consorcio.lance_fixo_minimo.replace(",", ".")), lance_fixo_maximo: Number(configuracoes.consorcio.lance_fixo_maximo.replace(",", ".")), lance_embutido_maximo: Number(configuracoes.consorcio.lance_embutido_maximo.replace(",", ".")) },
         })
@@ -948,9 +951,9 @@ export function ConfiguracoesPage() {
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            {([ ["comissao_maxima", "Comissão máxima (%)"], ["venda_dias_retroativos", "Dias permitidos para venda retroativa"], ["venda_acrescimo_maximo", "Acréscimo máximo sobre o veículo (%)"] ] as const).map(([campo, rotulo]) => <div key={campo} className="space-y-1.5">
+            {([ ["comissao_maxima", "Comissão máxima (%)"], ["venda_dias_retroativos", "Dias permitidos para venda retroativa"], ["venda_acrescimo_maximo", "Acréscimo máximo sobre o veículo (%)"], ["prazo_reserva_dias", "Prazo padrão da reserva (dias)"] ] as const).map(([campo, rotulo]) => <div key={campo} className="space-y-1.5">
               <Label htmlFor={`config-${campo}`}>{rotulo}</Label>
-              <Input id={`config-${campo}`} {...validacao(`comercial.${campo}`)} value={configuracoes.comercial[campo]} inputMode={campo === "venda_dias_retroativos" ? "numeric" : "decimal"} onChange={e => alterarComercial(campo, e.target.value)} />
+              <Input id={`config-${campo}`} {...validacao(`comercial.${campo}`)} value={configuracoes.comercial[campo]} inputMode={campo === "venda_dias_retroativos" || campo === "prazo_reserva_dias" ? "numeric" : "decimal"} onChange={e => alterarComercial(campo, e.target.value)} />
               {mensagemCampo(`comercial.${campo}`)}
             </div>)}
           </div>

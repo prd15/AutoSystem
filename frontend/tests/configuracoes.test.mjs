@@ -4,7 +4,7 @@ import { hooks, carregar, arvore, texto, diferida, janela } from "./helpers/harn
 
 const dados = {
   concessionaria: { nome: "Loja do servidor", cnpj: null, telefone: "31999999999", email: null, cidade: "Belo Horizonte", uf: "MG" },
-  comercial: { comissao_padrao: 2.75, limite_desconto: 4.5, comissao_maxima: 10, venda_dias_retroativos: 30, venda_acrescimo_maximo: 15 },
+  comercial: { comissao_padrao: 2.75, limite_desconto: 4.5, comissao_maxima: 10, venda_dias_retroativos: 30, venda_acrescimo_maximo: 15, prazo_reserva_dias: 7 },
   financeiro: { dia_pagamento_comissao: 21, prazo_primeira_parcela: 365 },
   consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
 }
@@ -84,6 +84,26 @@ test("limites comerciais vêm da API, validam e preservam todos os blocos no PUT
   assert.equal(f.chamadas[0][1].comercial.venda_acrescimo_maximo, 2.75)
   assert.deepEqual(f.chamadas[0][1].consorcio, dados.consorcio)
   assert.deepEqual(f.chamadas[0][1].financeiro, dados.financeiro)
+})
+
+test("prazo padrão da reserva aceita só de 1 a 30 dias inteiros e vai no PUT", async () => {
+  const f = fixture()
+  assert.equal(input(await f.tree(), "config-prazo_reserva_dias").props.value, "7")
+  for (const invalido of ["0", "31", "2,5", ""]) {
+    input(await f.tree(), "config-prazo_reserva_dias").props.onChange({ target: { value: invalido } })
+    await botao(await f.tree(), "Salvar alterações").props.onClick()
+    assert.equal(f.chamadas.length, 0, `não envia com ${JSON.stringify(invalido)}`)
+  }
+  input(await f.tree(), "config-prazo_reserva_dias").props.onChange({ target: { value: "3" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(f.chamadas[0][1].comercial.prazo_reserva_dias, 3)
+})
+
+test("gerente vê o prazo padrão da reserva, mas não altera", async () => {
+  const f = fixture("gerente")
+  const arvoreGerente = await f.tree()
+  assert.equal(input(arvoreGerente, "config-prazo_reserva_dias").props.value, "7")
+  assert.ok(arvore(arvoreGerente).some(no => no.type === "fieldset" && no.props.disabled === true && arvore(no).includes(input(arvoreGerente, "config-prazo_reserva_dias"))))
 })
 
 for (const [id, campo] of [["config-comissao", "comercial.comissao_padrao"], ["config-desconto", "comercial.limite_desconto"], ["config-dia-comissao", "financeiro.dia_pagamento_comissao"], ["config-prazo-parcela", "financeiro.prazo_primeira_parcela"]]) test(`${campo} vazio é obrigatório: não envia PUT nem anuncia sucesso`, async () => {
