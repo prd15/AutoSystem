@@ -670,7 +670,7 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | Vendedor não é funcionário de cargo vendedor e ativo | `422` `campos.vendedor` "Selecione um vendedor ativo cadastrado." |
 | Nome de vendedor com homônimo ativo | `422` `campos.vendedor` "Há mais de um vendedor ativo com este nome. Selecione pelo identificador." |
 | Cliente inexistente | `404` "Cliente não encontrado." |
-| Veículo com [reserva](#reservas) ativa de outro cliente (cliente novo também é "outro") | `409` "Este veículo está reservado para outro cliente até dd/MM/aaaa." Vendido ao cliente da reserva, a reserva vira `convertida`; reserva vencida não segura o carro (fica `expirada`). Vale também em `POST /api/vendas/com-financiamento` |
+| Veículo com [reserva](#reservas) ativa de outro cliente (cliente novo também é "outro") | `409` "Este veículo está reservado para outro cliente até dd/MM/aaaa.", com a mesma frase em `campos.cliente_id`. Vendido ao cliente da reserva, a reserva vira `convertida`; reserva vencida não segura o carro (fica `expirada`). Vale também em `POST /api/vendas/com-financiamento` |
 | À vista com financiamento ou consórcio | `422` `campos.forma_pagamento` "Venda à vista não deve possuir financiamento ou consórcio vinculado." |
 | Financiamento sem id | `422` `campos.financiamento_id` "Selecione o financiamento utilizado na venda." |
 | Financiamento inexistente | `404` "Financiamento não encontrado." |

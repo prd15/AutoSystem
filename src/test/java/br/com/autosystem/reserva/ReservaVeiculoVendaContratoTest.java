@@ -119,10 +119,12 @@ class ReservaVeiculoVendaContratoTest extends IntegracaoTest {
     void venderReservadoParaOutroCliente_retorna409_eNadaMuda() throws Exception {
         Long reserva = reservar(cliente);
 
+        String mensagem = "Este veículo está reservado para outro cliente até "
+                + hoje.plusDays(7).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".";
         vender(outroCliente)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Este veículo está reservado para outro cliente até "
-                        + hoje.plusDays(7).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + "."));
+                .andExpect(jsonPath("$.erro").value(mensagem))
+                .andExpect(jsonPath("$.campos.cliente_id").value(mensagem));
 
         assertThat(statusDoVeiculo()).isEqualTo("reservado");
         assertThat(statusDaReserva(reserva)).isEqualTo("ativa");

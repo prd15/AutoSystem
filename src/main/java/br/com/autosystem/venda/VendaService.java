@@ -268,8 +268,10 @@ public class VendaService {
         Reserva reserva = reservaService.vigente(veiculo).orElse(null);
         if (reserva != null && (clienteExistente == null
                 || !reserva.getCliente().getId().equals(clienteExistente.getId()))) {
-            throw new BusinessException("Este veículo está reservado para outro cliente até "
-                    + reserva.getValidaAte().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".");
+            String mensagem = "Este veículo está reservado para outro cliente até "
+                    + reserva.getValidaAte().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".";
+            // campos.cliente_id: o front destaca o campo do cliente sem depender do texto da mensagem.
+            throw new BusinessException(mensagem, "cliente_id", mensagem);
         }
         return reserva;
     }
