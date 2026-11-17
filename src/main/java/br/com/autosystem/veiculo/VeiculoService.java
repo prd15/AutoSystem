@@ -3,6 +3,7 @@ package br.com.autosystem.veiculo;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.reserva.ReservaService;
 import br.com.autosystem.veiculo.dto.VeiculoListaResponse;
 import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
@@ -27,13 +28,19 @@ import java.util.Map;
 @Service
 public class VeiculoService {
 
+    private static final String RESERVADO_SO_PELA_RESERVA =
+            "Um veículo só pode ficar reservado pelo registro de uma reserva.";
+
     private final VeiculoRepository repository;
     private final VendaRepository vendaRepository;
+    private final ReservaService reservaService;
     private final Clock clock;
 
-    public VeiculoService(VeiculoRepository repository, VendaRepository vendaRepository, Clock clock) {
+    public VeiculoService(VeiculoRepository repository, VendaRepository vendaRepository,
+                          ReservaService reservaService, Clock clock) {
         this.repository = repository;
         this.vendaRepository = vendaRepository;
+        this.reservaService = reservaService;
         this.clock = clock;
     }
 
@@ -93,6 +100,10 @@ public class VeiculoService {
         if (req.status() == StatusVeiculo.VENDIDO) {
             throw new ValidacaoException("status", "Um veículo não pode ser cadastrado como vendido.");
         }
+        // O mesmo vale para reservado: so a reserva (POST /api/reservas), com cliente, sinal e validade.
+        if (req.status() == StatusVeiculo.RESERVADO) {
+            throw new ValidacaoException("status", RESERVADO_SO_PELA_RESERVA);
+        }
         Veiculo veiculo = new Veiculo();
         aplicar(req, veiculo);
         validarPlacaDisponivel(veiculo.getPlaca(), null);
@@ -117,6 +128,18 @@ public class VeiculoService {
             throw new ValidacaoException("status",
                     "Um veículo só pode ficar vendido pelo registro de uma venda.");
         }
+        // Reservado tambem nao se poe a mao (vem do POST /api/reservas). Manter o reservado que ja esta
+        // vale, para editar preco ou cor de um carro reservado.
+        StatusVeiculo atual = veiculo.getStatus();
+        StatusVeiculo novo = req.status() != null ? req.status() : StatusVeiculo.DISPONIVEL;
+        if (novo == StatusVeiculo.RESERVADO && atual != StatusVeiculo.RESERVADO) {
+            throw new ValidacaoException("status", RESERVADO_SO_PELA_RESERVA);
+        }
+        // E sair do reservado com a reserva valendo seria largar a reserva ativa num carro disponivel.
+        if (atual == StatusVeiculo.RESERVADO && novo != StatusVeiculo.RESERVADO
+                && reservaService.vigente(veiculo).isPresent()) {
+            throw new BusinessException("Este veículo tem uma reserva ativa. Cancele a reserva antes de mudar o status.");
+        }
         aplicar(req, veiculo);
         validarPlacaDisponivel(veiculo.getPlaca(), id);
         return toResponse(repository.save(veiculo));
@@ -125,9 +148,8 @@ public class VeiculoService {
     @Transactional
     public void excluir(Long id) {
         // Travado, como na edicao: uma venda do mesmo carro nao entra entre a conferencia e a exclusao.
-        if (repository.travarPorId(id).isEmpty()) {
-            throw new EntityNotFoundException("Veículo não encontrado.");
-        }
+        Veiculo veiculo = repository.travarPorId(id)
+                .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado."));
         // Regra 3: veiculo com venda registrada nao pode ser excluido. Devolve os dados da
         // venda no 409 (a FK ON DELETE RESTRICT ainda protege o banco como ultima linha).
         vendaRepository.findByVeiculoId(id).ifPresent(venda -> {
@@ -139,6 +161,10 @@ public class VeiculoService {
         if (repository.temFinanciamento(id)) {
             throw new BusinessException(
                     "Este veículo tem contrato de financiamento registrado e não pode ser excluído.");
+        }
+        // Reserva ativa tambem segura o veiculo; o historico (canceladas, expiradas) sai junto (CASCADE).
+        if (reservaService.vigente(veiculo).isPresent()) {
+            throw new BusinessException("Este veículo tem uma reserva ativa. Cancele a reserva antes de excluir.");
         }
         repository.deleteById(id);
     }

@@ -4,6 +4,8 @@ import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
+import br.com.autosystem.reserva.Reserva;
+import br.com.autosystem.reserva.ReservaService;
 import br.com.autosystem.veiculo.dto.VeiculoRequest;
 import br.com.autosystem.veiculo.dto.VeiculoResponse;
 import br.com.autosystem.venda.Venda;
@@ -38,13 +40,15 @@ class VeiculoServiceTest {
     VeiculoRepository repository;
     @Mock
     VendaRepository vendaRepository;
+    @Mock
+    ReservaService reservaService;
 
     VeiculoService service;
 
     @BeforeEach
     void init() {
         Clock clock = Clock.fixed(Instant.parse("2026-09-16T12:00:00Z"), ZoneOffset.UTC);
-        service = new VeiculoService(repository, vendaRepository, clock);
+        service = new VeiculoService(repository, vendaRepository, reservaService, clock);
     }
 
     private VeiculoRequest req(String placa) {
@@ -233,10 +237,55 @@ class VeiculoServiceTest {
         when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
         when(repository.save(any(Veiculo.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service.atualizar(1L, reqStatus(StatusVeiculo.RESERVADO, ""));
+        service.atualizar(1L, reqStatus(StatusVeiculo.DISPONIVEL, ""));
 
         verify(repository).travarPorId(1L);
         verify(repository, never()).findById(any());
+    }
+
+    // Card da reserva: "reservado" nao se poe a mao (como o "vendido"), nem no cadastro nem na edicao.
+    @Test
+    void criar_comoReservado_lancaValidacaoNoStatus() {
+        assertThatThrownBy(() -> service.criar(reqStatus(StatusVeiculo.RESERVADO, "")))
+                .isInstanceOfSatisfying(ValidacaoException.class, e -> assertThat(e.getCampos())
+                        .containsEntry("status", "Um veículo só pode ficar reservado pelo registro de uma reserva."));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void atualizar_disponivelParaReservado_lancaValidacao_eNaoSalva() {
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(veiculo("Honda", "Civic", StatusVeiculo.DISPONIVEL)));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.atualizar(1L, reqStatus(StatusVeiculo.RESERVADO, "")))
+                .isInstanceOf(ValidacaoException.class);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void atualizar_tirandoDoReservadoComReservaAtiva_lancaBusinessException() {
+        Veiculo reservado = veiculo("Honda", "Civic", StatusVeiculo.RESERVADO);
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(reservado));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
+        when(reservaService.vigente(reservado)).thenReturn(Optional.of(new Reserva()));
+
+        assertThatThrownBy(() -> service.atualizar(1L, reqStatus(StatusVeiculo.DISPONIVEL, "")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Este veículo tem uma reserva ativa. Cancele a reserva antes de mudar o status.");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void excluir_comReservaAtiva_lancaBusinessException_eNaoExclui() {
+        Veiculo reservado = veiculo("Honda", "Civic", StatusVeiculo.RESERVADO);
+        when(repository.travarPorId(1L)).thenReturn(Optional.of(reservado));
+        when(vendaRepository.findByVeiculoId(1L)).thenReturn(Optional.empty());
+        when(reservaService.vigente(reservado)).thenReturn(Optional.of(new Reserva()));
+
+        assertThatThrownBy(() -> service.excluir(1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Este veículo tem uma reserva ativa. Cancele a reserva antes de excluir.");
+        verify(repository, never()).deleteById(any());
     }
 
     @Test
