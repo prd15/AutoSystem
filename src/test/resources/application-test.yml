@@ -6,3 +6,7 @@ spring:
   # So as migrations reais; sem seed de dev.
   flyway:
     locations: classpath:db/migration
+# Rotina diaria das reservas desligada: os testes chamam o ReservaService direto, com o relogio que quiserem.
+autosystem:
+  reservas:
+    expiracao-cron: "-"

@@ -45,7 +45,7 @@ public abstract class IntegracaoTest {
     @BeforeEach
     void limparBanco() {
         // consorcio_grupos nao entra: e dado de referencia semeado pela migration (como configuracoes).
-        jdbc.execute("TRUNCATE TABLE consorcios, financiamentos, lancamentos, vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE TABLE reservas, consorcios, financiamentos, lancamentos, vendas, veiculos, clientes, usuarios, funcionarios RESTART IDENTITY CASCADE");
         // As Configuracoes sao um registro unico que varios testes alteram: volta aos valores das
         // migrations, para um teste nao herdar o dia de pagamento ou o limite que outro deixou.
         jdbc.update("""
@@ -54,6 +54,7 @@ public abstract class IntegracaoTest {
                        uf = NULL, comissao_padrao = DEFAULT, limite_desconto = DEFAULT,
                        dia_pagamento_comissao = DEFAULT, prazo_primeira_parcela = DEFAULT, comissao_maxima = DEFAULT,
                        venda_dias_retroativos = DEFAULT, venda_acrescimo_maximo = DEFAULT, lance_fixo_minimo = DEFAULT,
-                       lance_fixo_maximo = DEFAULT, lance_embutido_maximo = DEFAULT""");
+                       lance_fixo_maximo = DEFAULT, lance_embutido_maximo = DEFAULT,
+                       prazo_reserva_dias = DEFAULT""");
     }
 }

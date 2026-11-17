@@ -67,7 +67,7 @@ public record ConfiguracaoRequest(
             @Digits(integer = 3, fraction = 2, message = "Limite de desconto inválido")
             BigDecimal limiteDesconto,
 
-            // Os tres abaixo sao opcionais: ausentes, mantem o valor atual.
+            // Os quatro abaixo sao opcionais: ausentes, mantem o valor atual.
             @DecimalMin(value = "0.00", message = "O teto de comissão não pode ser negativo")
             @DecimalMax(value = "100.00", message = "O teto de comissão não pode passar de 100%")
             @Digits(integer = 3, fraction = 2, message = "Teto de comissão inválido")
@@ -80,7 +80,12 @@ public record ConfiguracaoRequest(
             @DecimalMin(value = "0.00", message = "O acréscimo máximo da venda não pode ser negativo")
             @DecimalMax(value = "100.00", message = "O acréscimo máximo da venda não pode passar de 100%")
             @Digits(integer = 3, fraction = 2, message = "Acréscimo máximo da venda inválido")
-            BigDecimal vendaAcrescimoMaximo
+            BigDecimal vendaAcrescimoMaximo,
+
+            // Opcional como os de cima (anterior a V17): ausente, mantem o prazo atual.
+            @Min(value = 1, message = "O prazo da reserva deve ser de pelo menos 1 dia")
+            @Max(value = 30, message = "O prazo da reserva deve ser de no máximo 30 dias")
+            Integer prazoReservaDias
     ) {
     }
 

@@ -142,7 +142,7 @@ vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o id e o nome do 
 
 (`vendedor_id`, `vendedor`).
 
-**Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações)
+**Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações, reservas)
 
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
 
@@ -252,6 +252,10 @@ letra", e o mesmo para `campos.marca`).
 
 no máximo 9.999.999 km" (protege de erro de digitação; vale também no `PUT`).
 
+`status` não aceita `vendido` nem `reservado` no cadastro: o primeiro vem da venda e o segundo da
+
+[reserva](#reservas) → `422` `campos.status` "Um veículo só pode ficar reservado pelo registro de uma reserva."
+
 Respostas: `201` com o veículo criado (inclui os três campos, também no envelope de `GET /api/veiculos`) ·
 
 `422` com erros por campo · `409` se a placa já existe.
@@ -273,6 +277,16 @@ e nada é gravado. Veículo com venda e `status` ≠ `vendido` → `409` "Este v
 
 registrada e não pode voltar ao estoque.".
 
+`status` `reservado` também não se põe à mão: veículo que não está reservado e recebe `reservado` →
+
+`422` `campos.status` "Um veículo só pode ficar reservado pelo registro de uma reserva." (a reserva
+
+vem de `POST /api/reservas`). Manter o `reservado` de um carro reservado vale (editar preço ou cor);
+
+tirar do `reservado` com a reserva valendo → `409` "Este veículo tem uma reserva ativa. Cancele a reserva
+
+antes de mudar o status.".
+
 ### `DELETE /api/veiculos/{id}`
 `204` em sucesso. **`409` quando existe venda registrada** (`VeiculoService.java`, método `excluir`), com o motivo:
 
@@ -288,7 +302,11 @@ A tela usa esses dados para montar o diálogo de bloqueio, então vale devolvê-
 
 Veículo com **contrato de financiamento** (de qualquer situação, inclusive cancelado) também não é
 
-excluído: `409` "Este veículo tem contrato de financiamento registrado e não pode ser excluído.". A
+excluído: `409` "Este veículo tem contrato de financiamento registrado e não pode ser excluído.". Com
+
+reserva ativa → `409` "Este veículo tem uma reserva ativa. Cancele a reserva antes de excluir."; as
+
+reservas encerradas (canceladas, expiradas) saem junto com o veículo. A
 
 exclusão e a edição (`PUT`) travam a linha do veículo como o registro de venda faz, então uma venda
 
@@ -652,6 +670,7 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | Vendedor não é funcionário de cargo vendedor e ativo | `422` `campos.vendedor` "Selecione um vendedor ativo cadastrado." |
 | Nome de vendedor com homônimo ativo | `422` `campos.vendedor` "Há mais de um vendedor ativo com este nome. Selecione pelo identificador." |
 | Cliente inexistente | `404` "Cliente não encontrado." |
+| Veículo com [reserva](#reservas) ativa de outro cliente (cliente novo também é "outro") | `409` "Este veículo está reservado para outro cliente até dd/MM/aaaa." Vendido ao cliente da reserva, a reserva vira `convertida`; reserva vencida não segura o carro (fica `expirada`). Vale também em `POST /api/vendas/com-financiamento` |
 | À vista com financiamento ou consórcio | `422` `campos.forma_pagamento` "Venda à vista não deve possuir financiamento ou consórcio vinculado." |
 | Financiamento sem id | `422` `campos.financiamento_id` "Selecione o financiamento utilizado na venda." |
 | Financiamento inexistente | `404` "Financiamento não encontrado." |
@@ -793,6 +812,117 @@ primeira parcela segue a [regra do contrato](#financiamentos), em `campos["finan
 
 "Este veículo já possui um financiamento ativo.".
 
+## Reservas
+Reserva de veículo (decisões do P.O. de 05/11/2026, migration `V17`): o cliente segura o carro por
+
+alguns dias com um sinal; enquanto a reserva vale, só ele pode comprar. Todos os perfis logados
+
+acessam; **vendedor** reserva sempre em nome próprio (o vendedor do corpo é ignorado, como na venda) e
+
+só vê e cancela as próprias reservas (a de outro → `403`); **gerente e admin**, todas. Conta de vendedor
+
+sem funcionário vinculado não reserva (`403`) e lista vazio.
+
+| Método | Rota | Notas |
+|---|---|---|
+| `GET` | `/api/reservas` | Filtros opcionais `status`, `vendedor_id`, `veiculo_id` |
+| `POST` | `/api/reservas` | `201` com a reserva; o veículo passa para `reservado` |
+| `POST` | `/api/reservas/{id}/cancelar` | Corpo opcional `{ "motivo": "..." }`; o veículo volta para `disponivel` |
+| `GET` | `/api/veiculos/{id}/reserva` | Reserva ativa do veículo |
+
+**Situações** (`status`): `ativa` (segura o veículo), `convertida` (virou venda), `cancelada` e
+
+`expirada` (passou de `valida_ate`). Só a ativa muda; as outras são finais. No máximo uma ativa por
+
+veículo (índice único parcial no banco).
+
+```json
+
+{ "id": 3, "status": "ativa", "valida_ate": "2026-11-23", "dias_restantes": 7, "valor_sinal": 5000.00,
+
+  "motivo_cancelamento": null, "vendedor_id": 1, "vendedor": "Patrícia Gomes",
+
+  "veiculo": { "id": 2, "marca": "Toyota", "modelo": "Corolla XEi", "ano": 2020, "placa": "PQT7C09", "preco": 118500.00 },
+
+  "cliente": { "id": 5, "nome": "Letícia Barbosa Faria" }, "criado_em": "2026-11-16" }
+
+```
+
+`valida_ate` é o último dia em que a reserva vale (inclusive). `dias_restantes` só vem na ativa
+
+(`0` = vence hoje; nas demais é `null`).
+
+### `POST /api/reservas`
+Corpo: `veiculo_id`, `cliente_id`, `valor_sinal`, `vendedor_id` (ou `vendedor`, o nome; regras do
+
+vendedor iguais às da venda) e `valida_ate` opcional (ausente = hoje + `comercial.prazo_reserva_dias`,
+
+inicial **7**). Regras, na ordem:
+
+| Regra | Resposta |
+|---|---|
+| `veiculo_id` / `cliente_id` ausentes | `422` `campos.veiculo_id` "O veículo é obrigatório" / `campos.cliente_id` "O cliente é obrigatório" |
+| Sinal ausente | `422` `campos.valor_sinal` "Informe o valor do sinal." |
+| Sinal zero ou negativo | `422` `campos.valor_sinal` "O sinal deve ser maior que zero." |
+| Veículo inexistente | `404` "Veículo não encontrado." |
+| Veículo vendido | `409` "Este veículo já foi vendido." |
+| Veículo com reserva ativa | `409` "Este veículo já está reservado até dd/MM/aaaa." |
+| Veículo que não está `disponivel` | `409` "Só é possível reservar um veículo disponível." |
+| Cliente inexistente | `404` "Cliente não encontrado." |
+| Vendedor (admin/gerente sem `vendedor_id` nem nome, ou que não é vendedor ativo) | `422` `campos.vendedor` |
+| Sinal acima do preço do veículo | `422` `campos.valor_sinal` "O sinal não pode passar do preço do veículo (R$ 100.000,00)." |
+| `valida_ate` no passado | `422` `campos.valida_ate` "A validade da reserva não pode estar no passado." |
+| `valida_ate` além do prazo | `422` `campos.valida_ate` "A reserva pode valer no máximo 7 dias (até dd/MM/aaaa)." |
+
+O veículo fica travado durante a reserva, como no registro de venda: duas reservas (ou uma reserva e
+
+uma venda) do mesmo carro passam uma de cada vez.
+
+### `GET /api/reservas`
+Mais recentes primeiro. `status` filtra pela situação (`ativa` \| `convertida` \| `cancelada` \|
+
+`expirada`; outro valor → `400`), `vendedor_id` pelo vendedor (para o vendedor logado é ignorado: ele
+
+vê só as próprias) e `veiculo_id` pelo veículo.
+
+### `POST /api/reservas/{id}/cancelar`
+Só a ativa: `200` com a reserva `cancelada` (e o `motivo_cancelamento`, até 200 caracteres; mais que
+
+isso → `422` `campos.motivo`). Já encerrada → `409` "Esta reserva já foi cancelada." / "Esta reserva já
+
+virou venda e não pode ser cancelada." / "Esta reserva já expirou.". Inexistente → `404` "Reserva não
+
+encontrada.". Vendedor cancelando a de outro → `403`.
+
+### `GET /api/veiculos/{id}/reserva`
+`200` com a reserva ativa do veículo. `404` "Veículo não encontrado." ou "Este veículo não tem reserva
+
+ativa.". Reserva de outro vendedor, para o vendedor logado → `403`.
+
+### Expiração
+Reserva com `valida_ate` no passado expira sozinha (fica `expirada` e o veículo volta para
+
+`disponivel`): por uma rotina diária às 00h05 de Brasília (que também roda quando a aplicação sobe) e
+
+pela conferência na leitura, em `GET /api/reservas`, `GET /api/veiculos/{id}/reserva` e em toda
+
+operação que confere a reserva do veículo (nova reserva, venda, edição e exclusão do veículo).
+
+### O que a reserva muda em outras rotas
+- `POST`/`PUT /api/veiculos`: `reservado` não se põe à mão (`422`); com a reserva ativa, o status não
+
+  sai do `reservado` (`409`). `DELETE` com reserva ativa → `409`. Ver [Veículos](#veículos).
+
+- `POST /api/vendas` e `/com-financiamento`: veículo reservado só para o cliente da reserva (`409`); a
+
+  venda converte a reserva. Ver [Vendas](#vendas).
+
+- Legado: a `V17` devolveu para `disponivel` os veículos que estavam `reservado` sem dados de reserva.
+
+O sinal **não** entra no caixa (`lancamentos`): o caixa recebe o valor inteiro da venda quando ela é
+
+registrada.
+
 ## Indicadores e séries
 | Rota | Devolve | Origem |
 |---|---|---|
@@ -886,7 +1016,7 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 
   "comercial": { "comissao_padrao": 1.50, "limite_desconto": 10.00, "comissao_maxima": 10.00,
 
-                 "venda_dias_retroativos": 30, "venda_acrescimo_maximo": 20.00 },
+                 "venda_dias_retroativos": 30, "venda_acrescimo_maximo": 20.00, "prazo_reserva_dias": 7 },
 
   "financeiro": { "dia_pagamento_comissao": 31, "prazo_primeira_parcela": 30 },
 
@@ -921,6 +1051,7 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 | `comercial.comissao_maxima` (%) | 10,00 | Teto da `comissao` do funcionário vendedor |
 | `comercial.venda_dias_retroativos` (dias, 0–365) | 30 | Quantos dias atrás a `data_venda` pode estar |
 | `comercial.venda_acrescimo_maximo` (%) | 20,00 | Quanto o `valor_venda` pode passar do preço do veículo |
+| `comercial.prazo_reserva_dias` (dias, 1–30) | 7 | Validade da [reserva](#reservas): padrão quando o cadastro não informa `valida_ate` e teto quando informa (decisão do P.O. de 05/11/2026, migration `V17`) |
 | `financeiro.prazo_primeira_parcela` (dias, 1–365) | 30 | Primeira parcela do financiamento: depois de hoje e até este prazo. Card #129: mínimo de 1 dia autorizado pelo P.O.; PUT com zero retorna 422 |
 | `consorcio.lance_fixo_minimo` / `lance_fixo_maximo` (%) | 20,00 / 30,00 | Faixa que limita o percentual de lance fixo do grupo |
 | `consorcio.lance_embutido_maximo` (%) | 30,00 | Teto do lance embutido (vale o menor entre este e o do grupo) |

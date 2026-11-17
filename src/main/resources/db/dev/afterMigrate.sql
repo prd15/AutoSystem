@@ -1,6 +1,7 @@
 -- Seed de demonstracao (perfil dev). Callback afterMigrate: roda apos as migrations.
 -- Idempotente: so popula quando a base esta vazia. Os dados base reproduzem o seedBase do front:
--- 15 veiculos, 5 clientes, 5 funcionarios e 4 vendas.
+-- 15 veiculos, 5 clientes, 5 funcionarios e 4 vendas. Os dois reservados do front nascem disponiveis e
+-- ficam reservados pelo bloco de reservas (V17: reservado so existe com reserva ativa).
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM veiculos) THEN
@@ -13,14 +14,14 @@ BEGIN
              preco, placa, status, criado_em)
         VALUES
             ('Honda',      'Civic EXL',       'EXL',            2021, 'Prata',    42300, 'flex',     'automatico',   129900.00, 'RKA2B31', 'disponivel', CURRENT_DATE - 18),
-            ('Toyota',     'Corolla XEi',     'XEi',            2020, 'Preto',    58910, 'flex',     'cvt',          118500.00, 'PQT7C09', 'reservado',  CURRENT_DATE - 41),
+            ('Toyota',     'Corolla XEi',     'XEi',            2020, 'Preto',    58910, 'flex',     'cvt',          118500.00, 'PQT7C09', 'disponivel', CURRENT_DATE - 41),
             ('Volkswagen', 'Nivus Highline',  'Highline 200TSI',2022, 'Branco',   21040, 'flex',     'automatico',   112000.00, 'SDF4J77', 'vendido',    CURRENT_DATE - 66),
             ('Fiat',       'Argo Drive',      'Drive 1.0',      2019, 'Vermelho', 76500, 'flex',     'manual',        62400.00, 'MNB1A22', 'disponivel', CURRENT_DATE - 97),
             ('Chevrolet',  'Onix LTZ',        'LTZ 1.0 Turbo',  2021, 'Cinza',    38200, 'flex',     'automatico',    74900.00, 'LKJ9F55', 'disponivel', CURRENT_DATE - 9),
             ('Hyundai',    'HB20 Comfort',    'Comfort Plus',   2018, 'Branco',   91300, 'flex',     'manual',        52800.00, 'GTR3E18', 'vendido',    CURRENT_DATE - 120),
             ('Jeep',       'Renegade Sport',  'Sport T270',     2022, 'Verde',    18700, 'flex',     'automatico',   128700.00, 'BVC6H44', 'disponivel', CURRENT_DATE - 27),
             ('Renault',    'Kwid Zen',        'Zen 1.0',        2023, 'Laranja',   9800, 'flex',     'manual',        59900.00, 'ZXC8K90', 'disponivel', CURRENT_DATE - 4),
-            ('Ford',       'Ka SE',           'SE 1.0',         2019, 'Prata',    68400, 'flex',     'manual',        48900.00, 'QWE5L31', 'reservado',  CURRENT_DATE - 73),
+            ('Ford',       'Ka SE',           'SE 1.0',         2019, 'Prata',    68400, 'flex',     'manual',        48900.00, 'QWE5L31', 'disponivel', CURRENT_DATE - 73),
             ('Volkswagen', 'T-Cross 200TSI',  'Comfortline',    2021, 'Azul',     44900, 'flex',     'automatico',   118900.00, 'TYU2M67', 'vendido',    CURRENT_DATE - 55),
             ('Toyota',     'Yaris XL Plus',   'XL Plus Connect',2020, 'Prata',    52100, 'flex',     'automatico',    79900.00, 'IOP4N12', 'disponivel', CURRENT_DATE - 34),
             ('Honda',      'HR-V EX',         'EX 1.5',         2022, 'Preto',    27600, 'flex',     'cvt',          149900.00, 'ASD7P83', 'disponivel', CURRENT_DATE - 12),
@@ -278,6 +279,27 @@ BEGIN
         JOIN clientes c ON c.cpf = d.cpf
         LEFT JOIN funcionarios f ON f.nome = d.vendedor
         LEFT JOIN veiculos v ON v.placa = d.placa;
+
+    END IF;
+
+    -- Reservas (V17): os dois carros que o front mostra como reservados, cada um com cliente, vendedor,
+    -- sinal e validade dentro do prazo padrao (7 dias). So reserva carro disponivel e ainda sem venda,
+    -- entao numa base antiga (em que a V17 devolveu esses carros ao estoque) eles voltam a ficar reservados.
+    IF NOT EXISTS (SELECT 1 FROM reservas) THEN
+
+        INSERT INTO reservas (veiculo_id, cliente_id, vendedor_id, valor_sinal, valida_ate, status, criado_em)
+        SELECT v.id, c.id, f.id, d.sinal, CURRENT_DATE + d.dias, 'ativa', CURRENT_DATE - (7 - d.dias)
+        FROM (VALUES
+            ('PQT7C09', '98765432100', 'Patrícia Gomes', 5000.00, 5),
+            ('QWE5L31', '11144477735', 'Alan Ferreira',  2000.00, 2)
+        ) AS d(placa, cpf, vendedor, sinal, dias)
+        JOIN veiculos v ON v.placa = d.placa AND v.status = 'disponivel'
+        JOIN clientes c ON c.cpf = d.cpf
+        JOIN funcionarios f ON f.nome = d.vendedor
+        WHERE NOT EXISTS (SELECT 1 FROM vendas vd WHERE vd.veiculo_id = v.id);
+
+        UPDATE veiculos v SET status = 'reservado'
+         WHERE EXISTS (SELECT 1 FROM reservas r WHERE r.veiculo_id = v.id AND r.status = 'ativa');
 
     END IF;
 END $$;

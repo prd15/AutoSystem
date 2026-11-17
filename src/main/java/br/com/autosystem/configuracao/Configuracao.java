@@ -68,6 +68,9 @@ public class Configuracao extends BaseEntity {
     @Column(name = "lance_embutido_maximo", nullable = false, precision = 5, scale = 2)
     private BigDecimal lanceEmbutidoMaximo;
 
+    @Column(name = "prazo_reserva_dias", nullable = false)
+    private Integer prazoReservaDias;
+
     public Long getId() {
         return id;
     }
@@ -198,5 +201,13 @@ public class Configuracao extends BaseEntity {
 
     public void setLanceEmbutidoMaximo(BigDecimal lanceEmbutidoMaximo) {
         this.lanceEmbutidoMaximo = lanceEmbutidoMaximo;
+    }
+
+    public Integer getPrazoReservaDias() {
+        return prazoReservaDias;
+    }
+
+    public void setPrazoReservaDias(Integer prazoReservaDias) {
+        this.prazoReservaDias = prazoReservaDias;
     }
 }
