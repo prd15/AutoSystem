@@ -628,3 +628,30 @@ export type FiltroReservas = {
   vendedor_id?: number;
   veiculo_id?: number;
 };
+
+/* ----------------------------------------------------------------------------
+ * Instituições parceiras (docs/04, seção Instituições parceiras)
+ * -------------------------------------------------------------------------- */
+
+export type TipoParceiro = "banco" | "administradora";
+
+export type ParceiroDTO = {
+  id: number;
+  nome: string;
+  tipo: TipoParceiro;
+  /** Só os 14 caracteres, sem máscara. */
+  cnpj: string | null;
+  ativo: boolean;
+};
+
+export type ParceiroEntrada = {
+  nome: string;
+  tipo: TipoParceiro;
+  cnpj: string | null;
+  ativo: boolean;
+};
+
+export type FiltroParceiros = {
+  tipo?: TipoParceiro;
+  ativo?: boolean;
+};

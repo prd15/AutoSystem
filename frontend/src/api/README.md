@@ -10,7 +10,7 @@ Tema continua local; usuários, senhas e configurações de negócio não são p
 |---|---|
 | `client.ts` | `fetch` com base `/api`, JSON, query string, `ApiError` com `status`, `campos` e `dados` |
 | `tipos.ts` | DTOs de transporte. Dinheiro é `Decimal` (`number` no JSON); toda data é `DataISO` (`yyyy-mm-dd`), sem hora — inclusive `criado_em` e `atualizado_em` |
-| `veiculos.ts`, `clientes.ts`, `vendas.ts`, `reservas.ts`, `usuarios.ts`, `indicadores.ts` | Recursos tipados da API |
+| `veiculos.ts`, `clientes.ts`, `vendas.ts`, `reservas.ts`, `parceiros.ts`, `usuarios.ts`, `indicadores.ts` | Recursos tipados da API |
 | `financeiro.ts` | Lançamentos, resumo, comissões e financiamentos |
 | `auth.ts` | Login, sessão atual, logout, atualização de conta e alteração de senha |
 | `configuracoes.ts` | GET/PUT de concessionária, parâmetros comerciais e financeiros; somente Admin salva |
