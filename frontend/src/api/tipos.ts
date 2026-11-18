@@ -356,7 +356,8 @@ export type VendaEntrada = ClienteDaVenda & {
 
 /** Contrato criado junto com a venda (POST /api/vendas/com-financiamento). */
 export type FinanciamentoDaVendaEntrada = {
-  banco: string;
+  /** Banco parceiro ativo. */
+  banco_id: number;
   /** Igual ao valor_venda (tolerância de R$ 0,01). */
   valor_veiculo: Decimal;
   entrada: Decimal;
