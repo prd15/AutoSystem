@@ -6,6 +6,7 @@ import { Calculator } from "lucide-react"
 import { toast } from "sonner"
 
 import { Field } from "@/components/field"
+import { ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Segmented } from "@/components/segmented"
 import { Button } from "@/components/ui/button"
@@ -25,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { BANCOS } from "@/lib/opcoes"
 import { percentual, taxaMensalContratual } from "@/lib/financeiro"
 import { hojeISO, moeda, moedaCampo, moedaCurta, paraNumero } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -37,7 +37,7 @@ const PARCELAS = ["12", "24", "36", "48", "60", "72"] as const
 
 /**
  * Simulador de financiamento (Tabela Price) com opção de registrar o contrato
- * para acompanhar as parcelas. O valor pode vir de um veículo do estoque.
+ * para acompanhar até a 1ª parcela. O valor pode vir de um veículo do estoque.
  */
 export function SimuladorDialog({
   aberto,
@@ -46,7 +46,7 @@ export function SimuladorDialog({
   aberto: boolean
   onOpenChange: (v: boolean) => void
 }) {
-  const { clientes, veiculos, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto)
+  const { clientes, veiculos, bancos, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto)
   const limites = useLimitesCadastro(aberto)
   const [inicio, setInicio] = useState(somarDiasISO(hojeISO(), 1))
   const [salvando, setSalvando] = useState(false)
@@ -63,11 +63,11 @@ export function SimuladorDialog({
   const [entrada, setEntrada] = useState("")
   const [parcelas, setParcelas] = useState<(typeof PARCELAS)[number]>("48")
   const [taxa, setTaxa] = useState("1,89")
-  const [banco, setBanco] = useState(BANCOS[2]!)
+  const [bancoId, setBancoId] = useState("")
   const [clienteId, setClienteId] = useState("")
-  const [erros, setErros] = useErrosFormulario({ valor, entrada, taxa, cliente: clienteId, veiculo: veiculoId })
+  const [erros, setErros] = useErrosFormulario({ valor, entrada, taxa, cliente: clienteId, veiculo: veiculoId, banco: bancoId })
   const [errosApi, setErrosApi] = useErrosFormulario({
-    valor_veiculo: valor, entrada, parcelas, taxa_mensal: taxa, banco, inicio, cliente_id: clienteId, veiculo_id: veiculoId,
+    valor_veiculo: valor, entrada, parcelas, taxa_mensal: taxa, banco_id: bancoId, inicio, cliente_id: clienteId, veiculo_id: veiculoId,
   })
 
 
@@ -80,6 +80,7 @@ export function SimuladorDialog({
       setParcelas("48")
       setTaxa("1,89")
       setClienteId("")
+      setBancoId("")
       setErros({})
       setErrosApi({})
     }
@@ -113,6 +114,7 @@ export function SimuladorDialog({
     const e: typeof erros = {}
     if (!veiculoId) e.veiculo = "Escolha o veículo para registrar o contrato."
     if (!clienteId) e.cliente = "Escolha o cliente."
+    if (!bancoId) e.banco = "Selecione o banco parceiro."
     const mensagemInicio = erroPrimeiraParcela(inicio, hojeISO(), limites.dados.financeiro.prazo_primeira_parcela)
     if (mensagemInicio) { setErrosApi(atuais => ({ ...atuais, inicio: mensagemInicio })); return }
     setErros(atuais => ({ ...atuais, ...e }))
@@ -121,7 +123,7 @@ export function SimuladorDialog({
     setSalvando(true)
     try {
       const f = await financeiroApi.financiamentos.criar({
-        cliente_id: Number(clienteId), veiculo_id: Number(veiculoId), vendedor: null, banco,
+        cliente_id: Number(clienteId), veiculo_id: Number(veiculoId), vendedor: null, banco_id: Number(bancoId),
         valor_veiculo: valorNum, valor_financiado: sim.financiado, entrada: entradaNum,
         parcelas: Number(parcelas), taxa_mensal: taxaNum, inicio, status: "em_analise",
       })
@@ -217,16 +219,16 @@ export function SimuladorDialog({
                   </div>
                 )}
               </Field>
-              <Field label="Banco">
+              <Field label="Banco" erro={errosApi.banco_id ?? erros.banco} dica={!carregando && !erro && bancos.length === 0 ? "Nenhum banco parceiro ativo." : undefined}>
                 {(p) => (
-                  <Select value={banco} onValueChange={setBanco}>
-                    <SelectTrigger id={p.id} className="bg-card h-10 w-full">
-                      <SelectValue />
+                  <Select value={bancoId} onValueChange={setBancoId}>
+                    <SelectTrigger {...p} className="bg-card h-10 w-full">
+                      <SelectValue placeholder="Banco parceiro" />
                     </SelectTrigger>
                     <SelectContent className="glass shadow-pop">
-                      {BANCOS.map((b) => (
-                        <SelectItem key={b} value={b}>
-                          {b}
+                      {bancos.map((b) => (
+                        <SelectItem key={b.id} value={String(b.id)}>
+                          {b.nome}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -276,6 +278,17 @@ export function SimuladorDialog({
                 </div>
               ))}
             </dl>
+
+            {sim && (
+              <ResumoPrimeiraParcela
+                className="mt-4"
+                primeira={sim.primeira_parcela_com_desconto}
+                demais={sim.parcela}
+                desconto={sim.desconto_primeira_parcela}
+                instituicao="banco"
+                vencimento={inicio}
+              />
+            )}
 
             {sim && (
               <div className="mt-4 border-t pt-4">

@@ -154,7 +154,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const totalFinanciamentoNovo = valorParcelaNovo * parcelasFinanciamentoNum
   const jurosEstimadosNovo = Math.max(0, totalFinanciamentoNovo - valorFinanciadoNovo)
   // Filtros orientam a UI. Regras comerciais e autorização continuam no servidor.
-  const financiamentosCompativeis = (contratos.dados ?? []).filter(f => f.cliente_id === clienteId && f.veiculo_id === veiculoId && (f.status === "aprovado" || f.status === "ativo"))
+  const financiamentosCompativeis = (contratos.dados ?? []).filter(f => f.cliente_id === clienteId && f.veiculo_id === veiculoId && (f.status === "aprovado" || f.status === "aguardando_primeira_parcela"))
   const consorciosCompativeis = (cotas.dados ?? []).filter(c => c.cliente_id === clienteId && c.status === "contemplado" && (c.veiculo_id === null || c.veiculo_id === veiculoId))
   const financiamentoSelecionado = financiamentosCompativeis.find(f => f.id === financiamentoId)
   const consorcioSelecionado = consorciosCompativeis.find(c => c.id === consorcioId)

@@ -13,6 +13,7 @@ import {
   clienteVazio,
   type ClienteFormDados,
 } from "@/features/clientes/cliente-form"
+import { ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { Button } from "@/components/ui/button"
 import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Input } from "@/components/ui/input"
@@ -24,7 +25,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { BANCOS, PARCELAS_FINANCIAMENTO } from "@/lib/opcoes"
+import { PARCELAS_FINANCIAMENTO } from "@/lib/opcoes"
 import { clientesApi } from "@/api/clientes"
 import { financeiroApi } from "@/api/financeiro"
 import { ApiError } from "@/api/client"
@@ -66,7 +67,7 @@ export function FinanciamentoSheet({
   const { usuario } = useAuth()
   const limites = useLimitesCadastro(aberto)
   const vendedorAutenticado = usuario?.perfil === "vendedor"
-  const { clientes, veiculos, vendedores, adicionarCliente, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto, !vendedorAutenticado)
+  const { clientes, veiculos, vendedores, bancos, adicionarCliente, carregando, erro, recarregar } = useOpcoesFinanciamento(aberto, !vendedorAutenticado)
   const [salvando, setSalvando] = useState(false)
   const [salvandoCliente, setSalvandoCliente] = useState(false)
   const trava = useRef(false)
@@ -84,7 +85,7 @@ export function FinanciamentoSheet({
     useState("")
   const [vendedorId, setVendedorId] =
     useState("")
-  const [banco, setBanco] =
+  const [bancoId, setBancoId] =
     useState("")
   const [valorVeiculo, setValorVeiculo] =
     useState("")
@@ -122,7 +123,7 @@ export function FinanciamentoSheet({
     return () => { tentativaCliente.current++ }
   }, [aberto, cadastroRapido])
   const [erros, setErros] = useErrosFormulario({
-    cliente_id: clienteId, veiculo_id: veiculoId, vendedor: vendedorId, banco,
+    cliente_id: clienteId, veiculo_id: veiculoId, vendedor: vendedorId, banco_id: bancoId,
     valor_veiculo: valorVeiculo, entrada, parcelas, taxa_mensal: taxaMensal, inicio, status,
   })
 
@@ -152,7 +153,7 @@ export function FinanciamentoSheet({
     setVeiculoId("")
     setVendedorId("")
     setErros({})
-    setBanco("")
+    setBancoId("")
     setValorVeiculo("")
     setEntrada("")
     setParcelas("")
@@ -210,6 +211,7 @@ export function FinanciamentoSheet({
     const selecao: Record<string, string> = {}
     if (!clienteId) selecao.cliente_id = "Selecione um cliente."
     if (!veiculoId) selecao.veiculo_id = "Selecione um veículo."
+    if (!bancoId) selecao.banco_id = "Selecione o banco parceiro."
     const mensagemInicio = erroPrimeiraParcela(inicio, hojeISO(), limites.dados.financeiro.prazo_primeira_parcela)
     if (mensagemInicio) selecao.inicio = mensagemInicio
     if (Object.keys(selecao).length) { setErros(atuais => ({ ...atuais, ...selecao })); return }
@@ -219,7 +221,7 @@ export function FinanciamentoSheet({
       const resultado = await financeiroApi.financiamentos.criar({
         cliente_id: Number(clienteId), veiculo_id: Number(veiculoId),
         vendedor: vendedorAutenticado ? null : vendedores.find((v) => v.id === Number(vendedorId))?.nome ?? null,
-        banco, valor_veiculo: valorVeiculoNumero, entrada: entradaNumero,
+        banco_id: Number(bancoId), valor_veiculo: valorVeiculoNumero, entrada: entradaNumero,
         valor_financiado: simulacao.financiado, parcelas: parcelasNumero,
         taxa_mensal: taxaMensalDecimal, inicio, status,
       })
@@ -475,23 +477,24 @@ export function FinanciamentoSheet({
               </h3>
 
               <p className="text-muted-foreground mt-1 text-xs">
-                Banco responsável, início das
-                parcelas e situação da proposta.
+                Banco parceiro, vencimento da 1ª
+                parcela e situação da proposta.
               </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <label htmlFor="fin-banco" className="text-sm font-medium">
-                  Banco
+                  Banco parceiro
                 </label>
-                {(erros.banco ?? erroSimulacao?.campos.banco) && <p id="fin-banco-erro" className="text-destructive text-xs">{erros.banco ?? erroSimulacao?.campos.banco}</p>}
+                {(erros.banco_id ?? erroSimulacao?.campos.banco_id) && <p id="fin-banco-erro" className="text-destructive text-xs">{erros.banco_id ?? erroSimulacao?.campos.banco_id}</p>}
+                {!carregando && !erro && bancos.length === 0 && <p className="text-muted-foreground text-xs">Nenhum banco parceiro ativo. Peça ao administrador para cadastrar em Configurações.</p>}
 
                 <select
-                  id="fin-banco" aria-describedby="fin-banco-erro" aria-invalid={Boolean(erros.banco ?? erroSimulacao?.campos.banco)}
-                  value={banco}
+                  id="fin-banco" aria-describedby="fin-banco-erro" aria-invalid={Boolean(erros.banco_id ?? erroSimulacao?.campos.banco_id)}
+                  value={bancoId}
                   onChange={(e) =>
-                    setBanco(
+                    setBancoId(
                       e.target.value
                     )
                   }
@@ -501,13 +504,13 @@ export function FinanciamentoSheet({
                     Selecione um banco
                   </option>
 
-                  {BANCOS.map(
+                  {bancos.map(
                     (item) => (
                       <option
-                        key={item}
-                        value={item}
+                        key={item.id}
+                        value={item.id}
                       >
-                        {item}
+                        {item.nome}
                       </option>
                     )
                   )}
@@ -516,7 +519,7 @@ export function FinanciamentoSheet({
 
               <div className="space-y-2">
                 <label htmlFor="fin-inicio" className="text-sm font-medium">
-                  Primeira parcela
+                  Vencimento da 1ª parcela
                 </label>
                 {(erros.inicio ?? erroSimulacao?.campos.inicio) && <p id="fin-inicio-erro" className="text-destructive text-xs">{erros.inicio ?? erroSimulacao?.campos.inicio}</p>}
 
@@ -545,7 +548,7 @@ export function FinanciamentoSheet({
                   value={status}
                   onChange={(e) => {
                     const v = e.target.value
-                    if (v === "em_analise" || v === "aprovado" || v === "ativo") setStatus(v)
+                    if (v === "em_analise" || v === "aprovado" || v === "aguardando_primeira_parcela") setStatus(v)
                   }}
                   className="bg-background border-input h-10 w-full rounded-md border px-3 text-sm"
                 >
@@ -557,8 +560,8 @@ export function FinanciamentoSheet({
                     Aprovado
                   </option>
 
-                  <option value="ativo">
-                    Ativo
+                  <option value="aguardando_primeira_parcela">
+                    Aguardando 1ª parcela
                   </option>
 
                 </select>
@@ -810,6 +813,16 @@ export function FinanciamentoSheet({
                   </div>
                 </div>
               </div>
+            )}
+
+            {simulacao && (
+              <ResumoPrimeiraParcela
+                primeira={simulacao.primeira_parcela_com_desconto}
+                demais={simulacao.parcela}
+                desconto={simulacao.desconto_primeira_parcela}
+                instituicao="banco"
+                vencimento={inicio}
+              />
             )}
           </section>
 

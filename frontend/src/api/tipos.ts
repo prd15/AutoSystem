@@ -476,7 +476,7 @@ export type ComissaoVendedorDTO = {
   itens: LancamentoDTO[];
 };
 
-export type StatusFinanciamento = "em_analise" | "aprovado" | "ativo" | "quitado" | "cancelado";
+export type StatusFinanciamento = "em_analise" | "aprovado" | "aguardando_primeira_parcela" | "primeira_parcela_paga" | "cancelado";
 
 export type FinanciamentoDTO = {
   cliente_id: number;
@@ -486,14 +486,25 @@ export type FinanciamentoDTO = {
   valor_total_financiamento: Decimal;
   status: StatusFinanciamento;
   id: number;
+  banco_id: number;
+  /** Nome do banco parceiro do contrato, mesmo que ele tenha sido inativado depois. */
   banco: string;
   valor_financiado: Decimal;
   entrada: Decimal;
   parcelas: number;
   taxa_mensal: Decimal; // 0.0189
   valor_parcela: Decimal;
+  /** Vencimento da 1ª parcela. */
   inicio: DataISO;
-  parcelas_pagas: number;
+  /** Percentual gravado na criação do contrato (5 = 5%). */
+  desconto_primeira_parcela: Decimal;
+  primeira_parcela_com_desconto: Decimal;
+  /** Nulos até a confirmação e nos contratos convertidos do histórico. */
+  primeira_parcela_paga_em: DataISO | null;
+  primeira_parcela_desconto: Decimal | null;
+  primeira_parcela_valor_pago: Decimal | null;
+  em_atraso: boolean;
+  dias_em_atraso: number;
   veiculo: Pick<
     VeiculoDTO,
     "id" | "marca" | "modelo" | "ano" | "cor" | "placa"
@@ -562,10 +573,10 @@ export type GrupoConsorcioDTO = {
 export type FinanciamentoEntrada = {
   valor_veiculo: Decimal;
   vendedor?: string | null;
-  status?: Extract<StatusFinanciamento, "em_analise" | "aprovado" | "ativo"> | null;
+  status?: Extract<StatusFinanciamento, "em_analise" | "aprovado" | "aguardando_primeira_parcela"> | null;
   cliente_id: number;
   veiculo_id: number;
-  banco: string;
+  banco_id: number;
   valor_financiado: Decimal;
   entrada: Decimal;
   parcelas: number;
@@ -586,6 +597,9 @@ export type SimulacaoDTO = {
   total: Decimal;
   juros: Decimal;
   cet_anual: Decimal;
+  /** Percentual atual das Configurações e a 1ª parcela com ele. */
+  desconto_primeira_parcela: Decimal;
+  primeira_parcela_com_desconto: Decimal;
   tabela: Array<{
     n: number;
     parcela: Decimal;

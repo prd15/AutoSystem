@@ -62,8 +62,8 @@ test("constantes preservam valores públicos e consumidores usam módulo indepen
   const opcoes = carregar("lib/opcoes.ts")
   assert.deepEqual(opcoes.ORDEM_STATUS, ["disponivel", "reservado", "vendido"])
   assert.deepEqual(opcoes.PARCELAS_FINANCIAMENTO, [12, 24, 36, 48, 60, 72])
-  assert.equal(opcoes.BANCOS.length, 6); assert.equal(opcoes.BANCOS[2], "Itaú")
-  for (const p of ["components/status-badge.tsx", "features/visao-geral/visao-geral-page.tsx", "features/financiamentos/financiamento-sheet.tsx", "features/financiamentos/financiamentos-page.tsx", "features/financeiro/financiamentos.tsx", "features/financeiro/simulador-dialog.tsx"]) {
+  assert.equal(opcoes.BANCOS, undefined, "bancos vêm de GET /api/parceiros")
+  for (const p of ["components/status-badge.tsx", "features/visao-geral/visao-geral-page.tsx", "features/financiamentos/financiamento-sheet.tsx", "features/financiamentos/financiamentos-page.tsx", "features/financeiro/financiamentos.tsx"]) {
     assert.match(readFileSync(new URL(`src/${p}`, raiz), "utf8"), /from "@\/lib\/opcoes"/)
   }
 })

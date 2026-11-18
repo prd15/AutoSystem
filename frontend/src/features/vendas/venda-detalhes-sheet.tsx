@@ -27,6 +27,7 @@ import {
   dataBR,
   moeda,
 } from "@/lib/format"
+import { ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
 
 type VendaDetalhesSheetProps = {
   aberto: boolean
@@ -206,7 +207,7 @@ function DetalheConteudo({
           </section>
 
           <section className="mt-6 space-y-3"><h3 className="text-sm font-semibold">Pagamento: {{ avista: "À vista", financiamento: "Financiamento", consorcio: "Consórcio" }[venda.forma_pagamento]}</h3>
-            {venda.financiamento && <div className="rounded-xl border p-4 space-y-2 text-sm"><p>{venda.financiamento.banco} · {venda.financiamento.status}</p><p>Entrada: {moeda(venda.financiamento.entrada)}</p><p>Financiado: {moeda(venda.financiamento.valor_financiado)}</p><p>{venda.financiamento.parcelas} parcelas de {moeda(venda.financiamento.valor_parcela)} · {(venda.financiamento.taxa_mensal * 100).toFixed(2).replace(".", ",")}% a.m.</p><p>Total: {moeda(venda.financiamento.valor_total_financiamento)}</p><p>Início: {dataBR(venda.financiamento.inicio)} · {venda.financiamento.parcelas_pagas} parcelas pagas</p></div>}
+            {venda.financiamento && <div className="rounded-xl border p-4 space-y-2 text-sm"><p>{venda.financiamento.banco} · {ROTULO_STATUS_FINANCIAMENTO[venda.financiamento.status]}</p><p>Entrada: {moeda(venda.financiamento.entrada)}</p><p>Financiado: {moeda(venda.financiamento.valor_financiado)}</p><p>{venda.financiamento.parcelas} parcelas de {moeda(venda.financiamento.valor_parcela)} · {(venda.financiamento.taxa_mensal * 100).toFixed(2).replace(".", ",")}% a.m.</p><p>Total: {moeda(venda.financiamento.valor_total_financiamento)}</p><p>Vencimento da 1ª parcela: {dataBR(venda.financiamento.inicio)}</p></div>}
             {venda.consorcio && <div className="rounded-xl border p-4 space-y-2 text-sm"><p>Cota #{venda.consorcio.numero_cota} · {venda.consorcio.administradora}</p><p>Grupo: {venda.consorcio.grupo} · {venda.consorcio.status}</p><ResumoCreditoConsorcio cota={venda.consorcio} /><p>{venda.consorcio.parcelas} parcelas de {moeda(venda.consorcio.valor_parcela)}</p><p>Total do plano: {moeda(venda.consorcio.valor_total_plano)}</p><p>Adesão: {dataBR(venda.consorcio.data_adesao)}</p></div>}
           </section>
           <section className="mt-6">
