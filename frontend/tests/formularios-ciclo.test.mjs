@@ -23,6 +23,7 @@ function fixture(tipo, limites = { dados: { comercial: { comissao_maxima: 10 }, 
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
     "@/lib/opcoes": { PARCELAS_FINANCIAMENTO: [12] },
     "@/lib/financeiro": carregar("lib/financeiro.ts"),
+    "./lancamento-origem": carregar("features/financeiro/lancamento-origem.ts"),
     "./use-financiamentos": opcoes, "@/features/financiamentos/use-financiamentos": opcoes,
   }
   const arquivos = { estoque: ["estoque/veiculo-sheet", "VeiculoSheet"], lancamento: ["financeiro/lancamento-dialog", "LancamentoDialog"], financiamento: ["financiamentos/financiamento-sheet", "FinanciamentoSheet"], simulador: ["financeiro/simulador-dialog", "SimuladorDialog"] }

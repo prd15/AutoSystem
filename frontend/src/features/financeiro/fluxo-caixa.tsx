@@ -80,6 +80,7 @@ import { dataBR, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import { LancamentoStatusBadge, estadoLancamento } from "./lancamento-status"
+import { lancamentoAutomatico, origemLancamento } from "./lancamento-origem"
 
 type EstadoVeiculos =
   | { situacao: "loading" }
@@ -100,6 +101,7 @@ const ROTULO_CATEGORIA: Record<CategoriaLancamento, string> = {
   marketing: "Marketing",
   impostos: "Impostos e taxas",
   financiamento: "Parcela de financiamento",
+  subsidio: "Subsídio da 1ª parcela",
   outros: "Outros",
 }
 
@@ -161,6 +163,7 @@ export function FluxoCaixa({
   const [status, setStatus] = useState<FiltroStatus>("todos")
   const [categoria, setCategoria] = useState<CategoriaLancamento | "todas">("todas")
   const [excluindo, setExcluindo] = useState<LancamentoDTO | null>(null)
+  const excluindoAutomatico = excluindo !== null && lancamentoAutomatico(excluindo)
   const [resumo, setResumo] = useState<ResumoFinanceiroDTO | null>(null)
   const [meses, setMeses] = useState<FluxoMensalDTO[]>([])
   const [porCategoria, setPorCategoria] = useState<SaidaPorCategoriaDTO[]>([])
@@ -303,7 +306,7 @@ export function FluxoCaixa({
   }
 
   const confirmarExclusao = async () => {
-    if (!excluindo || mutandoId !== null) return
+    if (!excluindo || excluindoAutomatico || mutandoId !== null) return
     setMutandoId(excluindo.id)
 
     try {
@@ -559,7 +562,7 @@ export function FluxoCaixa({
                 </TableHeader>
                 <TableBody>
                   {lista.map((l) => {
-                    const automatico = l.venda_id !== null
+                    const automatico = lancamentoAutomatico(l)
                     const veic = l.veiculo_id !== null ? veiculosPorId.get(l.veiculo_id) : undefined
                     const estado = estadoLancamento(l)
                     return (
@@ -573,7 +576,7 @@ export function FluxoCaixa({
                             <div className="min-w-0 leading-tight">
                               <p className="flex items-center gap-1.5 truncate font-medium">
                                 {l.descricao}
-                                {automatico && <Lock className="text-muted-foreground size-3" aria-label="Gerado por venda" />}
+                                {automatico && <Lock className="text-muted-foreground size-3" aria-label={origemLancamento(l)} />}
                               </p>
                               <p className="text-muted-foreground text-[11.5px]">
                                 {l.veiculo_id === null
@@ -658,26 +661,28 @@ export function FluxoCaixa({
       <AlertDialog open={excluindo !== null} onOpenChange={(a) => !a && mutandoId === null && setExcluindo(null)}>
         <AlertDialogContent className="glass shadow-pop rounded-2xl border-0 sm:max-w-[420px]">
           <AlertDialogHeader className="items-center text-center sm:items-center sm:text-center">
-            <div className={cn("flex size-12 items-center justify-center rounded-2xl", excluindo?.venda_id !== null && excluindo?.venda_id !== undefined ? "bg-warning text-warning-foreground" : "bg-destructive/10 text-destructive")}>
-              {excluindo?.venda_id !== null && excluindo?.venda_id !== undefined ? <Lock className="size-5" /> : <Trash2 className="size-5" />}
+            <div className={cn("flex size-12 items-center justify-center rounded-2xl", excluindoAutomatico ? "bg-warning text-warning-foreground" : "bg-destructive/10 text-destructive")}>
+              {excluindoAutomatico ? <Lock className="size-5" /> : <Trash2 className="size-5" />}
             </div>
             <AlertDialogTitle className="text-[17px] tracking-[-0.01em]">
-              {excluindo?.venda_id !== null && excluindo?.venda_id !== undefined ? "Este lançamento não pode ser excluído" : "Excluir lançamento?"}
+              {excluindoAutomatico ? "Este lançamento não pode ser excluído" : "Excluir lançamento?"}
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[13px] leading-relaxed">
               {excluindo && (
                 <>
                   <span className="text-foreground font-medium">{excluindo.descricao}</span> · {moeda(excluindo.valor)}
                   <br />
-                  {excluindo.venda_id !== null
-                    ? "Ele foi gerado por uma venda registrada. Para removê-lo, a venda precisaria ser cancelada."
-                    : "Esta ação não pode ser desfeita."}
+                  {excluindo.categoria === "subsidio"
+                    ? "Ele foi gerado pela confirmação da 1ª parcela e fica registrado no caixa."
+                    : excluindo.venda_id !== null
+                      ? "Ele foi gerado por uma venda registrada. Para removê-lo, a venda precisaria ser cancelada."
+                      : "Esta ação não pode ser desfeita."}
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="sm:justify-center">
-            {excluindo?.venda_id !== null && excluindo?.venda_id !== undefined ? (
+            {excluindoAutomatico ? (
               <AlertDialogCancel className="min-w-28">Entendi</AlertDialogCancel>
             ) : (
               <>

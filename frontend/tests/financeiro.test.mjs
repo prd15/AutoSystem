@@ -533,7 +533,7 @@ test("período inválido impede consulta dos grupos, preservando pendências glo
 
 // Cada componente tem seus próprios slots; somente o provider e a API são
 // compartilhados. Montar novamente a página cria um ciclo de hooks novo.
-function financeiroIntegrado() {
+function financeiroIntegrado({ extras = [] } = {}) {
   const origem = sessao.geracaoDaSessao(), providerRuntime = hooks()
   providerRuntime.react.createContext = valor => { const contexto = { valor }; contexto.Provider = contexto; return contexto }
   const mutacao = diferida(), chamadas = [], paginas = [], filhos = []
@@ -547,7 +547,7 @@ function financeiroIntegrado() {
       resumo: async () => { chamadas.push(["resumo"]); return resumo() },
       fluxoMensal: async () => [], saidasPorCategoria: async () => [],
       lancamentos: {
-        listar: async filtro => { chamadas.push(["lista", filtro]); if (falharLeitura) throw new Error("Leitura offline"); return pago ? [] : [l, { ...l, id: 12, categoria: "outros", descricao: "Outra saída" }].filter(item => !filtro.categoria || item.categoria === filtro.categoria) },
+        listar: async filtro => { chamadas.push(["lista", filtro]); if (falharLeitura) throw new Error("Leitura offline"); return pago ? [] : [l, { ...l, id: 12, categoria: "outros", descricao: "Outra saída" }, ...extras].filter(item => !filtro.categoria || item.categoria === filtro.categoria) },
         quitar: (id, forma) => { chamadas.push(["PATCH", id, forma]); return mutacao.promise },
       },
       comissoes: {
@@ -609,6 +609,7 @@ function financeiroIntegrado() {
     const modulo = carregar("features/financeiro/fluxo-caixa.tsx", { ...comuns(runtime),
       recharts: new Proxy({}, { get: (_, prop) => prop }),
       "./lancamento-status": { LancamentoStatusBadge: "LancamentoStatusBadge", estadoLancamento: item => item.status },
+      "./lancamento-origem": carregar("features/financeiro/lancamento-origem.ts"),
     })
     const filho = { runtime, montado: true, tree: null }
     const props = { faixa: { de: null, ate: null }, rotuloPeriodo: "no total", onNovo() {}, onEditar() {}, versaoDados: 0, periodoInvalido: false, onDadosAlterados: () => { void contexto.invalidar() } }
@@ -732,4 +733,16 @@ test("PATCH pelo Fluxo de sessão anterior não publica invalidação na sessão
   assert.equal(antiga.toasts.length, 0)
   assert.deepEqual(antiga.chamadas.filter(c => c[0] === "PATCH"), [["PATCH", 11, "pix"]])
   atual.encerrar()
+})
+
+test("subsídio da 1ª parcela aparece no fluxo com rótulo próprio e sem exclusão", async () => {
+  const subsidio = { ...l, id: 99, categoria: "subsidio", descricao: "Subsídio da 1ª parcela · Cota 123", venda_id: null, veiculo_id: null, vendedor: null }
+  const f = financeiroIntegrado({ extras: [subsidio] }), fluxo = f.montarFluxo(); await f.flush()
+  const linha = () => arvore(fluxo.tree).find(no => no.type === "TableRow" && texto(no).includes(subsidio.descricao))
+  assert.match(texto(linha()), /Subsídio da 1ª parcela/)
+  assert.equal(arvore(linha()).find(no => no.type === "Lock").props["aria-label"], "Gerado pela confirmação da 1ª parcela")
+  arvore(linha()).find(no => no.type === "DropdownMenuItem" && texto(no).includes("Excluir")).props.onClick(); await f.flush()
+  assert.match(texto(fluxo.tree), /não pode ser excluído/); assert.match(texto(fluxo.tree), /confirmação da 1ª parcela e fica registrado/)
+  assert.equal(arvore(fluxo.tree).some(no => no.type === "AlertDialogAction"), false)
+  f.encerrar()
 })

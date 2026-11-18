@@ -61,7 +61,8 @@ export type CategoriaLancamento =
   | "marketing"
   | "impostos"
   | "financiamento"
-  | "outros";
+  | "outros"
+  | "subsidio";
 
 export type FormaPagamento =
   | "pix"

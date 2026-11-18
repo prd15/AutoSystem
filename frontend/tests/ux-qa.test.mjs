@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { hooks, carregar, arvore, diferida, janela } from "./helpers/harness.mjs"
+import { hooks, carregar, arvore, diferida, janela, texto } from "./helpers/harness.mjs"
 
 const formato = carregar("lib/format.ts")
 class ApiError extends Error {
@@ -17,6 +17,7 @@ function lancamentoFixture(inicial = null, falhar = false) {
   }
   const modulo = carregar("features/financeiro/lancamento-dialog.tsx", {
     react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": formato,
+    "./lancamento-origem": carregar("features/financeiro/lancamento-origem.ts"),
     "@/api": { ApiError, financeiroApi: { lancamentos: { criar: enviar, atualizar: enviar } }, veiculosApi: { listar: async () => ({ itens: [] }) } },
     sonner: { toast: { success() {}, error() {} } },
   })
@@ -25,7 +26,7 @@ function lancamentoFixture(inicial = null, falhar = false) {
   const flush = async () => tree = await runtime.flush()
   const field = label => arvore(tree).find(n => n?.type === "Field" && n.props.label === label)
   const input = label => arvore(field(label).props.children({ id: label, "aria-invalid": Boolean(field(label).props.erro) })).find(n => n?.type === "Input")
-  return { runtime, pedidos, flush, field, input,
+  return { runtime, pedidos, flush, field, input, get tree() { return tree },
     async mudar(label, value) { input(label).props.onChange({ target: { value } }); await flush() },
     async salvar() { await arvore(tree).find(n => n?.type === "form").props.onSubmit({ preventDefault() {} }); await flush() },
     async props(novas) { props = { ...props, ...novas }; runtime.render(); await flush() },
@@ -202,3 +203,20 @@ test("AUTH-01: logout substitui URL antiga e login novo preserva destino Visão 
   assert.equal(f.window.location.hash, "/visao-geral")
   f.runtime.unmount()
 })
+
+test("subsídio da 1ª parcela abre travado, quita pelo status e não é oferecido em lançamento novo", async () => {
+  const subsidio = { ...salvo, id: 30, categoria: "subsidio", descricao: "Subsídio da 1ª parcela · Financiamento #1 · Banco · Cliente", valor: 100 }
+  const f = lancamentoFixture(subsidio); await f.flush()
+  assert.match(texto(arvore(f.tree).find(n => n?.type === "DialogDescription")), /Gerado pela confirmação da 1ª parcela: só status, forma e data/)
+  assert.equal(f.input("Descrição").props.disabled, true); assert.equal(f.input("Valor").props.disabled, true)
+  assert.ok(opcoesCategoria(f).includes("subsidio"), "o valor atual aparece no campo travado")
+  await f.salvar(); assert.equal(f.pedidos[0][1].categoria, "subsidio")
+  f.runtime.unmount()
+  const novo = lancamentoFixture(); await novo.flush()
+  assert.equal(opcoesCategoria(novo).includes("subsidio"), false)
+  await novo.props({ lancamento: null }); novo.runtime.unmount()
+})
+
+function opcoesCategoria(f) {
+  return arvore(f.field("Categoria").props.children({ id: "categoria" })).filter(n => n?.type === "SelectItem").map(n => n.props.value)
+}
