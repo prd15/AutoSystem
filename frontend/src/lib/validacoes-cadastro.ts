@@ -61,3 +61,21 @@ export function erroSinalReserva(centavos: number | null) {
   if (centavos === null) return "Informe o valor do sinal."
   if (centavos <= 0) return "O sinal deve ser maior que zero."
 }
+
+/** CNPJ de parceiro é opcional: 12 letras ou números e 2 dígitos, como no POST /api/parceiros. */
+export function erroCnpjParceiro(valor: string) {
+  const limpo = valor.toUpperCase().replace(/[^0-9A-Z]/g, "")
+  if (limpo && !/^[0-9A-Z]{12}[0-9]{2}$/.test(limpo)) return "CNPJ inválido: informe os 14 caracteres (ex.: 12.345.678/0001-90)."
+}
+
+/** Desconto da 1ª parcela digitado com vírgula: de 0 a 10%, até duas casas (docs/04, Configurações). */
+export function erroDescontoPrimeiraParcela(valor: string, produto: "financiamento" | "consórcio") {
+  if (!/^\d{1,3}(?:,\d{1,2})?$/.test(valor) || Number(valor.replace(",", ".")) > 10) return `O desconto da 1ª parcela do ${produto} deve ficar entre 0% e 10%.`
+}
+
+/** Mesmas regras e frases da API para o vencimento da 1ª parcela da cota. */
+export function erroVencimentoCota(vencimento: string, adesao: string, prazo: number) {
+  if (vencimento < adesao) return "O vencimento da 1ª parcela não pode ser anterior à data de adesão."
+  const limite = somarDiasISO(adesao, prazo)
+  if (vencimento > limite) return `O vencimento da 1ª parcela deve ser em até ${prazo} dias depois da adesão (até ${limite.split("-").reverse().join("/")}).`
+}

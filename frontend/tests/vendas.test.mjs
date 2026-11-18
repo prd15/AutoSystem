@@ -100,8 +100,8 @@ function arvore(no) {
 const configuracoesValidas = {
   concessionaria: { nome: "Loja API", cnpj: null, telefone: null, email: null, cidade: null, uf: null },
   comercial: { comissao_padrao: 1.5, comissao_maxima: 10, limite_desconto: 5, venda_dias_retroativos: 365, venda_acrescimo_maximo: 15, prazo_reserva_dias: 7 },
-  financeiro: { dia_pagamento_comissao: 30, prazo_primeira_parcela: 365 },
-  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
+  financeiro: { dia_pagamento_comissao: 30, prazo_primeira_parcela: 365, desconto_primeira_parcela: 5 },
+  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30, desconto_primeira_parcela: 5 },
 }
 function fixtureFormulario(opcoes = {}) {
   const runtime = hooks()
@@ -115,6 +115,8 @@ function fixtureFormulario(opcoes = {}) {
   class ApiError extends Error { constructor(status, mensagem, campos = {}) { super(mensagem); this.status = status; this.campos = campos } }
   const leiturasConfiguracao = []
   const leiturasReserva = []
+  const leiturasParceiros = []
+  const simulacoes = []
   const api = {
     ApiError,
     api: { get: async (_rota, _query, signal) => {
@@ -126,6 +128,7 @@ function fixtureFormulario(opcoes = {}) {
     veiculosApi: { vendaveis: async () => [{ id: 101, marca: "Honda", modelo: "Civic", preco: 100000, ano: 2021, status: opcoes.statusVeiculo ?? "disponivel", cor: "prata" }] },
     reservasApi: { listar: async filtro => { leiturasReserva.push(filtro); return opcoes.reservas ?? [] } },
     clientesApi: { listar: async () => [{ id: 202, nome: "Cliente API", cpf: "52998224725" }, ...(opcoes.outrosClientes ?? [])] },
+    parceirosApi: { listar: async filtro => { leiturasParceiros.push(filtro); return [{ id: 8, nome: "Banco Parceiro", tipo: "banco", cnpj: null, ativo: true }] } },
     funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 303, nome: "Vendedor API", comissao: 1.5 }] },
     financeiroApi: { financiamentos: { listar: async () => [{ id: 404, cliente_id: 202, veiculo_id: 101, banco: "Banco API", status: "aprovado", valor_financiado: 80000 }] } },
     consorciosApi: { listar: async () => opcoes.cotas ?? [{ id: 505, numero_cota: 999, cliente_id: 202, veiculo_id: null, status: "contemplado", valor_carta: 120000 }] },
@@ -144,6 +147,7 @@ function fixtureFormulario(opcoes = {}) {
     "@/auth-context": { useAuth: () => ({ usuario: { id: 1, perfil: "vendedor", funcionarioId: 303, nome: "Nome da conta diferente" } }) },
     "./vendas-context": { useVendas: () => contexto }, "./use-leitura-vendas": leitura,
     "@/features/estoque/reserva-helpers": carregar("features/estoque/reserva-helpers.ts"),
+    "@/features/financiamentos/use-financiamentos": { useSimulacao: (_aberto, entrada, preenchido) => { simulacoes.push({ entrada, preenchido }); return { sim: preenchido ? opcoes.simulacao ?? null : null } } },
     "./venda-contrato": contrato, "@/lib/format": formato, "@/lib/utils": { cn: (...args) => args.filter(v => typeof v === "string").join(" ") },
     sonner: { toast: { success() {}, error: (titulo, opcoes) => toasts.push({ titulo, ...opcoes }) } },
   })
@@ -158,7 +162,7 @@ function fixtureFormulario(opcoes = {}) {
   const field = rotulo => nos().find(no => no.type === "Field" && no.props.label === rotulo)
   const controle = rotulo => arvore(field(rotulo)).find(no => no.type === "Input" || no.type === "select")
   return {
-    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao, leiturasReserva,
+    runtime, chamadas, post, resposta, ApiError, toasts, leiturasConfiguracao, leiturasReserva, leiturasParceiros, simulacoes,
     nos, botao, field, controle,
     async preparar() {
       await runtime.flush()
@@ -224,7 +228,7 @@ test("datas de calendário e decimais sem resíduos no JSON", () => {
   assert.equal(contrato.decimalNormalizado(1.89 / 100, 6), 0.0189)
 })
 test("todos os caminhos de erros, incluindo CPF sem prefixo", () => {
-  const campos = { veiculo_id: "v", cliente_id: "c", vendedor: "s", valor_venda: "valor", data_venda: "data", forma_pagamento: "forma", financiamento_id: "f", consorcio_id: "co", "cliente.nome": "nome", cpf: "duplicado", "cliente.telefone": "telefone", "cliente.email": "email", "financiamento.banco": "banco", "financiamento.valor_veiculo": "veiculo", "financiamento.entrada": "entrada", "financiamento.parcelas": "parcelas", "financiamento.taxa_mensal": "taxa", "financiamento.inicio": "inicio" }
+  const campos = { veiculo_id: "v", cliente_id: "c", vendedor: "s", valor_venda: "valor", data_venda: "data", forma_pagamento: "forma", financiamento_id: "f", consorcio_id: "co", "cliente.nome": "nome", cpf: "duplicado", "cliente.telefone": "telefone", "cliente.email": "email", "financiamento.banco_id": "banco", "financiamento.valor_veiculo": "veiculo", "financiamento.entrada": "entrada", "financiamento.parcelas": "parcelas", "financiamento.taxa_mensal": "taxa", "financiamento.inicio": "inicio" }
   const erros = contrato.errosDaVenda(campos, true)
   assert.equal(erros["cliente.cpf"], "duplicado")
   assert.equal(erros.valor, "veiculo")
@@ -277,13 +281,15 @@ for (const forma of ["financiamento", "consorcio"]) test(`${forma} existente env
 test("financiamento novo envia fração normalizada, sem forma ou valores derivados", async () => {
   const f = fixtureFormulario(); await f.preparar()
   f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Landmark")).props.onClick(); await f.runtime.flush()
-  f.controle("Banco").props.onChange({ target: { value: "Banco livre" } })
-  f.controle("Primeira parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } }); await f.runtime.flush()
+  f.controle("Banco").props.onChange({ target: { value: "8" } })
+  f.controle("Vencimento da 1ª parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } }); await f.runtime.flush()
   const envio = f.submit()
   assert.equal(f.chamadas[0].rota, "/vendas/com-financiamento")
   assert.ok(!("forma_pagamento" in f.chamadas[0].dados))
   assert.equal(f.chamadas[0].dados.financiamento.taxa_mensal, 0.0189)
   assert.equal(f.chamadas[0].dados.financiamento.valor_veiculo, 100000)
+  assert.equal(f.chamadas[0].dados.financiamento.banco_id, 8)
+  assert.ok(!("banco" in f.chamadas[0].dados.financiamento))
   assert.ok(!("valor_parcela" in f.chamadas[0].dados.financiamento))
   f.post.resolve(f.resposta); await envio; f.runtime.unmount()
 })
@@ -327,8 +333,8 @@ for (const entrada of ["1,89", "1.89", "1.234567"]) test(`entrada real de taxa $
   f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Landmark")).props.onClick()
   await f.runtime.flush()
   f.controle("Taxa mensal").props.onChange({ target: { value: entrada } })
-  f.controle("Banco").props.onChange({ target: { value: "Banco" } })
-  f.controle("Primeira parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } })
+  f.controle("Banco").props.onChange({ target: { value: "8" } })
+  f.controle("Vencimento da 1ª parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } })
   await f.runtime.flush()
   assert.equal(f.controle("Taxa mensal").props.value, entrada)
   const envio = f.submit()
@@ -385,13 +391,13 @@ test("Card 129: venda bloqueia retroatividade e acréscimo acima dos valores da 
 test("Card 129: venda com novo financiamento valida primeira parcela no prazo da API", async () => {
   const f = fixtureFormulario({ configuracoes: { comercial: { limite_desconto: 5, venda_dias_retroativos: 30, venda_acrescimo_maximo: 10 }, financeiro: { prazo_primeira_parcela: 1 } } }); await f.preparar()
   f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Landmark")).props.onClick(); await f.runtime.flush()
-  f.controle("Primeira parcela").props.onChange({ target: { value: formato.hojeISO() } }); await f.runtime.flush()
+  f.controle("Vencimento da 1ª parcela").props.onChange({ target: { value: formato.hojeISO() } }); await f.runtime.flush()
   await f.submit(); await f.runtime.flush()
-  assert.equal(f.chamadas.length, 0); assert.match(f.field("Primeira parcela").props.erro, /depois de hoje/)
+  assert.equal(f.chamadas.length, 0); assert.match(f.field("Vencimento da 1ª parcela").props.erro, /depois de hoje/)
   const regras = carregar("lib/validacoes-cadastro.ts")
-  f.controle("Primeira parcela").props.onChange({ target: { value: regras.somarDiasISO(formato.hojeISO(), 2) } }); await f.runtime.flush()
+  f.controle("Vencimento da 1ª parcela").props.onChange({ target: { value: regras.somarDiasISO(formato.hojeISO(), 2) } }); await f.runtime.flush()
   await f.submit(); await f.runtime.flush()
-  assert.equal(f.chamadas.length, 0); assert.match(f.field("Primeira parcela").props.erro, /1 dias/)
+  assert.equal(f.chamadas.length, 0); assert.match(f.field("Vencimento da 1ª parcela").props.erro, /1 dias/)
   f.runtime.unmount()
 })
 
@@ -401,7 +407,7 @@ for (const forma of ["avista", "financiamento", "consorcio"]) test(`erro de form
     const icone = forma === "financiamento" ? "Landmark" : "Handshake"
     f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === icone)).props.onClick()
     await f.runtime.flush()
-    if (forma === "financiamento") { f.controle("Primeira parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } }); await f.runtime.flush() }
+    if (forma === "financiamento") { f.controle("Banco").props.onChange({ target: { value: "8" } }); f.controle("Vencimento da 1ª parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } }); await f.runtime.flush() }
     if (forma === "consorcio") {
       f.controle("Cota contemplada").props.onChange({ target: { value: "505" } }); await f.runtime.flush()
     }
@@ -724,5 +730,29 @@ test("venda de veículo reservado: a pré-seleção vale uma vez; trocar o clien
 test("venda de veículo disponível não consulta reservas", async () => {
   const f = fixtureFormulario(); await f.preparar()
   assert.deepEqual(f.leiturasReserva, [])
+  f.runtime.unmount()
+})
+
+test("venda com financiamento novo escolhe banco parceiro ativo e mostra a 1ª parcela do servidor", async () => {
+  const simulacao = { parcela: 2000, primeira_parcela_com_desconto: 1900, desconto_primeira_parcela: 5 }
+  const f = fixtureFormulario({ simulacao }); await f.preparar()
+  f.nos().find(no => no.type === "button" && arvore(no).some(child => child.type === "Landmark")).props.onClick(); await f.runtime.flush()
+  assert.deepEqual(f.leiturasParceiros, [{ tipo: "banco", ativo: true }])
+  assert.equal(f.controle("Banco").type, "select")
+  assert.deepEqual(arvore(f.controle("Banco")).filter(no => no.type === "option").map(no => no.props.value), ["", 8])
+  const resumo = f.nos().find(no => no.type === "ResumoPrimeiraParcela")
+  assert.equal(resumo.props.primeira, 1900)
+  assert.equal(resumo.props.demais, 2000)
+  assert.equal(resumo.props.instituicao, "banco")
+  f.controle("Vencimento da 1ª parcela").props.onChange({ target: { value: formato.hojeISO(new Date(Date.now() + 86400000)) } }); await f.runtime.flush()
+  await f.submit(); await f.runtime.flush()
+  assert.equal(f.chamadas.length, 0, "sem banco não envia")
+  assert.equal(f.field("Banco").props.erro, "Selecione o banco parceiro.")
+  f.runtime.unmount()
+})
+
+test("venda à vista não consulta parceiros", async () => {
+  const f = fixtureFormulario(); await f.preparar()
+  assert.deepEqual(f.leiturasParceiros, [])
   f.runtime.unmount()
 })

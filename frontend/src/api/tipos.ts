@@ -14,10 +14,10 @@ export type SenhaEntrada = { senha_atual: string; nova_senha: string };
 export type ConfiguracoesDTO = {
   concessionaria: { nome: string; cnpj: string | null; telefone: string | null; email: string | null; cidade: string | null; uf: string | null };
   comercial: { comissao_padrao: Decimal; limite_desconto: Decimal; comissao_maxima: Decimal; venda_dias_retroativos: number; venda_acrescimo_maximo: Decimal; prazo_reserva_dias: number };
-  financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number };
+  financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number; desconto_primeira_parcela: Decimal };
   consorcio: LimitesConsorcioDTO;
 };
-export type LimitesConsorcioDTO = { lance_fixo_minimo: Decimal; lance_fixo_maximo: Decimal; lance_embutido_maximo: Decimal };
+export type LimitesConsorcioDTO = { lance_fixo_minimo: Decimal; lance_fixo_maximo: Decimal; lance_embutido_maximo: Decimal; desconto_primeira_parcela: Decimal };
 export type ConfiguracoesEntrada = ConfiguracoesDTO;
 
 /** Data ISO sem hora: "2026-09-10". */
@@ -61,7 +61,8 @@ export type CategoriaLancamento =
   | "marketing"
   | "impostos"
   | "financiamento"
-  | "outros";
+  | "outros"
+  | "subsidio";
 
 export type FormaPagamento =
   | "pix"
@@ -356,7 +357,8 @@ export type VendaEntrada = ClienteDaVenda & {
 
 /** Contrato criado junto com a venda (POST /api/vendas/com-financiamento). */
 export type FinanciamentoDaVendaEntrada = {
-  banco: string;
+  /** Banco parceiro ativo. */
+  banco_id: number;
   /** Igual ao valor_venda (tolerância de R$ 0,01). */
   valor_veiculo: Decimal;
   entrada: Decimal;
@@ -476,7 +478,7 @@ export type ComissaoVendedorDTO = {
   itens: LancamentoDTO[];
 };
 
-export type StatusFinanciamento = "em_analise" | "aprovado" | "ativo" | "quitado" | "cancelado";
+export type StatusFinanciamento = "em_analise" | "aprovado" | "aguardando_primeira_parcela" | "primeira_parcela_paga" | "cancelado";
 
 export type FinanciamentoDTO = {
   cliente_id: number;
@@ -486,14 +488,25 @@ export type FinanciamentoDTO = {
   valor_total_financiamento: Decimal;
   status: StatusFinanciamento;
   id: number;
+  banco_id: number;
+  /** Nome do banco parceiro do contrato, mesmo que ele tenha sido inativado depois. */
   banco: string;
   valor_financiado: Decimal;
   entrada: Decimal;
   parcelas: number;
   taxa_mensal: Decimal; // 0.0189
   valor_parcela: Decimal;
+  /** Vencimento da 1ª parcela. */
   inicio: DataISO;
-  parcelas_pagas: number;
+  /** Percentual gravado na criação do contrato (5 = 5%). */
+  desconto_primeira_parcela: Decimal;
+  primeira_parcela_com_desconto: Decimal;
+  /** Nulos até a confirmação e nos contratos convertidos do histórico. */
+  primeira_parcela_paga_em: DataISO | null;
+  primeira_parcela_desconto: Decimal | null;
+  primeira_parcela_valor_pago: Decimal | null;
+  em_atraso: boolean;
+  dias_em_atraso: number;
   veiculo: Pick<
     VeiculoDTO,
     "id" | "marca" | "modelo" | "ano" | "cor" | "placa"
@@ -510,6 +523,8 @@ export type ConsorcioDTO = {
   numero_cota: number;
   cliente_id: number;
   vendedor: string | null;
+  /** Administradora com que a cota foi feita, mesmo que o grupo mude depois. */
+  administradora_id: number;
   administradora: string;
   grupo: string;
   valor_carta: Decimal;
@@ -520,7 +535,18 @@ export type ConsorcioDTO = {
   parcelas: number;
   valor_parcela: Decimal;
   data_adesao: DataISO;
-  status: "em_analise" | "ativo" | "contemplado" | "cancelado" | "encerrado";
+  vencimento_primeira_parcela: DataISO;
+  /** Percentual gravado na adesão (5 = 5%). */
+  desconto_primeira_parcela: Decimal;
+  primeira_parcela_com_desconto: Decimal;
+  /** Nulos até a confirmação e nas cotas convertidas do histórico. */
+  primeira_parcela_paga_em: DataISO | null;
+  primeira_parcela_desconto: Decimal | null;
+  primeira_parcela_valor_pago: Decimal | null;
+  em_atraso: boolean;
+  dias_em_atraso: number;
+  /** `ativo` = 1ª parcela confirmada. */
+  status: "em_analise" | "aguardando_primeira_parcela" | "ativo" | "contemplado" | "cancelado" | "encerrado";
   tipo_lance: "sem_lance" | "livre" | "fixo" | "embutido";
   valor_lance: Decimal | null;
   percentual_lance: Decimal | null;
@@ -534,11 +560,12 @@ export type StatusConsorcioEditavel = Exclude<StatusConsorcio, "encerrado">;
 export type ConsorcioEntrada = {
   cliente_id: number;
   vendedor?: string | null;
-  administradora: string;
+  /** A administradora não vai no corpo: é a do grupo. */
   grupo: string;
   valor_carta: Decimal;
   parcelas: number;
   data_adesao: DataISO;
+  vencimento_primeira_parcela?: DataISO;
   status?: StatusConsorcioEditavel;
   tipo_lance: ConsorcioDTO["tipo_lance"];
   valor_lance: Decimal | null;
@@ -553,15 +580,19 @@ export type GrupoConsorcioDTO = {
   seguro: Decimal;
   lance_fixo_percentual: Decimal;
   lance_embutido_maximo: Decimal;
+  /** Nulos enquanto o grupo não tem administradora vinculada. */
+  administradora_id: number | null;
+  administradora: string | null;
+  administradora_ativa: boolean | null;
 };
 
 export type FinanciamentoEntrada = {
   valor_veiculo: Decimal;
   vendedor?: string | null;
-  status?: Extract<StatusFinanciamento, "em_analise" | "aprovado" | "ativo"> | null;
+  status?: Extract<StatusFinanciamento, "em_analise" | "aprovado" | "aguardando_primeira_parcela"> | null;
   cliente_id: number;
   veiculo_id: number;
-  banco: string;
+  banco_id: number;
   valor_financiado: Decimal;
   entrada: Decimal;
   parcelas: number;
@@ -582,6 +613,9 @@ export type SimulacaoDTO = {
   total: Decimal;
   juros: Decimal;
   cet_anual: Decimal;
+  /** Percentual atual das Configurações e a 1ª parcela com ele. */
+  desconto_primeira_parcela: Decimal;
+  primeira_parcela_com_desconto: Decimal;
   tabela: Array<{
     n: number;
     parcela: Decimal;
@@ -627,4 +661,31 @@ export type FiltroReservas = {
   status?: StatusReserva;
   vendedor_id?: number;
   veiculo_id?: number;
+};
+
+/* ----------------------------------------------------------------------------
+ * Instituições parceiras (docs/04, seção Instituições parceiras)
+ * -------------------------------------------------------------------------- */
+
+export type TipoParceiro = "banco" | "administradora";
+
+export type ParceiroDTO = {
+  id: number;
+  nome: string;
+  tipo: TipoParceiro;
+  /** Só os 14 caracteres, sem máscara. */
+  cnpj: string | null;
+  ativo: boolean;
+};
+
+export type ParceiroEntrada = {
+  nome: string;
+  tipo: TipoParceiro;
+  cnpj: string | null;
+  ativo: boolean;
+};
+
+export type FiltroParceiros = {
+  tipo?: TipoParceiro;
+  ativo?: boolean;
 };

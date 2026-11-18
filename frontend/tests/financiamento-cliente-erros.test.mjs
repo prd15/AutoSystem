@@ -12,12 +12,12 @@ function fixture() {
   const formulario = carregar("features/clientes/cliente-form.tsx", { "@/lib/format": formato, "@/lib/utils": { cn: () => "" } })
   const modulo = carregar("features/financiamentos/financiamento-sheet.tsx", {
     react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
-    "@/features/clientes/cliente-form": formulario, "@/lib/opcoes": { BANCOS: [], PARCELAS_FINANCIAMENTO: [] },
+    "@/features/clientes/cliente-form": formulario, "@/lib/opcoes": { PARCELAS_FINANCIAMENTO: [] },
     "@/api/clientes": { clientesApi: { criar(payload) { const p = diferida(); pedidos.push({ ...p, payload }); return p.promise } } },
     "@/api/financeiro": { financeiroApi: {} }, "@/api/client": { ApiError },
     "@/lib/financeiro": { taxaMensalContratual: () => 0 }, "@/lib/format": formato,
     "./use-financiamentos": {
-      useOpcoesFinanciamento: () => ({ clientes: [], veiculos: [], vendedores: [], adicionarCliente() { eventos.push("adicionar") }, carregando: false }),
+      useOpcoesFinanciamento: () => ({ clientes: [], veiculos: [], vendedores: [], bancos: [], adicionarCliente() { eventos.push("adicionar") }, carregando: false }),
       useSimulacao: () => ({ sim: null }), mensagemErro: e => e.message,
     },
     sonner: { toast: { error() { eventos.push("erro") }, success() { eventos.push("sucesso") } } },

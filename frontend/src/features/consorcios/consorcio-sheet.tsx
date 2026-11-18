@@ -1,18 +1,19 @@
-import { erroAdesao } from "@/lib/validacoes-cadastro"
+import { erroAdesao, erroVencimentoCota, somarDiasISO } from "@/lib/validacoes-cadastro"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { ApiError, clientesApi, configuracoesApi, consorciosApi, funcionariosApi, type ClienteDTO, type ConsorcioDTO, type GrupoConsorcioDTO, type LimitesConsorcioDTO, type StatusConsorcioEditavel, type VendedorAtivoDTO } from "@/api"
+import { ApiError, clientesApi, configuracoesApi, consorciosApi, funcionariosApi, parceirosApi, type ParceiroDTO, type ClienteDTO, type ConsorcioDTO, type GrupoConsorcioDTO, type LimitesConsorcioDTO, type StatusConsorcioEditavel, type VendedorAtivoDTO } from "@/api"
 import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
 import { percentualDoCampo, previaPercentual, validarLance } from "./lance-consorcio"
 import { useAuth } from "@/auth-context"
 import { Field } from "@/components/field"
+import { ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { useErrosFormulario } from "@/components/use-erros-formulario"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { ClienteForm, clienteVazio, validarCliente, type ClienteFormDados } from "@/features/clientes/cliente-form"
 import { hojeISO, mascaraMoeda, moeda, moedaCampo } from "@/lib/format"
-import { cotaFoiAtualizada, dinheiroDaMascara, ORIENTACAO_EDICAO_OBSOLETA, PARCELAS, ROTULO_STATUS, ROTULO_TIPO_LANCE, STATUS_EDITAVEIS, STATUS_INICIAIS } from "./consorcio-helpers"
+import { calcularPlanoConsorcio, cotaFoiAtualizada, dinheiroDaMascara, ORIENTACAO_EDICAO_OBSOLETA, PARCELAS, primeiraParcelaConfirmada, primeiraParcelaEstimada, ROTULO_STATUS, ROTULO_TIPO_LANCE, STATUS_INICIAIS, statusPermitidos } from "./consorcio-helpers"
 import { useConsorcios } from "./use-consorcios"
 
 type Props = { aberto: boolean; onOpenChange: (aberto: boolean) => void; cota?: ConsorcioDTO }
@@ -36,7 +37,11 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
   const [tentativa, setTentativa] = useState(0)
   const [clienteId, setClienteId] = useState(String(cota?.cliente_id ?? ""))
   const [vendedor, setVendedor] = useState(cota?.vendedor ?? "")
-  const [administradora, setAdministradora] = useState(cota?.administradora ?? "AutoSystem Consórcios")
+  const [administradoras, setAdministradoras] = useState<ParceiroDTO[]>([])
+  // Só filtra os grupos: a administradora da cota é a do grupo e não vai para a API.
+  const [administradoraId, setAdministradoraId] = useState(cota ? String(cota.administradora_id) : "")
+  const [prazoPrimeiraParcela, setPrazoPrimeiraParcela] = useState<number | null>(null)
+  const [vencimento, setVencimento] = useState(cota?.vencimento_primeira_parcela ?? "")
   const [grupo, setGrupo] = useState(cota?.grupo ?? "")
   const [valorCarta, setValorCarta] = useState(cota ? moedaCampo(cota.valor_carta) : "")
   const [parcelas, setParcelas] = useState(String(cota?.parcelas ?? ""))
@@ -46,7 +51,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
   const [valorLance, setValorLance] = useState(cota?.valor_lance != null ? moedaCampo(cota.valor_lance) : "")
   const [percentualLance, setPercentualLance] = useState(cota?.percentual_lance != null ? String(cota.percentual_lance).replace(".", ",") : "")
   const [campos, setCampos] = useErrosFormulario({
-    cliente_id: clienteId, vendedor, administradora, grupo, valor_carta: valorCarta,
+    cliente_id: clienteId, vendedor, grupo, vencimento_primeira_parcela: vencimento, valor_carta: valorCarta,
     parcelas, data_adesao: dataAdesao, status, tipo_lance: tipoLance, valor_lance: valorLance, percentual_lance: percentualLance,
   })
   const [erro, setErro] = useState<string | null>(null)
@@ -78,12 +83,15 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     const controller = new AbortController()
     let vigente = true
     const pedidos = [clientesApi.listar(undefined, controller.signal), consorciosApi.grupos(controller.signal), configuracoesApi.obter(controller.signal),
-      vendedorLogado ? Promise.resolve([] as VendedorAtivoDTO[]) : funcionariosApi.listarVendedoresAtivos(controller.signal)] as const
-    void Promise.all(pedidos).then(([listaClientes, listaGrupos, configuracoes, listaVendedores]) => {
+      vendedorLogado ? Promise.resolve([] as VendedorAtivoDTO[]) : funcionariosApi.listarVendedoresAtivos(controller.signal),
+      parceirosApi.listar({ tipo: "administradora", ativo: true }, controller.signal)] as const
+    void Promise.all(pedidos).then(([listaClientes, listaGrupos, configuracoes, listaVendedores, listaAdministradoras]) => {
       if (!vigente || !pertenceASessaoAtual(sessao.current)) return
       setClientes(cota && !listaClientes.some(item => item.id === cota.cliente_id) ? [cota.cliente, ...listaClientes] : listaClientes)
       setGrupos(listaGrupos)
       setLimites(configuracoes.consorcio)
+      setPrazoPrimeiraParcela(configuracoes.financeiro.prazo_primeira_parcela)
+      setAdministradoras(listaAdministradoras)
       setVendedores(listaVendedores)
     }).catch(e => {
       if (vigente && pertenceASessaoAtual(sessao.current)) setErroCarga(e instanceof Error ? e.message : "Não foi possível carregar os dados do formulário.")
@@ -127,14 +135,35 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
   const creditoPrevisto = tipoLance === "embutido" && lance !== null ? (Math.round(carta * 100) - Math.round(lance * 100)) / 100 : carta
   const historicoForaDaFaixa = cota?.tipo_lance === "fixo" && cota.percentual_lance != null && limites && (cota.percentual_lance < limites.lance_fixo_minimo || cota.percentual_lance > limites.lance_fixo_maximo)
   const preservarPlano = cota && carta === cota.valor_carta && grupo === cota.grupo && Number(parcelas) === cota.parcelas
-  const totalPrevisto = preservarPlano ? cota.valor_total_plano : grupoSelecionado && Number.isFinite(carta) ? carta * (1 + (grupoSelecionado.taxa_administracao + grupoSelecionado.fundo_reserva + grupoSelecionado.seguro) / 100) : 0
+  const plano = grupoSelecionado && Number.isFinite(carta) ? calcularPlanoConsorcio(carta, grupoSelecionado, Number(parcelas)) : null
+  const totalPrevisto = preservarPlano ? cota.valor_total_plano : plano?.total ?? 0
+  const parcelaPrevista = preservarPlano ? cota.valor_parcela : plano?.parcela ?? 0
+  // Cota salva usa o percentual gravado nela; cota nova, o percentual atual das Configurações.
+  const descontoPrevisto = cota?.desconto_primeira_parcela ?? limites?.desconto_primeira_parcela ?? 0
+  const cotaConfirmada = Boolean(cota && primeiraParcelaConfirmada(cota.status))
+  const vencimentoAlterado = vencimento !== (cota?.vencimento_primeira_parcela ?? "")
+  const opcoesAdministradora = cota && !administradoras.some(item => item.id === cota.administradora_id)
+    ? [{ id: cota.administradora_id, nome: `${cota.administradora} (inativa)` }, ...administradoras]
+    : administradoras
+  // Grupo sem administradora ativa não aceita cota; o grupo atual da cota continua na lista.
+  const gruposDisponiveis = grupos.filter(item => item.codigo === cota?.grupo || (item.administradora_id !== null && item.administradora_ativa === true && (!administradoraId || String(item.administradora_id) === administradoraId)))
+
+  function escolherAdministradora(valor: string) {
+    setAdministradoraId(valor)
+    if (valor && grupoSelecionado && String(grupoSelecionado.administradora_id) !== valor) setGrupo("")
+  }
+
+  function escolherGrupo(codigo: string) {
+    setGrupo(codigo)
+    const escolhido = grupos.find(item => item.codigo === codigo)
+    if (escolhido?.administradora_id != null && codigo !== cota?.grupo) setAdministradoraId(String(escolhido.administradora_id))
+  }
 
   async function salvar() {
     if (trava.current || !vigente() || carregando || erroCarga || !limites || fechado || edicaoObsoleta || aguardandoLista) return
     const erros: Record<string, string> = {}
     if (!clienteId) erros.cliente_id = "Selecione um cliente."
     if (!vendedorLogado && !vendedor) erros.vendedor = "Selecione um vendedor."
-    if (!administradora.trim() || administradora.trim().length > 80) erros.administradora = "Informe a administradora com até 80 caracteres."
     if (!grupoSelecionado) erros.grupo = "Selecione um grupo de consórcio."
     if (!Number.isFinite(carta) || carta <= 0) erros.valor_carta = "Informe um valor válido com até dez dígitos e duas casas."
     else if (carta < 10000 && (!cota || carta !== cota.valor_carta)) erros.valor_carta = "O valor mínimo da carta é R$ 10.000,00 para novas cotas ou alteração do valor."
@@ -142,6 +171,8 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     if (!PARCELAS.includes(Number(parcelas))) erros.parcelas = "Selecione uma quantidade de parcelas válida."
     const mensagemAdesao = erroAdesao(dataAdesao, hojeISO(), Boolean(cota))
     if (mensagemAdesao) erros.data_adesao = mensagemAdesao
+    const mensagemVencimento = vencimentoAlterado && vencimento && prazoPrimeiraParcela !== null ? erroVencimentoCota(vencimento, dataAdesao, prazoPrimeiraParcela) : undefined
+    if (mensagemVencimento) erros.vencimento_primeira_parcela = mensagemVencimento
     if (!preservarLanceHistorico) Object.assign(erros, validarLance(tipoLance, carta, lance, percentual, limites, grupoSelecionado?.lance_embutido_maximo ?? NaN))
     if (fixoHistorico && !percentualLance.trim() && !preservarLanceHistorico) erros.percentual_lance = "Informe explicitamente o percentual para alterar a carta ou o grupo desta cota histórica."
     setCampos(atuais => ({ ...atuais, ...erros }))
@@ -150,7 +181,7 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
     trava.current = true
     setSalvando(true)
     try {
-      const dados = { cliente_id: Number(clienteId), ...(vendedorLogado ? {} : { vendedor }), administradora: administradora.trim(), grupo, valor_carta: carta, parcelas: Number(parcelas), data_adesao: dataAdesao, status, tipo_lance: tipoLance, valor_lance: preservarLanceHistorico ? cota.valor_lance : lance, percentual_lance: tipoLance === "fixo" && !preservarLanceHistorico ? percentual : null }
+      const dados = { cliente_id: Number(clienteId), ...(vendedorLogado ? {} : { vendedor }), ...(vencimentoAlterado && vencimento ? { vencimento_primeira_parcela: vencimento } : {}), grupo, valor_carta: carta, parcelas: Number(parcelas), data_adesao: dataAdesao, status, tipo_lance: tipoLance, valor_lance: preservarLanceHistorico ? cota.valor_lance : lance, percentual_lance: tipoLance === "fixo" && !preservarLanceHistorico ? percentual : null }
       const resultado = cota ? await consorciosApi.atualizar(cota.id, dados) : await consorciosApi.criar(dados)
       if (!vigente()) return
       const atualizado = await reconciliar(resultado)
@@ -197,18 +228,20 @@ function Formulario({ cota, cotaAtual, atualizandoLista, vendedorLogado, onOpenC
             </div>}
           </section>
           <section className="space-y-4"><h3 className="text-sm font-semibold">Dados da cota</h3>
-            <Field label="Administradora" erro={campos.administradora}>{props => <Input {...props} maxLength={80} value={administradora} onChange={e => setAdministradora(e.target.value)} />}</Field>
-            <Field label="Grupo" erro={campos.grupo}>{props => <select {...props} className={selectClass} value={grupo} onChange={e => setGrupo(e.target.value)}><option value="">Selecione</option>{grupos.map(item => <option key={item.codigo} value={item.codigo}>{item.codigo} · {item.descricao}</option>)}</select>}</Field>
-            {grupoSelecionado && <div className="bg-muted/40 rounded-lg border p-3 text-sm"><p>Limite: {moeda(grupoSelecionado.limite_carta)}</p><p>Administração: {grupoSelecionado.taxa_administracao}% · Reserva: {grupoSelecionado.fundo_reserva}% · Seguro: {grupoSelecionado.seguro}%</p></div>}
+            <Field label="Administradora" dica="Mostra só os grupos desta administradora parceira.">{props => <select {...props} className={selectClass} value={administradoraId} onChange={e => escolherAdministradora(e.target.value)}><option value="">Todas as administradoras ativas</option>{opcoesAdministradora.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}</select>}</Field>
+            <Field label="Grupo" erro={campos.grupo} dica={!carregando && !erroCarga && gruposDisponiveis.length === 0 ? "Nenhum grupo com administradora ativa. Peça ao administrador para vincular em Configurações." : undefined}>{props => <select {...props} className={selectClass} value={grupo} onChange={e => escolherGrupo(e.target.value)}><option value="">Selecione</option>{gruposDisponiveis.map(item => <option key={item.codigo} value={item.codigo}>{item.codigo} · {item.descricao}</option>)}</select>}</Field>
+            {grupoSelecionado && <div className="bg-muted/40 rounded-lg border p-3 text-sm"><p>Administradora: {grupo === cota?.grupo ? cota.administradora : grupoSelecionado.administradora ?? "não vinculada"}</p><p>Limite: {moeda(grupoSelecionado.limite_carta)}</p><p>Administração: {grupoSelecionado.taxa_administracao}% · Reserva: {grupoSelecionado.fundo_reserva}% · Seguro: {grupoSelecionado.seguro}%</p></div>}
             <Field label="Data de adesão" erro={campos.data_adesao}>{props => <Input {...props} type="date" min={cota ? undefined : hojeISO()} value={dataAdesao} onChange={e => setDataAdesao(e.target.value)} />}</Field>
+            <Field label="Vencimento da 1ª parcela" erro={campos.vencimento_primeira_parcela} dica={prazoPrimeiraParcela !== null ? `Da adesão até ${prazoPrimeiraParcela} dias depois. Em branco, vence na adesão.` : undefined}>{props => <Input {...props} type="date" disabled={cotaConfirmada} min={dataAdesao} max={prazoPrimeiraParcela !== null && dataAdesao ? somarDiasISO(dataAdesao, prazoPrimeiraParcela) : undefined} value={vencimento} onChange={e => setVencimento(e.target.value)} />}</Field>
           </section>
           <section className="space-y-4"><h3 className="text-sm font-semibold">Plano financeiro</h3><div className="grid gap-4 sm:grid-cols-2">
             <Field label="Valor da carta" erro={campos.valor_carta}>{props => <Input {...props} inputMode="numeric" value={valorCarta} onChange={e => setValorCarta(mascaraMoeda(e.target.value))} />}</Field>
             <p className="text-sm text-muted-foreground">Carta mínima: R$ 10.000,00. Cotas históricas abaixo desse valor podem ser mantidas sem alterar a carta.</p>
             <Field label="Parcelas" erro={campos.parcelas}>{props => <select {...props} className={selectClass} value={parcelas} onChange={e => setParcelas(e.target.value)}><option value="">Selecione</option>{PARCELAS.map(item => <option key={item} value={item}>{item} parcelas</option>)}</select>}</Field>
-          </div>{totalPrevisto > 0 && Number(parcelas) > 0 && <div className="bg-primary/5 rounded-lg border p-4"><p className="text-sm font-medium">{preservarPlano ? "Plano registrado" : "Prévia estimada do plano"}: {moeda(totalPrevisto)}</p><p className="text-sm">{parcelas}x de {moeda(preservarPlano ? cota.valor_parcela : totalPrevisto / Number(parcelas))}</p><p className="text-muted-foreground mt-2 text-xs">{preservarPlano ? "Taxas e valores registrados são preservados enquanto carta, grupo e parcelas não mudarem." : "Os valores confirmados serão calculados pelo servidor ao salvar."}</p></div>}</section>
+          </div>{totalPrevisto > 0 && Number(parcelas) > 0 && <div className="bg-primary/5 rounded-lg border p-4"><p className="text-sm font-medium">{preservarPlano ? "Plano registrado" : "Prévia estimada do plano"}: {moeda(totalPrevisto)}</p><p className="text-sm">{parcelas}x de {moeda(parcelaPrevista)}</p><p className="text-muted-foreground mt-2 text-xs">{preservarPlano ? "Taxas e valores registrados são preservados enquanto carta, grupo e parcelas não mudarem." : "Os valores confirmados serão calculados pelo servidor ao salvar."}</p></div>}
+            {parcelaPrevista > 0 && !cotaConfirmada && <ResumoPrimeiraParcela primeira={preservarPlano ? cota.primeira_parcela_com_desconto : primeiraParcelaEstimada(parcelaPrevista, descontoPrevisto)} demais={parcelaPrevista} desconto={descontoPrevisto} instituicao="administradora" vencimento={vencimento || dataAdesao} estimativa={!preservarPlano} vencida={Boolean(preservarPlano && !vencimentoAlterado && cota.em_atraso)} />}</section>
           <section className="space-y-4"><h3 className="text-sm font-semibold">Situação e lance</h3><div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Status" erro={campos.status}>{props => <select {...props} className={selectClass} value={status} onChange={e => setStatus(e.target.value as StatusConsorcioEditavel)}>{(cota ? STATUS_EDITAVEIS : STATUS_INICIAIS).map(item => <option key={item} value={item}>{ROTULO_STATUS[item]}</option>)}</select>}</Field>
+            <Field label="Status" erro={campos.status}>{props => <select {...props} className={selectClass} value={status} onChange={e => setStatus(e.target.value as StatusConsorcioEditavel)}>{(cota ? statusPermitidos(cota.status) : STATUS_INICIAIS).map(item => <option key={item} value={item}>{ROTULO_STATUS[item]}</option>)}</select>}</Field>
             <Field label="Tipo de lance" erro={campos.tipo_lance}>{props => <select {...props} className={selectClass} value={tipoLance} onChange={e => { setTipoLance(e.target.value as ConsorcioDTO["tipo_lance"]); if (e.target.value === "sem_lance") setValorLance("") }}>{Object.entries(ROTULO_TIPO_LANCE).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}</select>}</Field>
           </div>
             {historicoForaDaFaixa && <p role="alert" className="text-sm text-destructive">Lance registrado: {cota.percentual_lance}% · {moeda(cota.valor_lance ?? 0)}. Está fora da faixa vigente ({limites.lance_fixo_minimo}% a {limites.lance_fixo_maximo}%). Nenhum valor foi ajustado automaticamente; o servidor pode recusar a edição ou mudança de status.</p>}

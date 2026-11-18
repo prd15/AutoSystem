@@ -11,7 +11,7 @@ export function errosDaVenda(campos: Record<string, string>, novoCliente: boolea
     veiculo_id: "veiculo", cliente_id: "cliente", vendedor: "vendedor",
     valor_venda: "valor", data_venda: "data", forma_pagamento: "pagamento",
     financiamento_id: "pagamento", consorcio_id: "pagamento", financiamento: "pagamento",
-    "financiamento.banco": "banco", "financiamento.valor_veiculo": "valor",
+    "financiamento.banco_id": "banco", "financiamento.valor_veiculo": "valor",
     "financiamento.entrada": "entrada", "financiamento.parcelas": "parcelas",
     "financiamento.taxa_mensal": "taxa", "financiamento.inicio": "inicio",
   }

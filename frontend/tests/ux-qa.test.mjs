@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { hooks, carregar, arvore, diferida, janela } from "./helpers/harness.mjs"
+import { hooks, carregar, arvore, diferida, janela, texto } from "./helpers/harness.mjs"
 
 const formato = carregar("lib/format.ts")
 class ApiError extends Error {
@@ -17,6 +17,7 @@ function lancamentoFixture(inicial = null, falhar = false) {
   }
   const modulo = carregar("features/financeiro/lancamento-dialog.tsx", {
     react: runtime.react, "@/components/use-limites-cadastro": { useLimitesCadastro: () => ({ dados: { comercial: { comissao_maxima: 10 }, financeiro: { prazo_primeira_parcela: 30 } } }) }, "@/lib/format": formato,
+    "./lancamento-origem": carregar("features/financeiro/lancamento-origem.ts"),
     "@/api": { ApiError, financeiroApi: { lancamentos: { criar: enviar, atualizar: enviar } }, veiculosApi: { listar: async () => ({ itens: [] }) } },
     sonner: { toast: { success() {}, error() {} } },
   })
@@ -25,7 +26,7 @@ function lancamentoFixture(inicial = null, falhar = false) {
   const flush = async () => tree = await runtime.flush()
   const field = label => arvore(tree).find(n => n?.type === "Field" && n.props.label === label)
   const input = label => arvore(field(label).props.children({ id: label, "aria-invalid": Boolean(field(label).props.erro) })).find(n => n?.type === "Input")
-  return { runtime, pedidos, flush, field, input,
+  return { runtime, pedidos, flush, field, input, get tree() { return tree },
     async mudar(label, value) { input(label).props.onChange({ target: { value } }); await flush() },
     async salvar() { await arvore(tree).find(n => n?.type === "form").props.onSubmit({ preventDefault() {} }); await flush() },
     async props(novas) { props = { ...props, ...novas }; runtime.render(); await flush() },
@@ -100,7 +101,7 @@ test("FIN-02: ClienteDialog e ClienteForm reais preservam erro de CPF ao corrigi
   runtime.unmount()
 })
 
-test("FIN-02: formulário real de consórcio limpa só administradora, preservando seleções inválidas", async () => {
+test("FIN-02: formulário real de consórcio limpa só o grupo, preservando seleções inválidas", async () => {
   const runtime = hooks()
   const modulo = carregar("features/consorcios/consorcio-sheet.tsx", {
     "@/api/sessao": carregar("api/sessao.ts"), "./lance-consorcio": carregar("features/consorcios/lance-consorcio.ts"),
@@ -109,19 +110,18 @@ test("FIN-02: formulário real de consórcio limpa só administradora, preservan
     "./use-consorcios": { useConsorcios: () => ({ consorcios: [], carregando: false, reconciliar: async () => true }) },
     "./consorcio-helpers": carregar("features/consorcios/consorcio-helpers.ts"),
     "@/features/clientes/cliente-form": { clienteVazio: {}, ClienteForm: "ClienteForm" },
-    "@/api": { ApiError, configuracoesApi: { obter: async () => ({ consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 } }) }, clientesApi: { listar: async () => [] }, consorciosApi: { grupos: async () => [] }, funcionariosApi: { listarVendedoresAtivos: async () => [] } },
+    "@/api": { ApiError, parceirosApi: { listar: async () => [] }, configuracoesApi: { obter: async () => ({ consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30, desconto_primeira_parcela: 5 }, financeiro: { prazo_primeira_parcela: 30 } }) }, clientesApi: { listar: async () => [] }, consorciosApi: { grupos: async () => [{ codigo: "G1", descricao: "QA", limite_carta: 200000, taxa_administracao: 10, fundo_reserva: 2, seguro: 0, lance_fixo_percentual: 25, lance_embutido_maximo: 30, administradora_id: 1, administradora: "Adm QA", administradora_ativa: true }] }, funcionariosApi: { listarVendedoresAtivos: async () => [] } },
     sonner: { toast: { success() {}, error() {} } },
   })
   const formulario = modulo.ConsorcioSheet({ aberto: true, onOpenChange() {} })
   let tree = runtime.render(() => formulario.type(formulario.props)); tree = await runtime.flush()
   const field = label => arvore(tree).find(n => n?.type === "Field" && n.props.label === label)
-  const input = label => arvore(field(label).props.children({ id: label })).find(n => n?.type === "Input")
-  input("Administradora").props.onChange({ target: { value: "" } }); tree = await runtime.flush()
+  const select = label => arvore(field(label).props.children({ id: label })).find(n => n?.type === "select")
   await arvore(tree).find(n => n?.type === "Button" && n.props.onClick && n.props.children === "Cadastrar consórcio").props.onClick()
   tree = await runtime.flush()
-  assert.ok(field("Administradora").props.erro); assert.ok(field("Cliente").props.erro)
-  input("Administradora").props.onChange({ target: { value: "Administradora QA" } }); tree = await runtime.flush()
-  assert.equal(field("Administradora").props.erro, undefined); assert.ok(field("Cliente").props.erro)
+  assert.ok(field("Grupo").props.erro); assert.ok(field("Cliente").props.erro)
+  select("Grupo").props.onChange({ target: { value: "G1" } }); tree = await runtime.flush()
+  assert.equal(field("Grupo").props.erro, undefined); assert.ok(field("Cliente").props.erro)
   runtime.unmount()
 })
 
@@ -203,3 +203,20 @@ test("AUTH-01: logout substitui URL antiga e login novo preserva destino Visão 
   assert.equal(f.window.location.hash, "/visao-geral")
   f.runtime.unmount()
 })
+
+test("subsídio da 1ª parcela abre travado, quita pelo status e não é oferecido em lançamento novo", async () => {
+  const subsidio = { ...salvo, id: 30, categoria: "subsidio", descricao: "Subsídio da 1ª parcela · Financiamento #1 · Banco · Cliente", valor: 100 }
+  const f = lancamentoFixture(subsidio); await f.flush()
+  assert.match(texto(arvore(f.tree).find(n => n?.type === "DialogDescription")), /Gerado pela confirmação da 1ª parcela: só status, forma e data/)
+  assert.equal(f.input("Descrição").props.disabled, true); assert.equal(f.input("Valor").props.disabled, true)
+  assert.ok(opcoesCategoria(f).includes("subsidio"), "o valor atual aparece no campo travado")
+  await f.salvar(); assert.equal(f.pedidos[0][1].categoria, "subsidio")
+  f.runtime.unmount()
+  const novo = lancamentoFixture(); await novo.flush()
+  assert.equal(opcoesCategoria(novo).includes("subsidio"), false)
+  await novo.props({ lancamento: null }); novo.runtime.unmount()
+})
+
+function opcoesCategoria(f) {
+  return arvore(f.field("Categoria").props.children({ id: "categoria" })).filter(n => n?.type === "SelectItem").map(n => n.props.value)
+}

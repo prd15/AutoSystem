@@ -64,8 +64,9 @@ mover para `src/components/ui` e trocar `from "cn"` por `from "@/lib/utils"`.
 | `#/estoque` | Busca por marca/modelo/placa, status em controle segmentado, marca, faixa de preço, ordenação por coluna, alternância **Tabela / Quadro**. Quadro é uma coluna por status, com nota de atenção por cartão |
 | `#/vendas` | Período (este mês, 30 d, 90 d, tudo, personalizado), indicadores do período, histórico com diferença entre tabela e valor negociado |
 | `#/clientes` | Listagem com compras, total gasto e última compra; cadastro com CPF validado e máscaras |
-| `#/financeiro` | Três áreas em controle segmentado. **Fluxo de caixa**: entradas, saídas, saldo e pendências do período, gráfico entradas × saídas × saldo mensal, saídas por categoria, lançamentos com busca/tipo/situação/categoria, quitação rápida por forma de pagamento. **Comissões**: 1,5% sobre a venda, geradas automaticamente ao vender, por vendedor com pagamento em lote ou individual. **Financiamentos**: contratos com progresso das parcelas, próxima parcela, atraso; simulador Tabela Price com registro de contrato |
-| `#/funcionarios`, `#/consorcios`, `#/financiamentos`, `#/relatorios` | Cadastros e consultas pela API, com permissões por perfil |
+| `#/financeiro` | Três áreas em controle segmentado. **Fluxo de caixa**: entradas, saídas, saldo e pendências do período, gráfico entradas × saídas × saldo mensal, saídas por categoria, lançamentos com busca/tipo/situação/categoria, quitação rápida por forma de pagamento. **Comissões**: 1,5% sobre a venda, geradas automaticamente ao vender, por vendedor com pagamento em lote ou individual. **Financiamentos**: contratos acompanhados até a 1ª parcela, confirmação do pagamento, destaque e filtro de atraso; simulador Tabela Price com registro de contrato. **Consórcios**: cotas com a mesma confirmação e o mesmo filtro |
+| `#/funcionarios`, `#/consorcios`, `#/financiamentos`, `#/relatorios` | Cadastros e consultas pela API, com permissões por perfil. Banco e administradora vêm das instituições parceiras ativas |
+| `#/configuracoes` | Instituições parceiras (admin cadastra, edita, inativa e vincula grupos de consórcio) e desconto da 1ª parcela de financiamento e consórcio (admin edita) |
 | `#/configuracoes` | Dados da loja consultáveis por todos e editáveis somente por Admin; conta/senha pelo servidor e tema local |
 
 Ações globais: `Ctrl+K` (`⌘K` no Mac) abre a paleta (navegar, cadastrar veículo, registrar venda,
@@ -83,10 +84,12 @@ novo cliente, trocar tema, pular para um veículo pelo nome ou placa).
   a ação some e o diálogo mostra data, valor e cliente da venda.
 - **Lançamento** (`financeiro/lancamento-dialog.tsx`): entrada ou saída, categoria por tipo,
   valor, vencimento ou data de pagamento, situação, forma (obrigatória quando pago) e veículo
-  vinculado. Lançamentos gerados por venda só permitem mudar situação, forma e data.
+  vinculado. Lançamentos gerados por venda e o subsídio da 1ª parcela só permitem mudar situação,
+  forma e data.
 - **Simulador** (`financeiro/simulador-dialog.tsx`): valor (pode vir do estoque), entrada,
-  prazo 12–60×, taxa mensal e banco. Mostra parcela, total, juros, CET anual aproximado e as
-  primeiras linhas da Tabela Price. Com cliente, registra o contrato.
+  prazo 12–60×, taxa mensal e banco parceiro ativo. Mostra a 1ª parcela com desconto, as demais
+  parcelas, total, juros, CET anual aproximado e as primeiras linhas da Tabela Price. Com cliente,
+  registra o contrato.
 
 ## Financeiro — modelo
 
@@ -95,7 +98,7 @@ Dados persistidos pelo backend:
 | Tabela | Campos |
 |---|---|
 | `lancamentos` | tipo (entrada/saída), categoria, descrição, valor, data, status (pago/pendente), forma, `venda_id`, `veiculo_id`, vendedor |
-| `financiamentos` | cliente, veículo, banco, valor financiado, entrada, parcelas, taxa mensal, valor da parcela, início, parcelas pagas |
+| `financiamentos` | cliente, veículo, banco parceiro, valor financiado, entrada, parcelas, taxa mensal, valor da parcela, vencimento da 1ª parcela, desconto, pagamento da 1ª parcela |
 
 Regras:
 
@@ -106,6 +109,11 @@ Regras:
 4. Saldo do período considera só o que foi pago; pendências aparecem à parte.
 5. Custo de aquisição do veículo é um lançamento de saída vinculado (`compra_veiculo`),
    disponível para calcular margem por venda no futuro.
+6. A loja acompanha financiamento e consórcio só até a 1ª parcela. Admin e gerente confirmam o
+   pagamento; as demais parcelas são pagas direto ao banco ou à administradora.
+7. Paga até o vencimento, a 1ª parcela tem desconto e o servidor lança uma saída pendente
+   "Subsídio da 1ª parcela" (`subsidio`). A tela trata esse lançamento como automático: não o
+   oferece em novo lançamento nem permite excluí-lo.
 
 Simulações e parcelas contratuais vêm da API de financiamentos; o servidor calcula a Tabela Price.
 Helpers em `lib/financeiro.ts` formatam os valores e derivam informações de apresentação.
@@ -145,7 +153,9 @@ src/
   lib/opcoes.ts        rótulos e opções estáticas independentes da API
   lib/format.ts         moeda, data, número em pt-BR; máscaras
   api/                cliente HTTP e funções por endpoint (docs/04)
-  lib/financeiro.ts     simulação Price, próxima parcela, percentual
+  lib/financeiro.ts     taxa contratual e percentual
+  lib/primeira-parcela.ts            rótulos e avisos da 1ª parcela
+  lib/confirmacao-primeira-parcela.ts  confirmação sem envio duplicado
   features/
     visao-geral/  estoque/  vendas/  clientes/  em-breve-page.tsx
     financeiro/         financeiro-page (abas + período), fluxo-caixa, comissoes,

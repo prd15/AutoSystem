@@ -28,6 +28,9 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { InstituicoesParceiras } from "@/features/configuracoes/instituicoes-parceiras"
+import { mascaraCNPJ } from "@/lib/format"
+import { erroDescontoPrimeiraParcela } from "@/lib/validacoes-cadastro"
 
 type Configuracoes = {
   concessionaria: {
@@ -51,8 +54,9 @@ type Configuracoes = {
   financeiro: {
     diaPagamentoComissao: string
     prazoPrimeiraParcela: string
+    descontoPrimeiraParcela: string
   }
-  consorcio: { lance_fixo_minimo: string; lance_fixo_maximo: string; lance_embutido_maximo: string }
+  consorcio: { lance_fixo_minimo: string; lance_fixo_maximo: string; lance_embutido_maximo: string; desconto_primeira_parcela: string }
 }
 
 function formulario(dados: ConfiguracoesDTO): Configuracoes {
@@ -60,7 +64,7 @@ function formulario(dados: ConfiguracoesDTO): Configuracoes {
   return {
     concessionaria: { nome: dados.concessionaria.nome, cnpj: dados.concessionaria.cnpj ?? "", telefone: dados.concessionaria.telefone ?? "", email: dados.concessionaria.email ?? "", cidade: dados.concessionaria.cidade ?? "", uf: dados.concessionaria.uf ?? "" },
     comercial: { comissaoPadrao: dados.comercial.comissao_padrao.toFixed(2).replace(".", ","), limiteDesconto: dados.comercial.limite_desconto.toFixed(2).replace(".", ","), comissao_maxima: String(dados.comercial.comissao_maxima).replace(".", ","), venda_dias_retroativos: String(dados.comercial.venda_dias_retroativos), venda_acrescimo_maximo: String(dados.comercial.venda_acrescimo_maximo).replace(".", ","), prazo_reserva_dias: String(dados.comercial.prazo_reserva_dias) },
-    financeiro: { diaPagamentoComissao: String(dados.financeiro.dia_pagamento_comissao), prazoPrimeiraParcela: String(dados.financeiro.prazo_primeira_parcela) },
+    financeiro: { diaPagamentoComissao: String(dados.financeiro.dia_pagamento_comissao), prazoPrimeiraParcela: String(dados.financeiro.prazo_primeira_parcela), descontoPrimeiraParcela: String(dados.financeiro.desconto_primeira_parcela).replace(".", ",") },
     consorcio: Object.fromEntries(Object.entries(dados.consorcio).map(([chave, valor]) => [chave, String(valor).replace(".", ",")])) as Configuracoes["consorcio"],
   }
 }
@@ -68,8 +72,8 @@ function formulario(dados: ConfiguracoesDTO): Configuracoes {
 const formularioVazio: Configuracoes = {
   concessionaria: { nome: "", cnpj: "", telefone: "", email: "", cidade: "", uf: "" },
   comercial: { comissaoPadrao: "", limiteDesconto: "", comissao_maxima: "", venda_dias_retroativos: "", venda_acrescimo_maximo: "", prazo_reserva_dias: "" },
-  financeiro: { diaPagamentoComissao: "", prazoPrimeiraParcela: "" },
-  consorcio: { lance_fixo_minimo: "", lance_fixo_maximo: "", lance_embutido_maximo: "" },
+  financeiro: { diaPagamentoComissao: "", prazoPrimeiraParcela: "", descontoPrimeiraParcela: "" },
+  consorcio: { lance_fixo_minimo: "", lance_fixo_maximo: "", lance_embutido_maximo: "", desconto_primeira_parcela: "" },
 }
 
 function validarConfiguracoes(configuracoes: Configuracoes) {
@@ -91,36 +95,17 @@ function validarConfiguracoes(configuracoes: Configuracoes) {
   const prazo = configuracoes.financeiro.prazoPrimeiraParcela
   if (prazo.trim() && (!/^\d+$/.test(prazo) || Number(prazo) < 1 || Number(prazo) > 365)) erros["financeiro.prazo_primeira_parcela"] = "O prazo da primeira parcela deve estar entre 1 e 365 dias."
   if (Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")) > Number(configuracoes.comercial.comissao_maxima.replace(",", "."))) erros["comercial.comissao_padrao"] = "A comissão padrão não pode passar do teto de comissão."
+  const descontoFinanciamento = erroDescontoPrimeiraParcela(configuracoes.financeiro.descontoPrimeiraParcela, "financiamento")
+  if (descontoFinanciamento) erros["financeiro.desconto_primeira_parcela"] = descontoFinanciamento
+  const descontoConsorcio = erroDescontoPrimeiraParcela(configuracoes.consorcio.desconto_primeira_parcela, "consórcio")
+  if (descontoConsorcio) erros["consorcio.desconto_primeira_parcela"] = descontoConsorcio
   for (const [campo, valor] of Object.entries(configuracoes.consorcio)) {
+    if (campo === "desconto_primeira_parcela") continue
     const numero = Number(valor.replace(",", "."))
     if (!/^\d{1,3}(?:,\d{1,2})?$/.test(valor) || numero <= 0 || numero > 100) erros[`consorcio.${campo}`] = "Informe um percentual maior que zero e até 100%, com até duas casas decimais."
   }
   if (Number(configuracoes.consorcio.lance_fixo_minimo.replace(",", ".")) > Number(configuracoes.consorcio.lance_fixo_maximo.replace(",", "."))) erros["consorcio.lance_fixo_minimo"] = "O mínimo não pode ultrapassar o máximo."
   return erros
-}
-
-function mascaraCNPJ(valor: string) {
-  const numeros = valor
-    .replace(/\D/g, "")
-    .slice(0, 14)
-
-  return numeros
-    .replace(
-      /^(\d{2})(\d)/,
-      "$1.$2"
-    )
-    .replace(
-      /^(\d{2})\.(\d{3})(\d)/,
-      "$1.$2.$3"
-    )
-    .replace(
-      /\.(\d{3})(\d)/,
-      ".$1/$2"
-    )
-    .replace(
-      /(\d{4})(\d)/,
-      "$1-$2"
-    )
 }
 
 function mascaraTelefone(
@@ -391,7 +376,7 @@ export function ConfiguracoesPage() {
     campo: K,
     valor: Configuracoes["financeiro"][K]
   ) => {
-    limparErro(campo === "diaPagamentoComissao" ? "financeiro.dia_pagamento_comissao" : "financeiro.prazo_primeira_parcela")
+    limparErro(campo === "diaPagamentoComissao" ? "financeiro.dia_pagamento_comissao" : campo === "descontoPrimeiraParcela" ? "financeiro.desconto_primeira_parcela" : "financeiro.prazo_primeira_parcela")
     setConfiguracoes(
       (atual) => ({
         ...atual,
@@ -436,8 +421,8 @@ export function ConfiguracoesPage() {
         const dados = await configuracoesApi.salvar({
           concessionaria: configuracoes.concessionaria,
           comercial: { comissao_padrao: Number(configuracoes.comercial.comissaoPadrao.replace(",", ".")), limite_desconto: Number(configuracoes.comercial.limiteDesconto.replace(",", ".")), comissao_maxima: Number(configuracoes.comercial.comissao_maxima.replace(",", ".")), venda_dias_retroativos: Number(configuracoes.comercial.venda_dias_retroativos), venda_acrescimo_maximo: Number(configuracoes.comercial.venda_acrescimo_maximo.replace(",", ".")), prazo_reserva_dias: Number(configuracoes.comercial.prazo_reserva_dias) },
-          financeiro: { dia_pagamento_comissao: Number(configuracoes.financeiro.diaPagamentoComissao), prazo_primeira_parcela: Number(configuracoes.financeiro.prazoPrimeiraParcela) },
-          consorcio: { lance_fixo_minimo: Number(configuracoes.consorcio.lance_fixo_minimo.replace(",", ".")), lance_fixo_maximo: Number(configuracoes.consorcio.lance_fixo_maximo.replace(",", ".")), lance_embutido_maximo: Number(configuracoes.consorcio.lance_embutido_maximo.replace(",", ".")) },
+          financeiro: { dia_pagamento_comissao: Number(configuracoes.financeiro.diaPagamentoComissao), prazo_primeira_parcela: Number(configuracoes.financeiro.prazoPrimeiraParcela), desconto_primeira_parcela: Number(configuracoes.financeiro.descontoPrimeiraParcela.replace(",", ".")) },
+          consorcio: { lance_fixo_minimo: Number(configuracoes.consorcio.lance_fixo_minimo.replace(",", ".")), lance_fixo_maximo: Number(configuracoes.consorcio.lance_fixo_maximo.replace(",", ".")), lance_embutido_maximo: Number(configuracoes.consorcio.lance_embutido_maximo.replace(",", ".")), desconto_primeira_parcela: Number(configuracoes.consorcio.desconto_primeira_parcela.replace(",", ".")) },
         })
         if (!vigente()) return
         setConfiguracoes(formulario(dados))
@@ -565,6 +550,7 @@ export function ConfiguracoesPage() {
       <EstruturaConfiguracoes {...(podeConsultarConfiguracoesGerais ? { value: abaAtiva, onValueChange: setAba } : {})} className="gap-4">
         {podeConsultarConfiguracoesGerais && <TabsList aria-label="Seções de configurações" className="h-auto max-w-full self-start">
           {podeConsultarConfiguracoesGerais && <TabsTrigger value="comercial" className="h-8 text-[13px]">Comercial</TabsTrigger>}
+          <TabsTrigger value="parceiros" className="h-8 text-[13px]">Instituições parceiras</TabsTrigger>
           <TabsTrigger value="conta" className="h-8 text-[13px]">Minha conta e aparência</TabsTrigger>
         </TabsList>}
         {podeConsultarConfiguracoesGerais && <TabsContent value="comercial" forceMount hidden={abaAtiva !== "comercial"} className="min-w-0 data-[state=inactive]:hidden">
@@ -843,6 +829,37 @@ export function ConfiguracoesPage() {
                 Prazo máximo de 1 a 365 dias para a primeira parcela, sempre depois de hoje.
               </p>
             </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="config-desconto-parcela">
+                Desconto na 1ª parcela
+              </Label>
+              {mensagemCampo("financeiro.desconto_primeira_parcela")}
+
+              <div className="relative">
+                <Input
+                  id="config-desconto-parcela"
+                  {...validacao("financeiro.desconto_primeira_parcela")}
+                  inputMode="decimal"
+                  value={configuracoes.financeiro.descontoPrimeiraParcela}
+                  onChange={(e) =>
+                    alterarFinanceiro(
+                      "descontoPrimeiraParcela",
+                      mascaraPercentual(e.target.value)
+                    )
+                  }
+                  className="pr-8"
+                />
+
+                <span className="text-muted-foreground pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12px]">
+                  %
+                </span>
+              </div>
+
+              <p className="text-muted-foreground text-[11px]">
+                De 0% a 10%, custeado pela loja. Vale para os novos financiamentos.
+              </p>
+            </div>
           </div>
         </Card>
         </fieldset>
@@ -963,15 +980,16 @@ export function ConfiguracoesPage() {
         {podeConsultarConfiguracoesGerais && configuracoesCarregadas && <fieldset className="min-w-0" disabled={!podeAlterarConfiguracoesGerais || salvando || !configuracoesCarregadas}><Card className="gap-4 p-4">
           <h3 className="text-[14px] font-semibold">Limites de consórcio</h3>
           <p className="text-muted-foreground text-[12px]">Percentuais sobre a carta. Somente administradores podem alterar. Os novos limites serão validados pelo servidor nas próximas operações.</p>
-          {([ ["lance_fixo_minimo", "Lance fixo mínimo (%)"], ["lance_fixo_maximo", "Lance fixo máximo (%)"], ["lance_embutido_maximo", "Lance embutido máximo (%)"] ] as const).map(([campo, rotulo]) => <div key={campo} className="space-y-2"><Label htmlFor={`consorcio-${campo}`}>{rotulo}</Label><Input id={`consorcio-${campo}`} inputMode="decimal" {...validacao(`consorcio.${campo}`)} value={configuracoes.consorcio[campo]} onChange={event => {
+          {([ ["lance_fixo_minimo", "Lance fixo mínimo (%)"], ["lance_fixo_maximo", "Lance fixo máximo (%)"], ["lance_embutido_maximo", "Lance embutido máximo (%)"], ["desconto_primeira_parcela", "Desconto na 1ª parcela (%)"] ] as const).map(([campo, rotulo]) => <div key={campo} className="space-y-2"><Label htmlFor={`consorcio-${campo}`}>{rotulo}</Label><Input id={`consorcio-${campo}`} inputMode="decimal" {...validacao(`consorcio.${campo}`)} value={configuracoes.consorcio[campo]} onChange={event => {
             limparErro(`consorcio.${campo}`)
             setConfiguracoes(atual => ({ ...atual, consorcio: { ...atual.consorcio, [campo]: mascaraPercentual(event.target.value) } }))
             setNegocioAlterado(true)
-          }} />{mensagemCampo(`consorcio.${campo}`)}</div>)}
+          }} />{mensagemCampo(`consorcio.${campo}`)}{campo === "desconto_primeira_parcela" && <p className="text-muted-foreground text-[11px]">De 0% a 10%, custeado pela loja. Vale para as novas cotas.</p>}</div>)}
         </Card></fieldset>}
             </div>
           </div>
         </TabsContent>}
+        {podeConsultarConfiguracoesGerais && <TabsContent value="parceiros" className="min-w-0"><InstituicoesParceiras podeEditar={podeAlterarConfiguracoesGerais} /></TabsContent>}
         <ConteudoConta value="conta" {...(podeConsultarConfiguracoesGerais ? { forceMount: true, hidden: abaAtiva !== "conta" } : {})} className="min-w-0 data-[state=inactive]:hidden">
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <fieldset className="min-w-0" disabled={salvando || salvandoSenha}><Card className="gap-4 p-4">
@@ -1325,6 +1343,7 @@ export function ConfiguracoesPage() {
           </div>
         </Card>
           </div>
+          {!podeConsultarConfiguracoesGerais && <div className="mt-4"><InstituicoesParceiras podeEditar={false} /></div>}
         </ConteudoConta>
       </EstruturaConfiguracoes>
 

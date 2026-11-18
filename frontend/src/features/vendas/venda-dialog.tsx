@@ -13,6 +13,7 @@ import { toast } from "sonner"
 
 import { useAuth } from "@/auth-context"
 import { Field } from "@/components/field"
+import { ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { StatusDot } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -38,9 +39,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { ApiError, clientesApi, configuracoesApi, consorciosApi, financeiroApi, funcionariosApi, reservasApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
+import { ApiError, clientesApi, configuracoesApi, consorciosApi, financeiroApi, funcionariosApi, parceirosApi, reservasApi, veiculosApi, vendasApi, type TipoPagamentoVenda, type ClienteDaVenda } from "@/api"
 import { textoVencimento } from "@/features/estoque/reserva-helpers"
 import { ResumoCreditoConsorcio } from "@/features/consorcios/resumo-credito-consorcio"
+import { useSimulacao } from "@/features/financiamentos/use-financiamentos"
 import { useLeituraVendas } from "./use-leitura-vendas"
 import { useVendas } from "./vendas-context"
 import { decimalNormalizado, errosDaVenda } from "./venda-contrato"
@@ -121,6 +123,9 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const configuracao = useLeituraVendas("configuracao-venda", carregarConfiguracao)
   const existente = formaPagamento === "financiamento" && modoFinanciamento === "existente"
   const contratos = useLeituraVendas("contratos-venda", financeiroApi.financiamentos.listar, existente && !novoCliente)
+  const financiamentoNovo = formaPagamento === "financiamento" && modoFinanciamento === "novo"
+  const carregarBancos = useCallback((signal: AbortSignal) => parceirosApi.listar({ tipo: "banco", ativo: true }, signal), [])
+  const bancos = useLeituraVendas("bancos-venda", carregarBancos, financiamentoNovo)
   const cotas = useLeituraVendas("cotas-venda", consorciosApi.listar, formaPagamento === "consorcio" && !novoCliente)
   const vendaveis = base.dados?.veiculos ?? []
   const clientes = leituraClientes.dados ?? []
@@ -153,13 +158,17 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const valorParcelaNovo = valorFinanciadoNovo > 0 ? parcelaPrice(valorFinanciadoNovo, taxaFinanciamentoDecimal, parcelasFinanciamentoNum) : 0
   const totalFinanciamentoNovo = valorParcelaNovo * parcelasFinanciamentoNum
   const jurosEstimadosNovo = Math.max(0, totalFinanciamentoNovo - valorFinanciadoNovo)
+  // A 1ª parcela com desconto vem do servidor, com o percentual atual das Configurações.
+  const { sim: simulacaoNova } = useSimulacao(aberto, {
+    valor_veiculo: valorNum ?? 0, entrada: entradaFinanciamentoNum, parcelas: parcelasFinanciamentoNum, taxa_mensal: taxaFinanciamentoDecimal,
+  }, financiamentoNovo && (valorNum ?? 0) > 0 && Number.isFinite(taxaFinanciamentoDecimal))
   // Filtros orientam a UI. Regras comerciais e autorização continuam no servidor.
-  const financiamentosCompativeis = (contratos.dados ?? []).filter(f => f.cliente_id === clienteId && f.veiculo_id === veiculoId && (f.status === "aprovado" || f.status === "ativo"))
+  const financiamentosCompativeis = (contratos.dados ?? []).filter(f => f.cliente_id === clienteId && f.veiculo_id === veiculoId && (f.status === "aprovado" || f.status === "aguardando_primeira_parcela"))
   const consorciosCompativeis = (cotas.dados ?? []).filter(c => c.cliente_id === clienteId && c.status === "contemplado" && (c.veiculo_id === null || c.veiculo_id === veiculoId))
   const financiamentoSelecionado = financiamentosCompativeis.find(f => f.id === financiamentoId)
   const consorcioSelecionado = consorciosCompativeis.find(c => c.id === consorcioId)
   const diferenca = veiculo && valorNum !== null ? valorNum - veiculo.preco : null
-  const bloqueado = configuracao.carregando || !!configuracao.erro || !configuracao.dados || base.carregando || !!base.erro || (!novoCliente && (leituraClientes.carregando || !!leituraClientes.erro)) || (existente && (contratos.carregando || !!contratos.erro)) || (formaPagamento === "consorcio" && (cotas.carregando || !!cotas.erro))
+  const bloqueado = configuracao.carregando || !!configuracao.erro || !configuracao.dados || base.carregando || !!base.erro || (!novoCliente && (leituraClientes.carregando || !!leituraClientes.erro)) || (existente && (contratos.carregando || !!contratos.erro)) || (financiamentoNovo && (bancos.carregando || !!bancos.erro)) || (formaPagamento === "consorcio" && (cotas.carregando || !!cotas.erro))
   const salvar = async (evento: React.FormEvent) => {
     evento.preventDefault()
     if (trava.current || bloqueado) return
@@ -168,7 +177,8 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
     if (!novoCliente && !clienteSel) faltas.cliente = "Selecione o cliente ou cadastre um novo."
     if (!usuarioVendedor && !vendedorSel) faltas.vendedor = "Selecione um vendedor ativo."
     if (valorNum === null || !Number.isFinite(valorNum)) faltas.valor = "Informe o valor da venda."
-    if (formaPagamento === "financiamento" && modoFinanciamento === "novo" && !Number.isFinite(taxaFinanciamentoDecimal)) faltas.taxa = "Informe uma taxa válida."
+    if (financiamentoNovo && !bancoFinanciamento) faltas.banco = "Selecione o banco parceiro."
+    if (financiamentoNovo && !Number.isFinite(taxaFinanciamentoDecimal)) faltas.taxa = "Informe uma taxa válida."
     if (!data) faltas.data = "Informe a data da venda."
     if (existente && (novoCliente || !financiamentoSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e um financiamento da API."
     if (formaPagamento === "consorcio" && (novoCliente || !consorcioSelecionado)) faltas.pagamento = "Selecione um cliente cadastrado e uma cota da API."
@@ -195,7 +205,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
       valor_venda: decimalNormalizado(valorNum!), data_venda: data }
     try {
       const resposta = formaPagamento === "financiamento" && modoFinanciamento === "novo"
-        ? await vendasApi.registrarComFinanciamento({ ...comuns, financiamento: { banco: bancoFinanciamento, valor_veiculo: comuns.valor_venda, entrada: decimalNormalizado(entradaFinanciamentoNum), parcelas: parcelasFinanciamentoNum, taxa_mensal: decimalNormalizado(taxaFinanciamentoDecimal, 6), inicio: inicioFinanciamento } })
+        ? await vendasApi.registrarComFinanciamento({ ...comuns, financiamento: { banco_id: Number(bancoFinanciamento), valor_veiculo: comuns.valor_venda, entrada: decimalNormalizado(entradaFinanciamentoNum), parcelas: parcelasFinanciamentoNum, taxa_mensal: decimalNormalizado(taxaFinanciamentoDecimal, 6), inicio: inicioFinanciamento } })
         : await vendasApi.registrar({ ...comuns, forma_pagamento: formaPagamento, financiamento_id: formaPagamento === "financiamento" ? financiamentoId : null, consorcio_id: formaPagamento === "consorcio" ? consorcioId : null })
       if (!sessaoAtiva()) return
       aplicarVenda(resposta)
@@ -1048,21 +1058,37 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                           </div>
                         </div>
                       )}
+
+                      {financiamentoSelecionado && (
+                        <ResumoPrimeiraParcela
+                          primeira={financiamentoSelecionado.primeira_parcela_com_desconto}
+                          demais={financiamentoSelecionado.valor_parcela}
+                          desconto={financiamentoSelecionado.desconto_primeira_parcela}
+                          instituicao="banco"
+                          vencimento={financiamentoSelecionado.inicio}
+                          vencida={financiamentoSelecionado.em_atraso}
+                        />
+                      )}
                     </>
                   ) : (
                     <div className="space-y-3">
+                      <EstadoLeitura carregando={bancos.carregando} erro={bancos.erro} repetir={bancos.recarregar} />
                       <div className="grid gap-3 sm:grid-cols-2">
                         <Field
                           label="Banco"
                           erro={erros.banco}
+                          dica={bancos.dados?.length === 0 ? "Nenhum banco parceiro ativo. Peça ao administrador para cadastrar em Configurações." : undefined}
                         >
                           {(p) => (
-<Input {...p} value={bancoFinanciamento} maxLength={60} placeholder="Nome do banco" onChange={(e) => { setBancoFinanciamento(e.target.value); setErros(atual => ({ ...atual, banco: undefined })) }} />
+<select id={p.id} aria-invalid={p["aria-invalid"]} aria-describedby={p["aria-describedby"]} value={bancoFinanciamento} onChange={(e) => { setBancoFinanciamento(e.target.value); setErros(atual => ({ ...atual, banco: undefined })) }} className="border-input bg-card h-10 w-full rounded-md border px-3 text-[13px] outline-none">
+                              <option value="">Selecione o banco parceiro</option>
+                              {(bancos.dados ?? []).map((banco) => <option key={banco.id} value={banco.id}>{banco.nome}</option>)}
+                            </select>
                           )}
                         </Field>
 
                         <Field
-                          label="Primeira parcela"
+                          label="Vencimento da 1ª parcela"
                           erro={erros.inicio}
                           dica={configuracao.dados ? `Depois de hoje e em até ${configuracao.dados.financeiro.prazo_primeira_parcela} dias.` : undefined}
                         >
@@ -1270,6 +1296,15 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                         </div>
                       </div>
 
+                      {simulacaoNova && (
+                        <ResumoPrimeiraParcela
+                          primeira={simulacaoNova.primeira_parcela_com_desconto}
+                          demais={simulacaoNova.parcela}
+                          desconto={simulacaoNova.desconto_primeira_parcela}
+                          instituicao="banco"
+                          vencimento={inicioFinanciamento || undefined}
+                        />
+                      )}
                     </div>
                   )}
                 </div>

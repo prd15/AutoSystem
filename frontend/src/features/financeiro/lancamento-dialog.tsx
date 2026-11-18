@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { hojeISO, mascaraMoeda, moeda, moedaCampo, paraNumero } from "@/lib/format"
+import { lancamentoAutomatico, origemLancamento } from "./lancamento-origem"
 
 type Form = {
   tipo: TipoLancamento
@@ -81,6 +82,7 @@ const ROTULO_CATEGORIA: Record<CategoriaLancamento, string> = {
   marketing: "Marketing",
   impostos: "Impostos e taxas",
   financiamento: "Parcela de financiamento",
+  subsidio: "Subsídio da 1ª parcela",
   outros: "Outros",
 }
 
@@ -120,7 +122,7 @@ export function LancamentoDialog({
   onSalvo: () => void
 }) {
   const editando = lancamento !== null
-  const automatico = lancamento?.venda_id !== null && lancamento?.venda_id !== undefined
+  const automatico = lancamento !== null && lancamentoAutomatico(lancamento)
   const [form, setForm] = useState<Form>(vazio)
   const [erros, setErros] = useErrosFormulario(form)
   const [salvando, setSalvando] = useState(false)
@@ -277,7 +279,7 @@ export function LancamentoDialog({
             </DialogTitle>
             <DialogDescription className="text-[13px]">
               {automatico
-                ? "Gerado por uma venda: só status, forma e data podem mudar."
+                ? `${origemLancamento(lancamento)}: só status, forma e data podem mudar.`
                 : "Entrada ou saída do caixa. Pendente entra em contas a pagar ou receber."}
             </DialogDescription>
           </DialogHeader>
@@ -320,7 +322,8 @@ export function LancamentoDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="glass shadow-pop">
-                      {CATEGORIAS_POR_TIPO[form.tipo].map((c) => (
+                      {/* Subsídio só nasce na confirmação da 1ª parcela: aparece ao abrir um, nunca como opção nova. */}
+                      {(form.categoria === "subsidio" ? [...CATEGORIAS_POR_TIPO[form.tipo], form.categoria] : CATEGORIAS_POR_TIPO[form.tipo]).map((c) => (
                         <SelectItem key={c} value={c}>
                           {ROTULO_CATEGORIA[c]}
                         </SelectItem>

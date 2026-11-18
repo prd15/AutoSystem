@@ -12,8 +12,8 @@ function fixture(tipo, limites = { dados: { comercial: { comissao_maxima: 10 }, 
   const enviar = payload => { const p = diferida(); pedidos.push({ ...p, payload }); return p.promise }
   const financeiro = { financiamentos: { criar: enviar }, lancamentos: { criar: enviar, atualizar: (_id, payload) => enviar(payload) } }
   const opcoes = {
-    useOpcoesFinanciamento: () => ({ clientes: [{ id: 1, nome: "QA" }], veiculos: [{ id: 2, preco: 1000 }], vendedores: [], carregando: false }),
-    useSimulacao: () => ({ sim: { financiado: 1000, tabela: [], parcela: 100, cet_anual: 0.25 }, carregando: false }), atualizarFinanciamentos() { eventos.push("atualizar") }, mensagemErro: e => e.message,
+    useOpcoesFinanciamento: () => ({ clientes: [{ id: 1, nome: "QA" }], veiculos: [{ id: 2, preco: 1000 }], vendedores: [], bancos: [{ id: 7, nome: "Banco QA" }], carregando: false }),
+    useSimulacao: () => ({ sim: { financiado: 1000, tabela: [], parcela: 100, cet_anual: 0.25, desconto_primeira_parcela: 5, primeira_parcela_com_desconto: 95 }, carregando: false }), atualizarFinanciamentos() { eventos.push("atualizar") }, mensagemErro: e => e.message,
   }
   const mocks = {
     "@/lib/utils": { cn: (...partes) => partes.join(" ") },
@@ -21,8 +21,9 @@ function fixture(tipo, limites = { dados: { comercial: { comissao_maxima: 10 }, 
     "@/api": { ApiError, financeiroApi: financeiro, veiculosApi: { listar: async () => ({ itens: [] }), criar: enviar, atualizar: (_id, payload) => enviar(payload) } },
     "@/api/client": { ApiError }, "@/api/financeiro": { financeiroApi: financeiro }, "@/api/clientes": { clientesApi: {} },
     "@/auth-context": { useAuth: () => ({ usuario: { perfil: "admin" } }) },
-    "@/lib/opcoes": { BANCOS: ["QA", "QA", "QA"], PARCELAS_FINANCIAMENTO: [12] },
+    "@/lib/opcoes": { PARCELAS_FINANCIAMENTO: [12] },
     "@/lib/financeiro": carregar("lib/financeiro.ts"),
+    "./lancamento-origem": carregar("features/financeiro/lancamento-origem.ts"),
     "./use-financiamentos": opcoes, "@/features/financiamentos/use-financiamentos": opcoes,
   }
   const arquivos = { estoque: ["estoque/veiculo-sheet", "VeiculoSheet"], lancamento: ["financeiro/lancamento-dialog", "LancamentoDialog"], financiamento: ["financiamentos/financiamento-sheet", "FinanciamentoSheet"], simulador: ["financeiro/simulador-dialog", "SimuladorDialog"] }
@@ -47,8 +48,8 @@ function fixture(tipo, limites = { dados: { comercial: { comissao_maxima: 10 }, 
     async preparar() {
       await flush()
       if (tipo === "lancamento") { await this.mudar("Descrição", "QA"); await this.mudar("Valor", "100000") }
-      if (tipo === "financiamento") { await this.mudar("cliente_id", "1"); await this.mudar("veiculo_id", "2") }
-      if (tipo === "simulador") { await this.mudar("Cliente", "1"); await this.mudar("Veículo", "2") }
+      if (tipo === "financiamento") { await this.mudar("cliente_id", "1"); await this.mudar("veiculo_id", "2"); await this.mudar("banco", "7") }
+      if (tipo === "simulador") { await this.mudar("Cliente", "1"); await this.mudar("Veículo", "2"); await this.mudar("Banco", "7") }
     },
   }
 }
@@ -114,6 +115,17 @@ test("FIN-02 ciclo Estoque: 409 → Marca vazia → submit inválido → correç
   f.runtime.unmount()
 })
 
+for (const tipo of ["financiamento", "simulador"]) test(`${tipo} exige banco parceiro e envia banco_id, sem texto livre`, async () => {
+  const f = fixture(tipo); await f.preparar()
+  await f.mudar(tipo === "simulador" ? "Banco" : "banco", ""); await f.enviar(); await f.flush()
+  assert.equal(f.pedidos.length, 0)
+  await f.mudar(tipo === "simulador" ? "Banco" : "banco", "7")
+  const envio = f.enviar()
+  assert.equal(f.pedidos[0].payload.banco_id, 7)
+  assert.equal(Object.hasOwn(f.pedidos[0].payload, "banco"), false)
+  f.pedidos[0].resolve({ parcelas: 12, valor_parcela: 100, banco: "Banco QA" }); await envio; f.runtime.unmount()
+})
+
 for (const tipo of ["lancamento", "financiamento", "simulador"]) {
   test(`FIN-02 ciclo ${tipo}: 422 e novo submit inválido preservam erro independente`, async () => {
     const f = fixture(tipo); await f.preparar()
@@ -139,3 +151,9 @@ for (const tipo of ["lancamento", "financiamento", "simulador"]) {
     f.runtime.unmount()
   })
 }
+
+test("simulador usa o mesmo rótulo de vencimento dos formulários", async () => {
+  const f = fixture("simulador"); await f.preparar()
+  assert.ok(f.field("Vencimento da 1ª parcela")); assert.equal(f.field("Primeira parcela"), undefined)
+  f.runtime.unmount()
+})

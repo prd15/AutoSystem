@@ -317,7 +317,11 @@ function fixtureConsorcios(estado, veiculos = pronta({ 9: { veiculo: { marca: "H
   const modulo = carregar("features/financeiro/consorcios.tsx", {
     react: runtime.react, "@/features/consorcios/use-consorcios": { useConsorcios: () => estado },
     "./use-veiculos-financeiros": { useVeiculosFinanceiros: () => veiculos }, "@/lib/format": formato,
+    "@/lib/primeira-parcela": carregar("lib/primeira-parcela.ts"), "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+    "@/features/consorcios/consorcio-helpers": carregar("features/consorcios/consorcio-helpers.ts"),
+    "@/features/consorcios/confirmacao-consorcio": { confirmacaoConsorcio: "instancia", alvoConsorcio: item => ({ cota: item.id }), avisoLiberacaoConsorcio: () => undefined },
   })
+  fixtureConsorcios.runtime = runtime
   return runtime.render(() => modulo.Consorcios())
 }
 
@@ -346,11 +350,41 @@ test("consórcios distinguem loading, erro e vazio, com retry do contexto", asyn
   assert.match(texto(fixtureConsorcios({ consorcios: [], carregado: true, carregando: false, erro: null })), /Nenhum consórcio cadastrado/)
 })
 
+test("Gestão Financeira mostra a 1ª parcela da cota, a ação de confirmar e o filtro de atraso", async () => {
+  const base = { ...cota, status: "aguardando_primeira_parcela", primeira_parcela_com_desconto: 950, primeira_parcela_valor_pago: null, primeira_parcela_paga_em: null, vencimento_primeira_parcela: "2026-10-10", em_atraso: false, dias_em_atraso: 0 }
+  let tree = fixtureConsorcios({ consorcios: [base, { ...base, id: 77, em_atraso: true, dias_em_atraso: 2 }], carregado: true, carregando: false, erro: null })
+  const runtime = fixtureConsorcios.runtime
+  assert.match(texto(tree), /vence em 10\/10\/2026/); assert.match(texto(tree), /1ª parcela em atraso há 2 dias/)
+  assert.match(texto(tree), /venceu em 10\/10\/2026, sem desconto/)
+  assert.deepEqual(arvore(tree).filter(no => no.type === "AcaoPrimeiraParcela").map(no => no.props.alvo.cota), [base.id, 77])
+  const filtro = () => arvore(tree).find(no => no.type === "Button" && texto(no).startsWith("1ª parcela em atraso"))
+  assert.equal(filtro().props["aria-pressed"], false)
+  filtro().props.onClick(); tree = await runtime.flush()
+  assert.equal(filtro().props["aria-pressed"], true)
+  assert.deepEqual(arvore(tree).filter(no => no.type === "AcaoPrimeiraParcela").map(no => no.props.alvo.cota), [77])
+  runtime.unmount()
+})
+
+test("contexto recarrega as cotas quando a confirmação da 1ª parcela avisa", async () => {
+  const runtime = hooks(), pedidos = [], ouvintes = new Set()
+  const modulo = carregar("features/consorcios/consorcios-context.tsx", {
+    react: runtime.react, "@/api/sessao": sessao,
+    "./use-consorcios": { ConsorciosContext: { Provider: "ConsorciosProvider" }, assinarAtualizacaoConsorcios: ouvinte => { ouvintes.add(ouvinte); return () => ouvintes.delete(ouvinte) } },
+    "@/features/vendas/vendas-context": { useVendas: () => ({ revisao: 0 }) },
+    "@/api": { consorciosApi: { listar: async () => { pedidos.push("listar"); return [cota] } } },
+  })
+  runtime.render(() => modulo.ConsorciosProvider({ children: null })); await runtime.flush()
+  assert.equal(pedidos.length, 1); assert.equal(ouvintes.size, 1)
+  for (const ouvinte of ouvintes) ouvinte()
+  await runtime.flush(); assert.equal(pedidos.length, 2)
+  runtime.unmount(); assert.equal(ouvintes.size, 0)
+})
+
 test("contexto compartilhado reconcilia cota e atualiza por revisão de venda sem duplicar montagem", async () => {
   const runtime = hooks(), pedidos = [], vendas = { revisao: 0 }, contexto = { Provider: "ConsorciosProvider" }
   const modulo = carregar("features/consorcios/consorcios-context.tsx", {
     react: runtime.react, "@/api/sessao": sessao,
-    "./use-consorcios": { ConsorciosContext: contexto },
+    "./use-consorcios": { ConsorciosContext: contexto, assinarAtualizacaoConsorcios: () => () => {} },
     "@/features/vendas/vendas-context": { useVendas: () => vendas },
     "@/api": { consorciosApi: { listar: signal => { const p = diferida(); pedidos.push({ ...p, signal }); return p.promise } } },
   })
@@ -500,7 +534,7 @@ test("período inválido impede consulta dos grupos, preservando pendências glo
 
 // Cada componente tem seus próprios slots; somente o provider e a API são
 // compartilhados. Montar novamente a página cria um ciclo de hooks novo.
-function financeiroIntegrado() {
+function financeiroIntegrado({ extras = [] } = {}) {
   const origem = sessao.geracaoDaSessao(), providerRuntime = hooks()
   providerRuntime.react.createContext = valor => { const contexto = { valor }; contexto.Provider = contexto; return contexto }
   const mutacao = diferida(), chamadas = [], paginas = [], filhos = []
@@ -514,7 +548,7 @@ function financeiroIntegrado() {
       resumo: async () => { chamadas.push(["resumo"]); return resumo() },
       fluxoMensal: async () => [], saidasPorCategoria: async () => [],
       lancamentos: {
-        listar: async filtro => { chamadas.push(["lista", filtro]); if (falharLeitura) throw new Error("Leitura offline"); return pago ? [] : [l, { ...l, id: 12, categoria: "outros", descricao: "Outra saída" }].filter(item => !filtro.categoria || item.categoria === filtro.categoria) },
+        listar: async filtro => { chamadas.push(["lista", filtro]); if (falharLeitura) throw new Error("Leitura offline"); return pago ? [] : [l, { ...l, id: 12, categoria: "outros", descricao: "Outra saída" }, ...extras].filter(item => !filtro.categoria || item.categoria === filtro.categoria) },
         quitar: (id, forma) => { chamadas.push(["PATCH", id, forma]); return mutacao.promise },
       },
       comissoes: {
@@ -576,6 +610,7 @@ function financeiroIntegrado() {
     const modulo = carregar("features/financeiro/fluxo-caixa.tsx", { ...comuns(runtime),
       recharts: new Proxy({}, { get: (_, prop) => prop }),
       "./lancamento-status": { LancamentoStatusBadge: "LancamentoStatusBadge", estadoLancamento: item => item.status },
+      "./lancamento-origem": carregar("features/financeiro/lancamento-origem.ts"),
     })
     const filho = { runtime, montado: true, tree: null }
     const props = { faixa: { de: null, ate: null }, rotuloPeriodo: "no total", onNovo() {}, onEditar() {}, versaoDados: 0, periodoInvalido: false, onDadosAlterados: () => { void contexto.invalidar() } }
@@ -699,4 +734,16 @@ test("PATCH pelo Fluxo de sessão anterior não publica invalidação na sessão
   assert.equal(antiga.toasts.length, 0)
   assert.deepEqual(antiga.chamadas.filter(c => c[0] === "PATCH"), [["PATCH", 11, "pix"]])
   atual.encerrar()
+})
+
+test("subsídio da 1ª parcela aparece no fluxo com rótulo próprio e sem exclusão", async () => {
+  const subsidio = { ...l, id: 99, categoria: "subsidio", descricao: "Subsídio da 1ª parcela · Cota 123", venda_id: null, veiculo_id: null, vendedor: null }
+  const f = financeiroIntegrado({ extras: [subsidio] }), fluxo = f.montarFluxo(); await f.flush()
+  const linha = () => arvore(fluxo.tree).find(no => no.type === "TableRow" && texto(no).includes(subsidio.descricao))
+  assert.match(texto(linha()), /Subsídio da 1ª parcela/)
+  assert.equal(arvore(linha()).find(no => no.type === "Lock").props["aria-label"], "Gerado pela confirmação da 1ª parcela")
+  arvore(linha()).find(no => no.type === "DropdownMenuItem" && texto(no).includes("Excluir")).props.onClick(); await f.flush()
+  assert.match(texto(fluxo.tree), /não pode ser excluído/); assert.match(texto(fluxo.tree), /confirmação da 1ª parcela e fica registrado/)
+  assert.equal(arvore(fluxo.tree).some(no => no.type === "AlertDialogAction"), false)
+  f.encerrar()
 })

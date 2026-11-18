@@ -216,6 +216,34 @@ export function somenteNumeros(
 }
 
 /* --------------------------------------------------------------------------
+   CNPJ
+   -------------------------------------------------------------------------- */
+
+/**
+ * Máscara de CNPJ, numérico ou alfanumérico (12 letras ou números e 2 dígitos).
+ *
+ * 11222333000181 → 11.222.333/0001-81
+ * 12abc34501de35 → 12.ABC.345/01DE-35
+ */
+export function mascaraCNPJ(
+  valor: string
+) {
+  const limpo = valor
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "")
+
+  const caracteres =
+    limpo.slice(0, 12) +
+    limpo.slice(12).replace(/\D/g, "").slice(0, 2)
+
+  return caracteres
+    .replace(/^(.{2})(.)/, "$1.$2")
+    .replace(/^(.{2})\.(.{3})(.)/, "$1.$2.$3")
+    .replace(/^(.{2})\.(.{3})\.(.{3})(.)/, "$1.$2.$3/$4")
+    .replace(/\/(.{4})(.)/, "/$1-$2")
+}
+
+/* --------------------------------------------------------------------------
    CPF
    -------------------------------------------------------------------------- */
 

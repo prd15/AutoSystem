@@ -2,19 +2,19 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { carregar, hooks, arvore, texto, diferida } from "./helpers/harness.mjs"
 
-const limites = { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 }
-const grupo = { codigo: "G1", descricao: "QA", limite_carta: 200000, taxa_administracao: 10, fundo_reserva: 2, seguro: 0, lance_fixo_percentual: 25, lance_embutido_maximo: 30 }
+const limites = { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30, desconto_primeira_parcela: 5 }
+const grupo = { codigo: "G1", descricao: "QA", limite_carta: 200000, taxa_administracao: 10, fundo_reserva: 2, seguro: 0, lance_fixo_percentual: 25, lance_embutido_maximo: 30, administradora_id: 5, administradora: "Adm QA", administradora_ativa: true }
 const cota = { id: 1, numero_cota: 12345, cliente_id: 2, cliente: { id: 2, nome: "QA" }, vendedor: "QA", administradora: "QA", grupo: "G1", valor_carta: 100000, parcelas: 80, data_adesao: "2026-10-13", status: "ativo", tipo_lance: "fixo", valor_lance: 22500, percentual_lance: 22.5, credito_liquido: 100000, veiculo_id: null }
 const helpers = carregar("features/consorcios/consorcio-helpers.ts")
 const lance = carregar("features/consorcios/lance-consorcio.ts")
 
-function fixture({ registro = cota, perfil = "admin", regras = limites, catalogo = grupo } = {}) {
+function fixture({ registro = cota, perfil = "admin", regras = limites, catalogo = grupo, catalogos } = {}) {
   const runtime = hooks(), sessao = carregar("api/sessao.ts"), pedidos = [], eventos = []
   class ApiError extends Error { constructor(status, campos = {}) { super(`HTTP ${status}`); this.status = status; this.campos = campos } }
-  const api = { criar: async dados => { pedidos.push(dados); return { ...cota, ...dados } }, atualizar: async (_id, dados) => { pedidos.push(dados); return { ...cota, ...dados } }, grupos: async () => [catalogo] }
+  const api = { criar: async dados => { pedidos.push(dados); return { ...cota, ...dados } }, atualizar: async (_id, dados) => { pedidos.push(dados); return { ...cota, ...dados } }, grupos: async () => catalogos ?? [catalogo] }
   const modulo = carregar("features/consorcios/consorcio-sheet.tsx", {
     react: runtime.react, "@/auth-context": { useAuth: () => ({ usuario: { perfil } }) }, "@/api/sessao": sessao,
-    "@/api": { ApiError, consorciosApi: api, configuracoesApi: { obter: async () => ({ consorcio: regras }) }, clientesApi: { listar: async () => [cota.cliente] }, funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 3, nome: "QA" }] } },
+    "@/api": { ApiError, consorciosApi: api, parceirosApi: { listar: async () => [{ id: 5, nome: "Adm QA", tipo: "administradora", ativo: true }, { id: 6, nome: "Adm Dois", tipo: "administradora", ativo: true }] }, configuracoesApi: { obter: async () => ({ consorcio: regras, financeiro: { prazo_primeira_parcela: 30 } }) }, clientesApi: { listar: async () => [cota.cliente] }, funcionariosApi: { listarVendedoresAtivos: async () => [{ id: 3, nome: "QA" }] } },
     "@/lib/format": carregar("lib/format.ts"), "./consorcio-helpers": helpers, "./lance-consorcio": lance,
     "./use-consorcios": { useConsorcios: () => ({ consorcios: registro ? [registro] : [], carregando: false, reconciliar: async () => { eventos.push("reconciliar"); return true } }) },
     sonner: { toast: { success() { eventos.push("sucesso") }, warning() {} } },
@@ -24,6 +24,7 @@ function fixture({ registro = cota, perfil = "admin", regras = limites, catalogo
   const flush = async () => tree = await runtime.flush()
   const field = label => arvore(tree).find(n => n?.type === "Field" && n.props.label === label)
   return { runtime, sessao, pedidos, eventos, api, ApiError, flush, field, get tree() { return tree },
+    opcoes: label => arvore(field(label).props.children({ id: label })).filter(n => n?.type === "option").map(n => String(n.props.value)),
     async editar(label, value) { field(label).props.children({ id: label }).props.onChange({ target: { value } }); await flush() },
     enviar() { return arvore(tree).find(n => n?.type === "Button" && /^(Cadastrar consórcio|Salvar alterações)$/.test(texto(n))).props.onClick() },
   }
@@ -130,4 +131,52 @@ test("resumo de produção usa crédito líquido do servidor e explica embutido"
   const { ResumoCreditoConsorcio } = carregar("features/consorcios/resumo-credito-consorcio.tsx", { "@/lib/format": { moeda: String }, "./consorcio-helpers": helpers })
   const tree = ResumoCreditoConsorcio({ cota: { ...cota, tipo_lance: "embutido", valor_lance: 30000, credito_liquido: 70000 } })
   assert.match(texto(tree), /70000/); assert.match(texto(tree), /Lance embutido/); assert.match(texto(tree), /plano permanecem sobre a carta integral/)
+})
+
+const novoCadastro = async g => { for (const [campo, valor] of [["Cliente", "2"], ["Vendedor", "QA"], ["Valor da carta", "10000000"], ["Parcelas", "80"]]) await g.editar(campo, valor) }
+
+test("administradora ativa filtra os grupos e não vai para a API", async () => {
+  const catalogos = [grupo, { ...grupo, codigo: "G2", administradora_id: 6, administradora: "Adm Dois" }, { ...grupo, codigo: "G3", administradora_id: null, administradora: null, administradora_ativa: null }, { ...grupo, codigo: "G4", administradora_id: 7, administradora: "Antiga", administradora_ativa: false }]
+  const g = fixture({ registro: null, catalogos }); await g.flush()
+  assert.deepEqual(g.opcoes("Administradora"), ["", "5", "6"])
+  assert.deepEqual(g.opcoes("Grupo"), ["", "G1", "G2"], "grupo sem administradora ativa não aceita cota")
+  await g.editar("Grupo", "G1")
+  assert.equal(g.field("Administradora").props.children({ id: "x" }).props.value, "5", "o grupo define a administradora")
+  await g.editar("Administradora", "6")
+  assert.deepEqual(g.opcoes("Grupo"), ["", "G2"])
+  assert.equal(g.field("Grupo").props.children({ id: "x" }).props.value, "", "grupo de outra administradora sai da seleção")
+  await g.editar("Grupo", "G2"); await novoCadastro(g); await g.enviar()
+  assert.equal(g.pedidos.length, 1); assert.equal(g.pedidos[0].grupo, "G2")
+  assert.equal(Object.hasOwn(g.pedidos[0], "administradora"), false)
+  assert.equal(Object.hasOwn(g.pedidos[0], "administradora_id"), false)
+  g.runtime.unmount()
+})
+
+test("cota nova mostra a 1ª parcela em estimativa, com o plano já calculado no formulário", async () => {
+  const g = fixture({ registro: null }); await g.flush()
+  await g.editar("Grupo", "G1"); await novoCadastro(g)
+  const resumo = arvore(g.tree).find(n => n?.type === "ResumoPrimeiraParcela")
+  assert.deepEqual([resumo.props.primeira, resumo.props.demais, resumo.props.desconto, resumo.props.estimativa, resumo.props.instituicao], [1330, 1400, 5, true, "administradora"])
+  g.runtime.unmount()
+})
+
+test("cota salva mostra os valores da API, não a estimativa", async () => {
+  const registro = { ...cota, status: "aguardando_primeira_parcela", valor_parcela: 123.45, valor_total_plano: 9876, administradora_id: 5, vencimento_primeira_parcela: "2026-10-20", desconto_primeira_parcela: 3, primeira_parcela_com_desconto: 111.11 }
+  const g = fixture({ registro }); await g.flush()
+  const resumo = arvore(g.tree).find(n => n?.type === "ResumoPrimeiraParcela")
+  assert.deepEqual([resumo.props.primeira, resumo.props.demais, resumo.props.desconto, resumo.props.estimativa], [111.11, registro.valor_parcela, 3, false])
+  await g.enviar(); assert.equal(Object.hasOwn(g.pedidos[0], "vencimento_primeira_parcela"), false, "vencimento sem mudança não vai no PUT")
+  g.runtime.unmount()
+})
+
+test("vencimento da 1ª parcela respeita a adesão e o prazo das Configurações", async () => {
+  const g = fixture({ registro: null }); await g.flush()
+  await g.editar("Grupo", "G1"); await novoCadastro(g)
+  const adesao = g.field("Data de adesão").props.children({ id: "x" }).props.value
+  const dias = n => { const d = new Date(`${adesao}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+  await g.editar("Vencimento da 1ª parcela", dias(31)); await g.enviar(); await g.flush()
+  assert.equal(g.pedidos.length, 0); assert.match(g.field("Vencimento da 1ª parcela").props.erro, /em até 30 dias/)
+  await g.editar("Vencimento da 1ª parcela", dias(30)); await g.enviar()
+  assert.equal(g.pedidos[0].vencimento_primeira_parcela, dias(30))
+  g.runtime.unmount()
 })

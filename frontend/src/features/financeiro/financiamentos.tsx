@@ -1,43 +1,32 @@
-import { Calculator, CalendarClock, CircleCheck, FileText, Landmark, PiggyBank } from "lucide-react"
-import { toast } from "sonner"
+import { useState } from "react"
+import { Calculator, CalendarClock, CircleCheck, FileText, Hourglass, Landmark } from "lucide-react"
 
+import { AcaoPrimeiraParcela } from "@/components/acao-primeira-parcela"
 import { EmptyState } from "@/components/empty-state"
 import { KpiCard } from "@/components/kpi-card"
+import { PagamentoPrimeiraParcela, ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { VeiculoTile } from "@/components/veiculo-tile"
-import { useAuth } from "@/auth-context"
-import type { FinanciamentoDTO } from "@/api/tipos"
 import { ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
-import { mensagemErro, useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
-import { aguardaAtivacao, pagarParcela, podeRegistrarParcela, reconciliarPagamento, usePagamentosParcela } from "@/features/financiamentos/pagamento-parcela"
-import { percentual, proximaParcela, saldoExigivel } from "@/lib/financeiro"
+import { alvoFinanciamento, avisoLiberacaoFinanciamento, confirmacaoFinanciamento } from "@/features/financiamentos/confirmacao-financiamento"
+import { useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
+import { percentual } from "@/lib/financeiro"
 import { dataBR, hojeISO, iniciais, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
+import { textoAtraso, valorPrimeiraParcela, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
 import { cn } from "@/lib/utils"
 
 export function Financiamentos({ onSimular }: { onSimular: () => void }) {
   const { dados: contratos, carregando, erro, recarregar } = useFinanciamentos()
-  const { usuario } = useAuth()
-  const podePagar = usuario?.perfil === "admin" || usuario?.perfil === "gerente"
-  const pagamentos = usePagamentosParcela()
-  async function pagar(contrato: FinanciamentoDTO) {
-    try {
-      const f = await pagarParcela(contrato)
-      if (!f) return
-      toast.success(f.status === "quitado" ? "Contrato quitado" : "Parcela registrada", { description: `${f.parcelas_pagas} de ${f.parcelas} · ${moeda(f.valor_parcela)}` })
-    } catch (e) { toast.error(mensagemErro(e)) }
-  }
-  async function verificar(id: number) {
-    try {
-      if (await reconciliarPagamento(id)) toast.success("Situação do pagamento atualizada")
-    } catch (e) { toast.error(mensagemErro(e)) }
-  }
-  const ativos = contratos.filter((f) => f.status === "ativo")
+  const [somenteAtraso, setSomenteAtraso] = useState(false)
+  const aguardando = contratos.filter((f) => f.status === "aguardando_primeira_parcela")
+  const atrasados = contratos.filter((f) => f.em_atraso)
+  const visiveis = somenteAtraso ? atrasados : contratos
+  const pagos = contratos.filter((f) => f.status === "primeira_parcela_paga")
   const financiado = contratos.filter((f) => f.status !== "cancelado").reduce((s, f) => s + f.valor_financiado, 0)
-  const recebido = contratos.reduce((s, f) => s + f.parcelas_pagas * f.valor_parcela, 0)
   const mes = hojeISO().slice(0, 7)
-  const vencendoMes = ativos.filter((f) => proximaParcela(f)?.startsWith(mes))
-  const valorMes = vencendoMes.reduce((s, f) => s + f.valor_parcela, 0)
+  const vencendoMes = aguardando.filter((f) => f.inicio.startsWith(mes))
+  const valorMes = vencendoMes.reduce((s, f) => s + valorPrimeiraParcela(f), 0)
 
   if (carregando) return <p role="status">Carregando financiamentos...</p>
   if (erro) return <div role="alert"><p>{erro}</p><Button onClick={() => void recarregar()}>Tentar novamente</Button></div>
@@ -45,41 +34,44 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard rotulo="Contratos ativos" valor={ativos.length} icone={FileText} tom="primary" detalhe={`${contratos.filter((f) => f.status === "quitado").length} quitados`} />
+        <KpiCard rotulo="Aguardando 1ª parcela" valor={aguardando.length} icone={Hourglass} tom={atrasados.length ? "warning" : "primary"} detalhe="Contratos em acompanhamento" chip={atrasados.length ? { texto: `${atrasados.length} em atraso`, tom: "warning" } : undefined} />
         <KpiCard rotulo="Total financiado" valor={moedaCompacta(financiado)} icone={Landmark} tom="neutral" detalhe="Soma dos contratos em carteira" />
-        <KpiCard rotulo="Parcelas recebidas" valor={moedaCompacta(recebido)} icone={PiggyBank} tom="success" detalhe={financiado ? `${Math.round((recebido / financiado) * 100)}% do financiado` : "—"} />
-        <KpiCard rotulo="Vencendo este mês" valor={moedaCompacta(valorMes)} icone={CalendarClock} tom={vencendoMes.length ? "warning" : "neutral"} chip={vencendoMes.length ? { texto: `${vencendoMes.length} ${vencendoMes.length === 1 ? "parcela" : "parcelas"}`, tom: "warning" } : undefined} detalhe="Próximas parcelas dos clientes" />
+        <KpiCard rotulo="1ª parcela paga" valor={pagos.length} icone={CircleCheck} tom="success" detalhe="Seguem direto com o banco" />
+        <KpiCard rotulo="Vencendo este mês" valor={moedaCompacta(valorMes)} icone={CalendarClock} tom={vencendoMes.length ? "warning" : "neutral"} chip={vencendoMes.length ? { texto: `${vencendoMes.length} ${vencendoMes.length === 1 ? "parcela" : "parcelas"}`, tom: "warning" } : undefined} />
       </div>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between px-0.5">
           <h2 className="text-[14px] font-semibold tracking-[-0.01em]">Contratos</h2>
-          <Button size="sm" variant="outline" className="bg-card h-8" onClick={onSimular}>
-            <Calculator className="size-4" />
-            Simular financiamento
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant={somenteAtraso ? "default" : "outline"} className="h-8" aria-pressed={somenteAtraso} onClick={() => setSomenteAtraso((atual) => !atual)}>
+              1ª parcela em atraso ({atrasados.length})
+            </Button>
+            <Button size="sm" variant="outline" className="bg-card h-8" onClick={onSimular}>
+              <Calculator className="size-4" />
+              Simular financiamento
+            </Button>
+          </div>
         </div>
 
         {contratos.length === 0 ? (
           <div className="bg-card shadow-card rounded-xl">
-            <EmptyState icone={Landmark} titulo="Nenhum contrato registrado" descricao="Simule um financiamento e registre o contrato para acompanhar as parcelas." acao={<Button size="sm" onClick={onSimular}><Calculator className="size-4" />Simular</Button>} />
+            <EmptyState icone={FileText} titulo="Nenhum contrato registrado" descricao="Simule um financiamento e registre o contrato para acompanhar até a 1ª parcela." acao={<Button size="sm" onClick={onSimular}><Calculator className="size-4" />Simular financiamento</Button>} />
+          </div>
+        ) : visiveis.length === 0 ? (
+          <div className="bg-card shadow-card rounded-xl">
+            <EmptyState icone={CircleCheck} titulo="Nenhuma 1ª parcela em atraso" />
           </div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {contratos.map((f) => {
+            {visiveis.map((f) => {
               const veic = f.veiculo
               const cli = f.cliente
-              const proxima = proximaParcela(f)
-              const quitado = f.status === "quitado"
-              const final = quitado || f.status === "cancelado"
-              const atrasada = proxima !== null && proxima < hojeISO()
-              const progresso = (f.parcelas_pagas / f.parcelas) * 100
-              const saldo = saldoExigivel(f)
-              const pagamento = pagamentos.get(f.id)
-              const bloqueado = pagamento !== undefined && (pagamento.fase !== "confirmado" || f.parcelas_pagas < pagamento.minimoConfirmado)
+              const paga = f.status === "primeira_parcela_paga"
+              const cancelado = f.status === "cancelado"
 
               return (
-                <article key={f.id} className={cn("bg-card shadow-card flex flex-col gap-3 rounded-xl p-4", quitado && "opacity-75")}>
+                <article key={f.id} className={cn("bg-card shadow-card flex flex-col gap-3 rounded-xl p-4", (paga || cancelado) && "opacity-90", f.em_atraso && "ring-destructive/40 ring-1")}>
                   <div className="flex items-start gap-3">
                     {veic ? <VeiculoTile marca={veic.marca} cor={veic.cor} /> : <div className="bg-secondary size-10 rounded-[10px]" />}
                     <div className="min-w-0 flex-1 leading-tight">
@@ -94,23 +86,18 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
                       </p>
                     </div>
                     <div className="flex flex-col items-end gap-1">
-                      <Badge variant={final ? quitado ? "success" : "destructive" : "info"}>{ROTULO_STATUS_FINANCIAMENTO[f.status]}</Badge>
-                      {atrasada && <Badge className="bg-destructive/10 text-destructive">Em atraso</Badge>}
+                      <Badge variant={VARIANTE_STATUS_FINANCIAMENTO[f.status]}>{ROTULO_STATUS_FINANCIAMENTO[f.status]}</Badge>
                       <span className="text-muted-foreground text-[12px]">{f.banco}</span>
                     </div>
                   </div>
 
-                  <div>
-                    <div className="flex items-baseline justify-between text-[12.5px]">
-                      <span className="text-muted-foreground">
-                        Parcela <span className="tabular text-foreground font-medium">{Math.min(f.parcelas_pagas + 1, f.parcelas)}</span> de {f.parcelas}
-                      </span>
-                      <span className="tabular font-semibold">{moeda(f.valor_parcela)}</span>
-                    </div>
-                    <div className="bg-secondary mt-1.5 h-1.5 overflow-hidden rounded-full">
-                      <div className={cn("h-full rounded-full", quitado ? "bg-success-solid" : atrasada ? "bg-destructive/70" : "bg-primary")} style={{ width: `${progresso}%` }} />
-                    </div>
-                  </div>
+                  {f.em_atraso && <p className="text-destructive text-[12px] font-medium">{textoAtraso(f.dias_em_atraso)}</p>}
+
+                  {paga ? (
+                    <PagamentoPrimeiraParcela pagaEm={f.primeira_parcela_paga_em} desconto={f.primeira_parcela_desconto} valorPago={f.primeira_parcela_valor_pago} />
+                  ) : !cancelado && (
+                    <ResumoPrimeiraParcela primeira={f.primeira_parcela_com_desconto} demais={f.valor_parcela} desconto={f.desconto_primeira_parcela} instituicao="banco" vencimento={f.inicio} vencida={f.em_atraso} />
+                  )}
 
                   <dl className="tabular grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
                     <dt className="text-muted-foreground">Financiado</dt>
@@ -119,36 +106,16 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
                     <dd className="text-right">{moedaCurta(f.entrada)}</dd>
                     <dt className="text-muted-foreground">Taxa</dt>
                     <dd className="text-right">{percentual(f.taxa_mensal)} a.m.</dd>
-                    <dt className="text-muted-foreground">Saldo a receber</dt>
-                    <dd className="text-right font-medium">{moedaCurta(saldo)}</dd>
+                    <dt className="text-muted-foreground">Parcelamento</dt>
+                    <dd className="text-right">{f.parcelas}× de {moedaCurta(f.valor_parcela)}</dd>
                   </dl>
 
-                  <div className="mt-auto flex items-center justify-between border-t pt-3">
-                    <span className={cn("text-[12px]", atrasada ? "text-destructive font-medium" : "text-muted-foreground")}>
-                      {final ? "Contrato encerrado" : proxima ? `Próxima ${dataBR(proxima)}` : "Sem parcelas pendentes"}
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                    <span className={cn("text-[12px]", f.em_atraso ? "text-destructive font-medium" : "text-muted-foreground")}>
+                      {paga ? `Total do contrato ${moeda(f.valor_total_financiamento)}` : cancelado ? "Contrato cancelado" : `Vencimento da 1ª parcela: ${dataBR(f.inicio)}`}
                     </span>
-                    {podePagar && aguardaAtivacao(f) && (
-                      <span className="text-muted-foreground max-w-[55%] text-right text-[12px] leading-tight">Ative o contrato para registrar parcelas</span>
-                    )}
-                    {podePagar && podeRegistrarParcela(f) && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-primary h-7"
-                        disabled={bloqueado}
-                        onClick={() => void pagar(f)}
-                      >
-                        <CircleCheck className="size-3.5" />
-                        Parcela paga
-                      </Button>
-                    )}
+                    <AcaoPrimeiraParcela item={f} confirmacao={confirmacaoFinanciamento} alvo={alvoFinanciamento(f)} avisoLiberacao={avisoLiberacaoFinanciamento(f)} />
                   </div>
-                  {podePagar && pagamento?.fase === "incerto" && (
-                    <div role="alert" className="space-y-2 text-[12px]">
-                      <p>{pagamento.erro ?? "Confirme o resultado do pagamento antes de registrar outra parcela."}</p>
-                      <Button size="sm" variant="outline" onClick={() => void verificar(f.id)}>Verificar pagamento</Button>
-                    </div>
-                  )}
                 </article>
               )
             })}

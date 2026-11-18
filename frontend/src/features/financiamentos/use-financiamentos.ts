@@ -3,8 +3,9 @@ import { financeiroApi } from "@/api/financeiro"
 import { clientesApi } from "@/api/clientes"
 import { veiculosApi } from "@/api/veiculos"
 import { funcionariosApi } from "@/api/funcionarios"
+import { parceirosApi } from "@/api/parceiros"
 import { ApiError } from "@/api/client"
-import type { ClienteDTO, FinanciamentoDTO, SimulacaoDTO, SimulacaoEntrada, VeiculoDTO, VendedorAtivoDTO } from "@/api/tipos"
+import type { ClienteDTO, FinanciamentoDTO, ParceiroDTO, SimulacaoDTO, SimulacaoEntrada, VeiculoDTO, VendedorAtivoDTO } from "@/api/tipos"
 
 const EVENTO = "autosystem:financiamentos-atualizados"
 export function atualizarFinanciamentos() { window.dispatchEvent(new Event(EVENTO)) }
@@ -54,7 +55,7 @@ export function useOpcoesFinanciamento(aberto: boolean, incluirVendedores = fals
     setConsulta({ aberto, incluirVendedores, geracao: consulta.geracao + 1 })
   }
   const { geracao } = consulta
-  const [resultado, setResultado] = useState<{ geracao: number; clientes: ClienteDTO[]; veiculos: VeiculoDTO[]; vendedores: VendedorAtivoDTO[]; erro: string } | null>(null)
+  const [resultado, setResultado] = useState<{ geracao: number; clientes: ClienteDTO[]; veiculos: VeiculoDTO[]; vendedores: VendedorAtivoDTO[]; bancos: ParceiroDTO[]; erro: string } | null>(null)
   const [clientesLocais, setClientesLocais] = useState<ClienteDTO[]>([])
   function mesclarClientes(recebidos: ClienteDTO[]) {
     const porId = new Map(clientesLocais.map((c) => [c.id, c]))
@@ -68,10 +69,11 @@ export function useOpcoesFinanciamento(aberto: boolean, incluirVendedores = fals
       clientesApi.listar(undefined, controller.signal),
       veiculosApi.listar({}, controller.signal),
       incluirVendedores ? funcionariosApi.listarVendedoresAtivos(controller.signal) : Promise.resolve([]),
-    ]).then(([c, v, f]) => {
-      if (!controller.signal.aborted) setResultado({ geracao, clientes: c, veiculos: v.itens, vendedores: f, erro: "" })
+      parceirosApi.listar({ tipo: "banco", ativo: true }, controller.signal),
+    ]).then(([c, v, f, b]) => {
+      if (!controller.signal.aborted) setResultado({ geracao, clientes: c, veiculos: v.itens, vendedores: f, bancos: b, erro: "" })
     }).catch((e: unknown) => {
-      if (!controller.signal.aborted) setResultado({ geracao, clientes: [], veiculos: [], vendedores: [], erro: mensagemErro(e) })
+      if (!controller.signal.aborted) setResultado({ geracao, clientes: [], veiculos: [], vendedores: [], bancos: [], erro: mensagemErro(e) })
     })
     return () => controller.abort()
   }, [aberto, incluirVendedores, geracao])
@@ -81,7 +83,7 @@ export function useOpcoesFinanciamento(aberto: boolean, incluirVendedores = fals
   const atual = resultado?.geracao === geracao && consulta.aberto === aberto && consulta.incluirVendedores === incluirVendedores
   return {
     clientes: atual ? mesclarClientes(resultado.clientes) : clientesLocais,
-    veiculos: atual ? resultado.veiculos : [], vendedores: atual ? resultado.vendedores : [], adicionarCliente,
+    veiculos: atual ? resultado.veiculos : [], vendedores: atual ? resultado.vendedores : [], bancos: atual ? resultado.bancos : [], adicionarCliente,
     carregando: aberto && !atual,
     erro: atual ? resultado.erro : "",
     recarregar: () => setConsulta((c) => ({ ...c, geracao: c.geracao + 1 })),

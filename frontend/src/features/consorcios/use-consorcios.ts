@@ -12,6 +12,14 @@ type Contexto = {
 
 export const ConsorciosContext = createContext<Contexto | null>(null)
 
+// Avisa o provider quando uma ação fora da árvore do contexto muda as cotas.
+const ouvintes = new Set<() => void>()
+export function atualizarConsorcios() { for (const ouvinte of ouvintes) ouvinte() }
+export function assinarAtualizacaoConsorcios(ouvinte: () => void) {
+  ouvintes.add(ouvinte)
+  return () => { ouvintes.delete(ouvinte) }
+}
+
 export function useConsorcios() {
   const contexto = useContext(ConsorciosContext)
   if (!contexto) throw new Error("ConsorciosProvider ausente")

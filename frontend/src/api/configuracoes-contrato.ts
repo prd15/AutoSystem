@@ -8,8 +8,8 @@ export function validarRespostaConfiguracoes(valor: unknown): ConfiguracoesDTO {
   const contrato = {
     concessionaria: { texto: ["nome"], nullable: ["cnpj", "telefone", "email", "cidade", "uf"], numero: [] },
     comercial: { texto: [], nullable: [], numero: ["comissao_padrao", "limite_desconto", "comissao_maxima", "venda_dias_retroativos", "venda_acrescimo_maximo", "prazo_reserva_dias"] },
-    financeiro: { texto: [], nullable: [], numero: ["dia_pagamento_comissao", "prazo_primeira_parcela"] },
-    consorcio: { texto: [], nullable: [], numero: ["lance_fixo_minimo", "lance_fixo_maximo", "lance_embutido_maximo"] },
+    financeiro: { texto: [], nullable: [], numero: ["dia_pagamento_comissao", "prazo_primeira_parcela", "desconto_primeira_parcela"] },
+    consorcio: { texto: [], nullable: [], numero: ["lance_fixo_minimo", "lance_fixo_maximo", "lance_embutido_maximo", "desconto_primeira_parcela"] },
   }
   const invalidos: string[] = []
   for (const [bloco, campos] of Object.entries(contrato)) {

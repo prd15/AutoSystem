@@ -2,66 +2,37 @@ import {
   BadgeCheck,
   CircleDollarSign,
   FileText,
+  Hourglass,
   Search,
-  WalletCards,
   Eye,
   X,
 } from "lucide-react"
 import { useMemo, useRef, useState } from "react"
 
 import { useAuth } from "@/auth-context"
+import { AcaoPrimeiraParcela } from "@/components/acao-primeira-parcela"
+import { PagamentoPrimeiraParcela, ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
+import { ORDEM_STATUS_FINANCIAMENTO, ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
+import { textoAtraso, valorPrimeiraParcela, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
+import { cn } from "@/lib/utils"
 import type { StatusFinanciamento } from "@/api/tipos"
 import { financeiroApi } from "@/api/financeiro"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
+import { alvoFinanciamento, avisoLiberacaoFinanciamento, confirmacaoFinanciamento } from "./confirmacao-financiamento"
 import { atualizarFinanciamentos, mensagemErro, useFinanciamentos } from "./use-financiamentos"
 import { dataBR, moeda } from "@/lib/format"
-import { saldoExigivel } from "@/lib/financeiro"
 
 function statusBadge(
   status: StatusFinanciamento
 ) {
-  const rotulo =
-    ROTULO_STATUS_FINANCIAMENTO[status]
-
-  switch (status) {
-    case "ativo":
-      return (
-        <Badge variant="secondary">
-          {rotulo}
-        </Badge>
-      )
-
-    case "aprovado":
-      return <Badge>{rotulo}</Badge>
-
-    case "em_analise":
-      return (
-        <Badge variant="outline">
-          {rotulo}
-        </Badge>
-      )
-
-    case "cancelado":
-      return (
-        <Badge variant="destructive">
-          {rotulo}
-        </Badge>
-      )
-
-    case "quitado":
-      return (
-        <Badge variant="outline">
-          {rotulo}
-        </Badge>
-      )
-
-    default:
-      return null
-  }
+  return (
+    <Badge variant={VARIANTE_STATUS_FINANCIAMENTO[status]}>
+      {ROTULO_STATUS_FINANCIAMENTO[status]}
+    </Badge>
+  )
 }
 
 function percentualTaxa(valor: number) {
@@ -78,6 +49,7 @@ export function FinanciamentosPage() {
   const { dados: financiamentos, carregando, erro, recarregar } = useFinanciamentos()
   const [salvandoStatus, setSalvandoStatus] = useState(false)
   const travaStatus = useRef(false)
+  const painelDetalhe = useRef<HTMLDivElement>(null)
   const { usuario } = useAuth()
   const vendedor = usuario?.perfil === "vendedor"
 
@@ -87,11 +59,13 @@ export function FinanciamentosPage() {
     StatusFinanciamento | "todos"
   >("todos")
 
+  const [somenteAtraso, setSomenteAtraso] = useState(false)
+
   const [financiamentoSelecionadoId, setFinanciamentoSelecionadoId] =
     useState<number | null>(null)
 
   const podeAlterar = usuario?.perfil === "admin" || usuario?.perfil === "gerente"
-  async function alterarStatus(id: number, novo: Exclude<StatusFinanciamento, "quitado">) {
+  async function alterarStatus(id: number, novo: Exclude<StatusFinanciamento, "primeira_parcela_paga">) {
     if (travaStatus.current) return
     travaStatus.current = true
     setSalvandoStatus(true)
@@ -141,23 +115,31 @@ export function FinanciamentosPage() {
           return false
         }
 
+        if (somenteAtraso && !financiamento.em_atraso) {
+          return false
+        }
+
         return true
       }
     )
   }, [
     busca,
     status,
+    somenteAtraso,
     financiamentos,
   ])
 
-  const ativos =
+  const aguardando =
     financiamentos.filter(
-      (f) => f.status === "ativo"
+      (f) => f.status === "aguardando_primeira_parcela"
     ).length
 
-  const quitados =
+  const emAtraso =
+    financiamentos.filter((f) => f.em_atraso).length
+
+  const pagos =
     financiamentos.filter(
-      (f) => f.status === "quitado"
+      (f) => f.status === "primeira_parcela_paga"
     ).length
 
   const totalFinanciado =
@@ -172,32 +154,8 @@ export function FinanciamentosPage() {
         0
       )
 
-  const saldoAberto =
-    financiamentos
-      .filter(
-        (f) =>
-          f.status === "ativo" ||
-          f.status === "aprovado"
-      )
-      .reduce(
-        (total, financiamento) => {
-          const parcelasRestantes =
-            Math.max(
-              financiamento.parcelas -
-                financiamento.parcelas_pagas,
-              0
-            )
-
-          return (
-            total +
-            parcelasRestantes *
-              financiamento.valor_parcela
-          )
-        },
-        0
-      )
-
-  if (carregando) return <p role="status">Carregando financiamentos...</p>
+  // Recarga com dados na tela mantém a página montada: o detalhe aberto não pode sumir.
+  if (carregando && financiamentos.length === 0) return <p role="status">Carregando financiamentos...</p>
   if (erro) return <div role="alert"><p>{erro}</p><Button onClick={() => void recarregar()}>Tentar novamente</Button></div>
 
   return (
@@ -224,18 +182,18 @@ export function FinanciamentosPage() {
         <div className="bg-card rounded-xl border p-4">
           <div className="flex items-center justify-between">
             <p className="text-muted-foreground text-sm">
-              {vendedor ? "Meus ativos" : "Ativos"}
+              Aguardando 1ª parcela
             </p>
 
-            <BadgeCheck className="text-muted-foreground size-4" />
+            <Hourglass className="text-muted-foreground size-4" />
           </div>
 
           <p className="mt-3 text-2xl font-semibold tracking-tight">
-            {ativos}
+            {aguardando}
           </p>
 
           <p className="text-muted-foreground mt-1 text-xs">
-            contratos em andamento
+            {emAtraso > 0 ? `${emAtraso} em atraso` : vendedor ? "meus contratos em acompanhamento" : "contratos em acompanhamento"}
           </p>
         </div>
 
@@ -260,21 +218,18 @@ export function FinanciamentosPage() {
         <div className="bg-card rounded-xl border p-4">
           <div className="flex items-center justify-between">
             <p className="text-muted-foreground text-sm">
-              {vendedor ? "Meu saldo em parcelas" : "Saldo em parcelas"}
+              1ª parcela paga
             </p>
 
-            <WalletCards className="text-muted-foreground size-4" />
+            <BadgeCheck className="text-muted-foreground size-4" />
           </div>
 
           <p className="mt-3 text-2xl font-semibold tracking-tight">
-            {moeda(saldoAberto)}
+            {pagos}
           </p>
 
           <p className="text-muted-foreground mt-1 text-xs">
-            {quitados}{" "}
-            {quitados === 1
-              ? "contrato quitado"
-              : "contratos quitados"}
+            seguem direto com o banco
           </p>
         </div>
       </section>
@@ -295,37 +250,31 @@ export function FinanciamentosPage() {
           </div>
 
           <select
+            aria-label="Filtrar por status"
             value={status}
-            onChange={(event) => {
-              const valor = event.target.value
-              if (valor === "todos" || valor === "em_analise" || valor === "aprovado" || valor === "ativo" || valor === "quitado" || valor === "cancelado") setStatus(valor)
-            }}
+            onChange={(event) => setStatus(event.target.value as StatusFinanciamento | "todos")}
             className="bg-background border-input focus-visible:ring-ring h-9 rounded-md border px-3 text-sm outline-none focus-visible:ring-2"
           >
             <option value="todos">
               Todos os status
             </option>
 
-            <option value="em_analise">
-              Em análise
-            </option>
-
-            <option value="aprovado">
-              Aprovado
-            </option>
-
-            <option value="ativo">
-              Ativo
-            </option>
-
-            <option value="quitado">
-              Quitado
-            </option>
-
-            <option value="cancelado">
-              Cancelado
-            </option>
+            {ORDEM_STATUS_FINANCIAMENTO.map((item) => (
+              <option key={item} value={item}>
+                {ROTULO_STATUS_FINANCIAMENTO[item]}
+              </option>
+            ))}
           </select>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={somenteAtraso ? "default" : "outline"}
+            aria-pressed={somenteAtraso}
+            onClick={() => setSomenteAtraso((atual) => !atual)}
+          >
+            1ª parcela em atraso ({emAtraso})
+          </Button>
         </div>
 
         <div className="overflow-x-auto">
@@ -365,11 +314,11 @@ export function FinanciamentosPage() {
                 </th>
 
                 <th className="text-muted-foreground px-4 py-3 font-medium">
-                  Progresso
+                  1ª parcela
                 </th>
 
                 <th className="text-muted-foreground px-4 py-3 font-medium">
-                  Início
+                  Vencimento
                 </th>
 
                 <th className="text-muted-foreground px-4 py-3 font-medium">
@@ -391,22 +340,11 @@ export function FinanciamentosPage() {
                   const veiculo =
                     financiamento.veiculo
 
-                  const saldo = saldoExigivel(financiamento)
-
-                  const progresso =
-                    financiamento.parcelas > 0
-                      ? Math.round(
-                          (financiamento.parcelas_pagas /
-                            financiamento.parcelas) *
-                            100
-                        )
-                      : 0
-
                   return (
                     <tr
                       key={financiamento.id}
                       onClick={() => setFinanciamentoSelecionadoId(financiamento.id)}
-                      className="hover:bg-muted/30 cursor-pointer border-b last:border-b-0"
+                      className={cn("hover:bg-muted/30 cursor-pointer border-b last:border-b-0", financiamento.em_atraso && "bg-destructive/5")}
                     >
                       <td className="px-4 py-3">
                         <div className="font-semibold tabular-nums">
@@ -502,19 +440,20 @@ export function FinanciamentosPage() {
 
                       <td className="px-4 py-3">
                         <div className="font-medium tabular-nums">
-                          {
-                            financiamento.parcelas_pagas
-                          }
-                          /
-                          {
-                            financiamento.parcelas
-                          }{" "}
-                          pagas
+                          {moeda(
+                            financiamento.primeira_parcela_valor_pago ??
+                              valorPrimeiraParcela(financiamento)
+                          )}
                         </div>
 
                         <div className="text-muted-foreground mt-0.5 text-xs">
-                          {progresso}% · saldo{" "}
-                          {moeda(saldo)}
+                          {financiamento.status === "primeira_parcela_paga"
+                            ? financiamento.primeira_parcela_paga_em
+                              ? `paga em ${dataBR(financiamento.primeira_parcela_paga_em)}`
+                              : "paga"
+                            : financiamento.em_atraso
+                              ? "sem desconto: prazo encerrado"
+                              : "com desconto até o vencimento"}
                         </div>
                       </td>
 
@@ -527,6 +466,12 @@ export function FinanciamentosPage() {
                       <td className="px-4 py-3">
                         {statusBadge(
                           financiamento.status
+                        )}
+
+                        {financiamento.em_atraso && (
+                          <p className="text-destructive mt-1 text-xs font-medium whitespace-nowrap">
+                            {textoAtraso(financiamento.dias_em_atraso)}
+                          </p>
                         )}
                       </td>
 
@@ -582,20 +527,6 @@ export function FinanciamentosPage() {
         const cliente = financiamento.cliente
         const veiculo = financiamento.veiculo
 
-        const parcelasRestantes = Math.max(
-          financiamento.parcelas - financiamento.parcelas_pagas,
-          0
-        )
-
-        const saldo = saldoExigivel(financiamento)
-
-        const progresso =
-          financiamento.parcelas > 0
-            ? Math.round(
-                (financiamento.parcelas_pagas / financiamento.parcelas) * 100
-              )
-            : 0
-
         const vendedorResponsavel = financiamento.vendedor ?? "Não informado"
 
         return (
@@ -604,13 +535,17 @@ export function FinanciamentosPage() {
             onClick={() => setFinanciamentoSelecionadoId(null)}
           >
             <div
-              className="bg-card w-full max-w-3xl overflow-hidden rounded-2xl border shadow-2xl"
+              ref={painelDetalhe}
+              role="dialog"
+              aria-labelledby="financiamento-detalhe-titulo"
+              tabIndex={-1}
+              className="bg-card w-full max-w-3xl overflow-hidden rounded-2xl border shadow-2xl outline-none"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-start justify-between border-b px-6 py-5">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-semibold">
+                    <h2 id="financiamento-detalhe-titulo" className="text-lg font-semibold">
                       Financiamento #{String(financiamento.id).padStart(4, "0")}
                     </h2>
                     {statusBadge(financiamento.status)}
@@ -619,6 +554,12 @@ export function FinanciamentosPage() {
                   <p className="text-muted-foreground mt-1 text-sm">
                     {financiamento.banco}
                   </p>
+
+                  {financiamento.em_atraso && (
+                    <p role="status" className="text-destructive mt-1 text-sm font-medium">
+                      {textoAtraso(financiamento.dias_em_atraso)}
+                    </p>
+                  )}
                 </div>
 
                 <button
@@ -718,24 +659,7 @@ export function FinanciamentosPage() {
                 </div>
 
                 <div className="rounded-xl border p-4">
-                  <p className="text-muted-foreground text-xs">Parcelas pagas</p>
-                  <p className="mt-1 font-medium">
-                    {financiamento.parcelas_pagas}/{financiamento.parcelas}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border p-4">
-                  <p className="text-muted-foreground text-xs">Progresso</p>
-                  <p className="mt-1 font-medium">{progresso}%</p>
-                </div>
-
-                <div className="rounded-xl border p-4">
-                  <p className="text-muted-foreground text-xs">Saldo em parcelas</p>
-                  <p className="mt-1 font-medium">{moeda(saldo)}</p>
-                </div>
-
-                <div className="rounded-xl border p-4">
-                  <p className="text-muted-foreground text-xs">Primeira parcela</p>
+                  <p className="text-muted-foreground text-xs">Vencimento da 1ª parcela</p>
                   <p className="mt-1 font-medium">{dataBR(financiamento.inicio)}</p>
                 </div>
 
@@ -744,17 +668,40 @@ export function FinanciamentosPage() {
                   <div className="mt-2">{statusBadge(financiamento.status)}</div>
                 </div>
 
-                <div className="rounded-xl border p-4">
-                  <p className="text-muted-foreground text-xs">{financiamento.status === "cancelado" ? "Parcelas não pagas (histórico)" : "Parcelas restantes"}</p>
-                  <p className="mt-1 font-medium">{parcelasRestantes}</p>
-                </div>
+                {financiamento.status === "primeira_parcela_paga" ? (
+                  <div className="rounded-xl border p-4 sm:col-span-2 lg:col-span-3">
+                    <p className="text-muted-foreground mb-2 text-xs">Pagamento da 1ª parcela</p>
+                    <PagamentoPrimeiraParcela
+                      pagaEm={financiamento.primeira_parcela_paga_em}
+                      desconto={financiamento.primeira_parcela_desconto}
+                      valorPago={financiamento.primeira_parcela_valor_pago}
+                    />
+                  </div>
+                ) : financiamento.status !== "cancelado" && (
+                  <ResumoPrimeiraParcela
+                    className="sm:col-span-2 lg:col-span-3"
+                    primeira={financiamento.primeira_parcela_com_desconto}
+                    demais={financiamento.valor_parcela}
+                    desconto={financiamento.desconto_primeira_parcela}
+                    instituicao="banco"
+                    vencimento={financiamento.inicio}
+                    vencida={financiamento.em_atraso}
+                  />
+                )}
               </div>
 
-              <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-4">
-                {podeAlterar && financiamento.status !== "cancelado" && financiamento.status !== "quitado" && (
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 py-4">
+                <AcaoPrimeiraParcela
+                  item={financiamento}
+                  confirmacao={confirmacaoFinanciamento}
+                  alvo={alvoFinanciamento(financiamento)}
+                  avisoLiberacao={avisoLiberacaoFinanciamento(financiamento)}
+                  focoAoFechar={painelDetalhe}
+                />
+                {podeAlterar && financiamento.status !== "cancelado" && financiamento.status !== "primeira_parcela_paga" && (
                   <>
                     {financiamento.status === "em_analise" && <Button disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "aprovado")}>Aprovar</Button>}
-                    {financiamento.status === "aprovado" && <Button disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "ativo")}>Ativar</Button>}
+                    {financiamento.status === "aprovado" && <Button disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "aguardando_primeira_parcela")}>Aguardar 1ª parcela</Button>}
                     <Button variant="destructive" disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "cancelado")}>Cancelar contrato</Button>
                   </>
                 )}
