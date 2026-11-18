@@ -49,6 +49,7 @@ export function FinanciamentosPage() {
   const { dados: financiamentos, carregando, erro, recarregar } = useFinanciamentos()
   const [salvandoStatus, setSalvandoStatus] = useState(false)
   const travaStatus = useRef(false)
+  const painelDetalhe = useRef<HTMLDivElement>(null)
   const { usuario } = useAuth()
   const vendedor = usuario?.perfil === "vendedor"
 
@@ -153,7 +154,8 @@ export function FinanciamentosPage() {
         0
       )
 
-  if (carregando) return <p role="status">Carregando financiamentos...</p>
+  // Recarga com dados na tela mantém a página montada: o detalhe aberto não pode sumir.
+  if (carregando && financiamentos.length === 0) return <p role="status">Carregando financiamentos...</p>
   if (erro) return <div role="alert"><p>{erro}</p><Button onClick={() => void recarregar()}>Tentar novamente</Button></div>
 
   return (
@@ -531,13 +533,17 @@ export function FinanciamentosPage() {
             onClick={() => setFinanciamentoSelecionadoId(null)}
           >
             <div
-              className="bg-card w-full max-w-3xl overflow-hidden rounded-2xl border shadow-2xl"
+              ref={painelDetalhe}
+              role="dialog"
+              aria-labelledby="financiamento-detalhe-titulo"
+              tabIndex={-1}
+              className="bg-card w-full max-w-3xl overflow-hidden rounded-2xl border shadow-2xl outline-none"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-start justify-between border-b px-6 py-5">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-semibold">
+                    <h2 id="financiamento-detalhe-titulo" className="text-lg font-semibold">
                       Financiamento #{String(financiamento.id).padStart(4, "0")}
                     </h2>
                     {statusBadge(financiamento.status)}
@@ -687,6 +693,7 @@ export function FinanciamentosPage() {
                   confirmacao={confirmacaoFinanciamento}
                   alvo={alvoFinanciamento(financiamento)}
                   avisoLiberacao={avisoLiberacaoFinanciamento(financiamento)}
+                  focoAoFechar={painelDetalhe}
                 />
                 {podeAlterar && financiamento.status !== "cancelado" && financiamento.status !== "primeira_parcela_paga" && (
                   <>

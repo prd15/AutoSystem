@@ -32,14 +32,14 @@ test("aviso das demais parcelas nomeia quem recebe", () => {
   assert.equal(primeira.AVISO_DEMAIS_PARCELAS.administradora, "As demais parcelas são pagas direto à administradora.")
 })
 
-function paginaFinanciamentos({ perfil = "admin", dados = [contrato()], financeiroApi = {} } = {}) {
+function paginaFinanciamentos({ perfil = "admin", dados = [contrato()], financeiroApi = {}, lista = { carregando: false } } = {}) {
   const runtime = hooks(), toasts = [], eventos = []
   const modulo = carregar("features/financiamentos/financiamentos-page.tsx", {
     react: runtime.react, "@/auth-context": { useAuth: () => ({ usuario: { perfil } }) },
     "@/lib/opcoes": opcoes, "@/lib/primeira-parcela": primeira, "@/lib/format": formato, "@/lib/utils": { cn: (...p) => p.filter(Boolean).join(" ") },
     "./confirmacao-financiamento": { confirmacaoFinanciamento: "confirmacao", alvoFinanciamento: f => ({ titulo: `#${f.id}` }), avisoLiberacaoFinanciamento: confirmacaoReal.avisoLiberacaoFinanciamento },
     "@/api/financeiro": { financeiroApi: { financiamentos: financeiroApi } },
-    "./use-financiamentos": { useFinanciamentos: () => ({ dados, carregando: false, erro: "", recarregar() {} }), atualizarFinanciamentos: () => eventos.push("atualizar"), mensagemErro: e => e.message },
+    "./use-financiamentos": { useFinanciamentos: () => ({ dados, carregando: lista.carregando, erro: "", recarregar() {} }), atualizarFinanciamentos: () => eventos.push("atualizar"), mensagemErro: e => e.message },
     sonner: { toast: { success: t => toasts.push(t), error: t => toasts.push(t) } },
   })
   let tree = runtime.render(() => modulo.FinanciamentosPage())
@@ -191,7 +191,7 @@ test("erro 500 sem registro no servidor libera nova tentativa; consulta com falh
   assert.equal((await c.instancia.verificar(7)).situacao, "confirmada")
 })
 
-function acao({ perfil = "admin", item = contrato(), confirmar, alvoExtra = {} } = {}) {
+function acao({ perfil = "admin", item = contrato(), confirmar, alvoExtra = {}, focoAoFechar } = {}) {
   const runtime = hooks(), toasts = [], focos = []
   const c = confirmacao({ react: runtime.react, enviar: confirmar })
   const modulo = carregar("components/acao-primeira-parcela.tsx", {
@@ -202,7 +202,7 @@ function acao({ perfil = "admin", item = contrato(), confirmar, alvoExtra = {} }
   const alvo = { titulo: "Contrato #7", vencimento: "2999-01-10", parcela: 2000, comDesconto: 1900, desconto: 5, ...alvoExtra }
   let raiz, dialogo = null
   runtime.render(() => {
-    raiz = modulo.AcaoPrimeiraParcela({ item, confirmacao: c.instancia, alvo, avisoLiberacao: "Libere o contrato para confirmar a 1ª parcela." })
+    raiz = modulo.AcaoPrimeiraParcela({ item, confirmacao: c.instancia, alvo, avisoLiberacao: "Libere o contrato para confirmar a 1ª parcela.", focoAoFechar })
     const elemento = arvore(raiz).find(no => typeof no?.type === "function")
     dialogo = elemento ? elemento.type(elemento.props) : null
     return raiz
@@ -278,4 +278,38 @@ test("data anterior à adesão da cota é barrada antes do POST", async () => {
   assert.equal(f.c.posts.length, 0)
   assert.equal(f.campo().props.erro, "A data do pagamento não pode ser anterior a 10/01/2026.")
   f.runtime.unmount()
+})
+
+test("recarga da lista mantém o detalhe aberto e a primeira carga ainda avisa", async () => {
+  const lista = { carregando: false }
+  const f = paginaFinanciamentos({ lista }); await f.flush(); await f.abrir()
+  const painel = () => f.nos().find(no => no?.type === "div" && no.props?.role === "dialog")
+  assert.equal(painel().props.tabIndex, -1)
+  lista.carregando = true; f.runtime.render(); await f.flush()
+  assert.ok(painel(), "o painel continua montado durante a recarga")
+  assert.doesNotMatch(f.texto, /Carregando financiamentos/)
+  f.runtime.unmount()
+  const vazia = paginaFinanciamentos({ dados: [], lista: { carregando: true } }); await vazia.flush()
+  assert.match(vazia.texto, /Carregando financiamentos/)
+  vazia.runtime.unmount()
+})
+
+test("detalhe do contrato recebe o foco quando o diálogo de confirmação fecha", async () => {
+  const f = paginaFinanciamentos(); await f.flush(); await f.abrir()
+  const painel = f.nos().find(no => no?.type === "div" && no.props?.role === "dialog")
+  assert.equal(f.nos().find(no => no?.type === "AcaoPrimeiraParcela").props.focoAoFechar, painel.props.ref)
+  f.runtime.unmount()
+})
+
+test("fechar a confirmação leva o foco ao destino informado, sem devolver ao botão", async () => {
+  let focos = 0, impedido = 0
+  const f = acao({ focoAoFechar: { current: { focus: () => focos++ } } }); await f.runtime.flush()
+  botaoConfirmar(f.raiz).props.onClick(); await f.runtime.flush()
+  arvore(f.dialogo).find(no => no?.type === "DialogContent").props.onCloseAutoFocus({ preventDefault: () => impedido++ })
+  assert.deepEqual([focos, impedido], [1, 1])
+  f.runtime.unmount()
+  const semDestino = acao(); await semDestino.runtime.flush()
+  botaoConfirmar(semDestino.raiz).props.onClick(); await semDestino.runtime.flush()
+  assert.equal(arvore(semDestino.dialogo).find(no => no?.type === "DialogContent").props.onCloseAutoFocus, undefined)
+  semDestino.runtime.unmount()
 })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type RefObject } from "react"
 import { CircleCheck } from "lucide-react"
 import { toast } from "sonner"
 
@@ -35,12 +35,14 @@ const descricaoResultado = (desconto: number | null) =>
   desconto ? `Desconto de ${moeda(desconto)} aplicado. O subsídio foi lançado no caixa.` : "Sem desconto: pagamento depois do vencimento."
 
 /** Confirmar 1ª parcela (admin e gerente), inclusive a verificação quando a resposta não chegou. */
-export function AcaoPrimeiraParcela<T extends ItemConfirmavel>({ item, confirmacao, alvo, avisoLiberacao }: {
+export function AcaoPrimeiraParcela<T extends ItemConfirmavel>({ item, confirmacao, alvo, avisoLiberacao, focoAoFechar }: {
   item: T
   confirmacao: ConfirmacaoPrimeiraParcela<T>
   alvo: AlvoPrimeiraParcela
   /** Texto para quem ainda não chegou a aguardar a 1ª parcela, quando há o que fazer antes. */
   avisoLiberacao?: string
+  /** Painel que recebe o foco ao fechar o diálogo, quando ele não é um Dialog que já o retém. */
+  focoAoFechar?: RefObject<HTMLElement | null>
 }) {
   const { usuario } = useAuth()
   const estados = useEstadosConfirmacao(confirmacao)
@@ -80,15 +82,16 @@ export function AcaoPrimeiraParcela<T extends ItemConfirmavel>({ item, confirmac
         <CircleCheck className="size-4" />
         Confirmar 1ª parcela
       </Button>
-      {aberto && <ConfirmarDialog item={item} confirmacao={confirmacao} alvo={alvo} onFechar={() => setAberto(false)} />}
+      {aberto && <ConfirmarDialog item={item} confirmacao={confirmacao} alvo={alvo} focoAoFechar={focoAoFechar} onFechar={() => setAberto(false)} />}
     </>
   )
 }
 
-function ConfirmarDialog<T extends ItemConfirmavel>({ item, confirmacao, alvo, onFechar }: {
+function ConfirmarDialog<T extends ItemConfirmavel>({ item, confirmacao, alvo, focoAoFechar, onFechar }: {
   item: T
   confirmacao: ConfirmacaoPrimeiraParcela<T>
   alvo: AlvoPrimeiraParcela
+  focoAoFechar?: RefObject<HTMLElement | null>
   onFechar: () => void
 }) {
   const hoje = hojeISO()
@@ -141,7 +144,10 @@ function ConfirmarDialog<T extends ItemConfirmavel>({ item, confirmacao, alvo, o
 
   return (
     <Dialog open onOpenChange={(valor) => { if (!valor && !salvando) onFechar() }}>
-      <DialogContent className="glass shadow-pop gap-0 overflow-hidden rounded-2xl border-0 p-0 sm:max-w-[440px]">
+      <DialogContent
+        className="glass shadow-pop gap-0 overflow-hidden rounded-2xl border-0 p-0 sm:max-w-[440px]"
+        onCloseAutoFocus={focoAoFechar ? (evento) => { evento.preventDefault(); focoAoFechar.current?.focus() } : undefined}
+      >
         <form onSubmit={confirmar} noValidate>
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle className="text-[17px] tracking-[-0.01em]">Confirmar 1ª parcela</DialogTitle>
