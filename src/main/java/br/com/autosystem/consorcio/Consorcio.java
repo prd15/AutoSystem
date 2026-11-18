@@ -3,6 +3,7 @@ package br.com.autosystem.consorcio;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.BaseEntity;
 import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.parceiro.Parceiro;
 import br.com.autosystem.veiculo.Veiculo;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -40,8 +41,10 @@ public class Consorcio extends BaseEntity {
     @JoinColumn(name = "vendedor_id")
     private Funcionario vendedor;
 
-    @Column(nullable = false, length = 80)
-    private String administradora;
+    // Administradora parceira com que a cota foi feita (a do grupo na adesao; V18).
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "administradora_id", nullable = false)
+    private Parceiro administradora;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "grupo", nullable = false)
@@ -71,8 +74,23 @@ public class Consorcio extends BaseEntity {
     @Column(name = "data_adesao", nullable = false)
     private LocalDate dataAdesao;
 
+    // Vencimento da 1a parcela (V18) e o dia em que foi paga (nulo antes da confirmacao e no historico).
+    @Column(name = "vencimento_primeira_parcela", nullable = false)
+    private LocalDate vencimentoPrimeiraParcela;
+
+    @Column(name = "primeira_parcela_paga_em")
+    private LocalDate primeiraParcelaPagaEm;
+
+    // % de desconto na 1a parcela, das Configuracoes na adesao (nao muda depois).
+    @Column(name = "desconto_primeira_parcela", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descontoPrimeiraParcela = BigDecimal.ZERO;
+
+    // Desconto em R$ dado na confirmacao (zero se pagou depois do vencimento); nulo antes de confirmar.
+    @Column(name = "primeira_parcela_desconto", precision = 12, scale = 2)
+    private BigDecimal primeiraParcelaDesconto;
+
     @Convert(converter = StatusConsorcioConverter.class)
-    @Column(nullable = false, length = 12)
+    @Column(nullable = false, length = 30)
     private StatusConsorcio status = StatusConsorcio.EM_ANALISE;
 
     @Convert(converter = TipoLanceConverter.class)
@@ -121,11 +139,11 @@ public class Consorcio extends BaseEntity {
         this.vendedor = vendedor;
     }
 
-    public String getAdministradora() {
+    public Parceiro getAdministradora() {
         return administradora;
     }
 
-    public void setAdministradora(String administradora) {
+    public void setAdministradora(Parceiro administradora) {
         this.administradora = administradora;
     }
 
@@ -236,5 +254,37 @@ public class Consorcio extends BaseEntity {
 
     public void setVeiculo(Veiculo veiculo) {
         this.veiculo = veiculo;
+    }
+
+    public LocalDate getVencimentoPrimeiraParcela() {
+        return vencimentoPrimeiraParcela;
+    }
+
+    public void setVencimentoPrimeiraParcela(LocalDate vencimentoPrimeiraParcela) {
+        this.vencimentoPrimeiraParcela = vencimentoPrimeiraParcela;
+    }
+
+    public LocalDate getPrimeiraParcelaPagaEm() {
+        return primeiraParcelaPagaEm;
+    }
+
+    public void setPrimeiraParcelaPagaEm(LocalDate primeiraParcelaPagaEm) {
+        this.primeiraParcelaPagaEm = primeiraParcelaPagaEm;
+    }
+
+    public BigDecimal getDescontoPrimeiraParcela() {
+        return descontoPrimeiraParcela;
+    }
+
+    public void setDescontoPrimeiraParcela(BigDecimal descontoPrimeiraParcela) {
+        this.descontoPrimeiraParcela = descontoPrimeiraParcela;
+    }
+
+    public BigDecimal getPrimeiraParcelaDesconto() {
+        return primeiraParcelaDesconto;
+    }
+
+    public void setPrimeiraParcelaDesconto(BigDecimal primeiraParcelaDesconto) {
+        this.primeiraParcelaDesconto = primeiraParcelaDesconto;
     }
 }

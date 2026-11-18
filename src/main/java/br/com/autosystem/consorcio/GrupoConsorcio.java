@@ -1,8 +1,12 @@
 package br.com.autosystem.consorcio;
 
+import br.com.autosystem.parceiro.Parceiro;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -41,6 +45,12 @@ public class GrupoConsorcio {
     @Column(name = "lance_embutido_maximo", nullable = false, precision = 5, scale = 2)
     private BigDecimal lanceEmbutidoMaximo;
 
+    // Administradora parceira dona do grupo (V18). Nula ate o admin vincular uma: sem ela o grupo nao aceita
+    // cota nova.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "administradora_id")
+    private Parceiro administradora;
+
     public String getCodigo() {
         return codigo;
     }
@@ -71,5 +81,13 @@ public class GrupoConsorcio {
 
     public BigDecimal getLanceEmbutidoMaximo() {
         return lanceEmbutidoMaximo;
+    }
+
+    public Parceiro getAdministradora() {
+        return administradora;
+    }
+
+    public void setAdministradora(Parceiro administradora) {
+        this.administradora = administradora;
     }
 }

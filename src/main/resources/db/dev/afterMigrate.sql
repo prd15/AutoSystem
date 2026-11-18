@@ -217,29 +217,49 @@ BEGIN
 
     END IF;
 
+    -- Bancos parceiros (V18), com nomes ficticios: quem financia e o banco, e o contrato aponta para ele.
+    IF NOT EXISTS (SELECT 1 FROM parceiros WHERE tipo = 'banco') THEN
+
+        INSERT INTO parceiros (nome, tipo, cnpj, ativo) VALUES
+            ('Banco Horizonte',  'banco', '11222333000181', TRUE),
+            ('Banco Aurora',     'banco', NULL,             TRUE),
+            ('Banco Serra Azul', 'banco', NULL,             TRUE),
+            ('Banco Antigo',     'banco', NULL,             FALSE);
+
+    END IF;
+
     -- Financiamentos (card C3): os 3 contratos do seed do front (store.ts), com parcela e total
     -- calculados pela Tabela Price como o servidor faz (parcela com 2 casas; total = parcela × n).
+    -- Acompanhados ate a 1a parcela (V18): um aguardando, um com a 1a parcela vencida (em atraso) e um com
+    -- a 1a parcela ja paga.
     IF NOT EXISTS (SELECT 1 FROM financiamentos) THEN
 
         INSERT INTO financiamentos
-            (cliente_id, veiculo_id, vendedor_id, banco, valor_veiculo, entrada, valor_financiado,
-             parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, parcelas_pagas, status)
-        SELECT c.id, v.id, f.id, d.banco, d.valor, d.entrada, d.valor - d.entrada,
+            (cliente_id, veiculo_id, vendedor_id, banco_id, valor_veiculo, entrada, valor_financiado,
+             parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status, primeira_parcela_paga_em,
+             desconto_primeira_parcela, primeira_parcela_desconto)
+        SELECT c.id, v.id, f.id, b.id, d.valor, d.entrada, d.valor - d.entrada,
                d.parcelas, d.taxa, p.parcela, ROUND(p.parcela * d.parcelas, 2),
-               d.inicio, d.pagas, 'ativo'
+               d.inicio, d.status, d.paga_em,
+               -- Os que aguardam a 1a parcela nascem com o desconto das Configuracoes; o ja pago e historico (0%).
+               CASE WHEN d.paga_em IS NULL THEN cfg.desconto_primeira_parcela_financiamento ELSE 0 END,
+               CASE WHEN d.paga_em IS NULL THEN NULL ELSE 0 END
         FROM (VALUES
-            ('52998224725', 'SDF4J77', 'Patrícia Gomes', 'Itaú',            109500.00, 25000.00, 48, 0.0189,
-             date_trunc('month', CURRENT_DATE)::date + 4, 1),
-            ('12345678909', 'HJK2Q45', 'Beatriz Ramos',  'Banco do Brasil', 101900.00, 30000.00, 36, 0.0175,
-             (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 9, 3),
-            ('16899535009', 'GTR3E18', 'Alan Ferreira',  'BV Financeira',    51000.00, 11000.00, 24, 0.0210,
-             (date_trunc('month', CURRENT_DATE) - interval '1 month')::date + 14, 1)
-        ) AS d(cpf, placa, vendedor, banco, valor, entrada, parcelas, taxa, inicio, pagas)
+            ('52998224725', 'SDF4J77', 'Patrícia Gomes', 'Banco Horizonte',  109500.00, 25000.00, 48, 0.0189,
+             CURRENT_DATE + 20, 'aguardando_primeira_parcela', NULL::date),
+            ('12345678909', 'HJK2Q45', 'Beatriz Ramos',  'Banco Aurora',     101900.00, 30000.00, 36, 0.0175,
+             (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 9, 'primeira_parcela_paga',
+             (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 7),
+            ('16899535009', 'GTR3E18', 'Alan Ferreira',  'Banco Serra Azul',  51000.00, 11000.00, 24, 0.0210,
+             CURRENT_DATE - 5, 'aguardando_primeira_parcela', NULL::date)
+        ) AS d(cpf, placa, vendedor, banco, valor, entrada, parcelas, taxa, inicio, status, paga_em)
         CROSS JOIN LATERAL (
             SELECT ROUND((d.valor - d.entrada) * d.taxa / (1 - POWER(1 + d.taxa, -d.parcelas)), 2) AS parcela
         ) p
         JOIN clientes c ON c.cpf = d.cpf
         JOIN veiculos v ON v.placa = d.placa
+        JOIN parceiros b ON b.tipo = 'banco' AND b.nome = d.banco
+        CROSS JOIN (SELECT desconto_primeira_parcela_financiamento FROM configuracoes ORDER BY id LIMIT 1) cfg
         LEFT JOIN funcionarios f ON f.nome = d.vendedor;
 
         -- As tres vendas do seed pagas por financiamento (as mesmas cuja entrada no caixa tem forma
@@ -252,27 +272,52 @@ BEGIN
 
     END IF;
 
-    -- Consorcios (card C4): as 2 cotas do seed do front (store.ts). No front o codigo do grupo esta
-    -- deslocado (carta de 120 mil no GRP-2026-01, cujo limite e 80 mil, com a taxa do GRP-2026-02);
-    -- aqui cada cota fica no grupo cujo limite e taxas batem com os valores, que sao mantidos.
-    -- Taxas copiadas do grupo e total/parcela como calcularPlanoConsorcio.
+    -- Administradoras parceiras (V18), com nomes ficticios, donas dos grupos de consorcio: Aurora com os
+    -- grupos ate R$ 160 mil e Rota com os maiores. So vincula grupo que ainda nao tem administradora.
+    IF NOT EXISTS (SELECT 1 FROM parceiros WHERE tipo = 'administradora') THEN
+
+        INSERT INTO parceiros (nome, tipo, cnpj, ativo) VALUES
+            ('Consórcio Aurora', 'administradora', '22333444000105', TRUE),
+            ('Rota Consórcios',  'administradora', NULL,             TRUE),
+            ('Consórcio Antigo', 'administradora', NULL,             FALSE);
+
+    END IF;
+    UPDATE consorcio_grupos g
+       SET administradora_id = p.id
+      FROM parceiros p
+     WHERE g.administradora_id IS NULL
+       AND p.tipo = 'administradora'
+       AND p.nome = CASE WHEN g.codigo IN ('GRP-2026-04', 'GRP-2026-05') THEN 'Rota Consórcios'
+                         ELSE 'Consórcio Aurora' END;
+
+    -- Consorcios (card C4): as 2 cotas do seed do front (store.ts) e uma aguardando a 1a parcela (V18). No
+    -- front o codigo do grupo esta deslocado (carta de 120 mil no GRP-2026-01, cujo limite e 80 mil, com a
+    -- taxa do GRP-2026-02); aqui cada cota fica no grupo cujo limite e taxas batem com os valores, que sao
+    -- mantidos. Taxas copiadas do grupo e total/parcela como calcularPlanoConsorcio; a administradora e a do
+    -- grupo.
     IF NOT EXISTS (SELECT 1 FROM consorcios) THEN
 
         INSERT INTO consorcios
-            (numero_cota, cliente_id, vendedor_id, administradora, grupo, valor_carta,
+            (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
              taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-             data_adesao, status, tipo_lance, valor_lance, veiculo_id)
-        SELECT d.cota, c.id, f.id, 'AutoSystem Consórcios', g.codigo, d.carta,
+             data_adesao, vencimento_primeira_parcela, primeira_parcela_paga_em, status, tipo_lance, valor_lance,
+             veiculo_id, desconto_primeira_parcela, primeira_parcela_desconto)
+        SELECT d.cota, c.id, f.id, g.administradora_id, g.codigo, d.carta,
                g.taxa_administracao, g.fundo_reserva, g.seguro, t.total, d.parcelas,
                ROUND(t.total / d.parcelas, 2),
-               d.adesao, d.status, d.tipo_lance, d.lance, v.id
+               d.adesao, d.adesao + 5, d.paga_em, d.status, d.tipo_lance, d.lance, v.id,
+               CASE WHEN d.paga_em IS NULL THEN cfg.desconto_primeira_parcela_consorcio ELSE 0 END,
+               CASE WHEN d.paga_em IS NULL THEN NULL ELSE 0 END
         FROM (VALUES
             (18427, '98765432100', 'Beatriz Ramos',  'GRP-2026-02', 120000.00,  80, CURRENT_DATE - 24,
-             'ativo',       'sem_lance', NULL::numeric, NULL::varchar),
+             CURRENT_DATE - 21, 'ativo',                       'sem_lance', NULL::numeric, NULL::varchar),
             (57361, '11144477735', 'Patrícia Gomes', 'GRP-2026-03', 150000.00, 100, CURRENT_DATE - 47,
-             'contemplado', 'livre',     30000.00,      'ASD7P83')
-        ) AS d(cota, cpf, vendedor, grupo, carta, parcelas, adesao, status, tipo_lance, lance, placa)
+             CURRENT_DATE - 44, 'contemplado',                 'livre',     30000.00,      'ASD7P83'),
+            (30518, '52998224725', 'Caio Monteiro',  'GRP-2026-01',  70000.00,  60, CURRENT_DATE - 2,
+             NULL::date,        'aguardando_primeira_parcela', 'sem_lance', NULL::numeric, NULL::varchar)
+        ) AS d(cota, cpf, vendedor, grupo, carta, parcelas, adesao, paga_em, status, tipo_lance, lance, placa)
         JOIN consorcio_grupos g ON g.codigo = d.grupo
+        CROSS JOIN (SELECT desconto_primeira_parcela_consorcio FROM configuracoes ORDER BY id LIMIT 1) cfg
         CROSS JOIN LATERAL (
             SELECT ROUND(d.carta * (1 + (g.taxa_administracao + g.fundo_reserva + g.seguro) / 100), 2) AS total
         ) t

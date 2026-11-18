@@ -14,14 +14,14 @@ import java.util.Set;
 public interface ConsorcioRepository extends JpaRepository<Consorcio, Long> {
 
     // @EntityGraph traz cliente, vendedor e grupo na mesma consulta (sem N+1 na listagem).
-    @EntityGraph(attributePaths = {"cliente", "vendedor", "grupo", "veiculo"})
+    @EntityGraph(attributePaths = {"cliente", "vendedor", "grupo", "veiculo", "administradora"})
     List<Consorcio> findAllByOrderByDataAdesaoDescIdDesc();
 
     // Filtra-vendedor por vinculo (vendedor.id), como em vendas e financiamentos.
-    @EntityGraph(attributePaths = {"cliente", "vendedor", "grupo", "veiculo"})
+    @EntityGraph(attributePaths = {"cliente", "vendedor", "grupo", "veiculo", "administradora"})
     List<Consorcio> findByVendedorIdOrderByDataAdesaoDescIdDesc(Long vendedorId);
 
-    @EntityGraph(attributePaths = {"cliente", "vendedor", "grupo", "veiculo"})
+    @EntityGraph(attributePaths = {"cliente", "vendedor", "grupo", "veiculo", "administradora"})
     Optional<Consorcio> findById(Long id);
 
     // Números já usados, para sortear uma cota livre de uma vez (store.gerarNumeroCota).

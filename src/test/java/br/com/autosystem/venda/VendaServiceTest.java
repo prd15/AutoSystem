@@ -22,6 +22,7 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.indicador.IndicadorService;
+import br.com.autosystem.parceiro.Parceiro;
 import br.com.autosystem.reserva.Reserva;
 import br.com.autosystem.reserva.ReservaService;
 import br.com.autosystem.reserva.StatusReserva;
@@ -147,6 +148,8 @@ class VendaServiceTest {
         f.setCliente(cliente());
         f.setVeiculo(v);
         f.setValorVeiculo(new BigDecimal(valorDaVenda));
+        f.setBanco(new Parceiro());
+        f.setValorParcela(new BigDecimal("2000.00"));
         f.setStatus(StatusFinanciamento.APROVADO);
         when(financiamentoRepository.travarPorId(5L)).thenReturn(Optional.of(f));
         return f;
@@ -356,7 +359,7 @@ class VendaServiceTest {
         var resp = service.registrar(req("100000.00", FormaPagamentoVenda.FINANCIAMENTO)).venda().resumo();
 
         assertThat(f.getVendedor()).isSameAs(alan);
-        assertThat(f.getStatus()).isEqualTo(StatusFinanciamento.ATIVO);
+        assertThat(f.getStatus()).isEqualTo(StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA);
         assertThat(resp.formaPagamento()).isEqualTo(FormaPagamentoVenda.FINANCIAMENTO);
         assertThat(resp.financiamentoId()).isEqualTo(5L);
         ArgumentCaptor<VendaNoCaixa> caixa = ArgumentCaptor.forClass(VendaNoCaixa.class);

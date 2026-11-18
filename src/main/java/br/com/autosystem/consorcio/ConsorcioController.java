@@ -2,9 +2,11 @@ package br.com.autosystem.consorcio;
 
 import br.com.autosystem.commons.security.EscopoVendedor;
 import br.com.autosystem.commons.security.UsuarioPrincipal;
+import br.com.autosystem.consorcio.dto.AdministradoraDoGrupoRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioResponse;
 import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
+import br.com.autosystem.consorcio.dto.PrimeiraParcelaDaCotaRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,9 +43,18 @@ public class ConsorcioController {
         return service.grupos();
     }
 
+    // So admin (SegurancaConfig): o grupo passa a pertencer a uma administradora parceira ativa.
+    @PutMapping("/grupos/{codigo}/administradora")
+    public GrupoConsorcioResponse vincularAdministradora(@PathVariable("codigo") String codigo,
+                                                         @Valid @RequestBody AdministradoraDoGrupoRequest request) {
+        return service.vincularAdministradora(codigo, request.administradoraId());
+    }
+
+    // em_atraso (opcional): true traz so as cotas com a 1a parcela vencida e nao confirmada.
     @GetMapping
-    public List<ConsorcioResponse> listar(@AuthenticationPrincipal UsuarioPrincipal principal) {
-        return service.listar(escopoVendedor.escopo(principal));
+    public List<ConsorcioResponse> listar(@AuthenticationPrincipal UsuarioPrincipal principal,
+                                          @RequestParam(name = "em_atraso", required = false) Boolean emAtraso) {
+        return service.listar(escopoVendedor.escopo(principal), emAtraso);
     }
 
     @PostMapping
@@ -55,6 +67,13 @@ public class ConsorcioController {
     public ConsorcioResponse atualizar(@AuthenticationPrincipal UsuarioPrincipal principal,
                                        @PathVariable("id") Long id, @Valid @RequestBody ConsorcioRequest request) {
         return service.atualizar(id, request, escopoVendedor.escopo(principal));
+    }
+
+    // Confirma a 1a parcela (admin e gerente): a cota passa a ativa e depois so muda para contemplada.
+    @PostMapping("/{id}/primeira-parcela")
+    public ConsorcioResponse confirmarPrimeiraParcela(@PathVariable("id") Long id,
+                                                      @Valid @RequestBody PrimeiraParcelaDaCotaRequest request) {
+        return service.confirmarPrimeiraParcela(id, request.dataPagamento());
     }
 
     @DeleteMapping("/{id}")

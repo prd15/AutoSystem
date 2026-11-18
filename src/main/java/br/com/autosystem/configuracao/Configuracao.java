@@ -71,6 +71,12 @@ public class Configuracao extends BaseEntity {
     @Column(name = "prazo_reserva_dias", nullable = false)
     private Integer prazoReservaDias;
 
+    @Column(name = "desconto_primeira_parcela_financiamento", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descontoPrimeiraParcelaFinanciamento;
+
+    @Column(name = "desconto_primeira_parcela_consorcio", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descontoPrimeiraParcelaConsorcio;
+
     public Long getId() {
         return id;
     }
@@ -209,5 +215,21 @@ public class Configuracao extends BaseEntity {
 
     public void setPrazoReservaDias(Integer prazoReservaDias) {
         this.prazoReservaDias = prazoReservaDias;
+    }
+
+    public BigDecimal getDescontoPrimeiraParcelaFinanciamento() {
+        return descontoPrimeiraParcelaFinanciamento;
+    }
+
+    public void setDescontoPrimeiraParcelaFinanciamento(BigDecimal descontoPrimeiraParcelaFinanciamento) {
+        this.descontoPrimeiraParcelaFinanciamento = descontoPrimeiraParcelaFinanciamento;
+    }
+
+    public BigDecimal getDescontoPrimeiraParcelaConsorcio() {
+        return descontoPrimeiraParcelaConsorcio;
+    }
+
+    public void setDescontoPrimeiraParcelaConsorcio(BigDecimal descontoPrimeiraParcelaConsorcio) {
+        this.descontoPrimeiraParcelaConsorcio = descontoPrimeiraParcelaConsorcio;
     }
 }

@@ -25,12 +25,15 @@ public record ConfiguracaoResponse(
                             Integer prazoReservaDias) {
     }
 
-    public record Financeiro(Integer diaPagamentoComissao, Integer prazoPrimeiraParcela) {
+    // desconto_primeira_parcela: % de desconto na 1a parcela do financiamento, custeado pela loja.
+    public record Financeiro(Integer diaPagamentoComissao, Integer prazoPrimeiraParcela,
+                             BigDecimal descontoPrimeiraParcela) {
     }
 
     // Lances do consorcio, em % da carta: faixa do lance fixo e teto do embutido.
+    // desconto_primeira_parcela: % de desconto na 1a parcela da cota, custeado pela loja.
     public record Consorcio(BigDecimal lanceFixoMinimo, BigDecimal lanceFixoMaximo,
-                            BigDecimal lanceEmbutidoMaximo) {
+                            BigDecimal lanceEmbutidoMaximo, BigDecimal descontoPrimeiraParcela) {
     }
 
     public static ConfiguracaoResponse from(Configuracao c) {
@@ -39,7 +42,9 @@ public record ConfiguracaoResponse(
                         c.getCidade(), c.getUf()),
                 new Comercial(c.getComissaoPadrao(), c.getLimiteDesconto(), c.getComissaoMaxima(),
                         c.getVendaDiasRetroativos(), c.getVendaAcrescimoMaximo(), c.getPrazoReservaDias()),
-                new Financeiro(c.getDiaPagamentoComissao(), c.getPrazoPrimeiraParcela()),
-                new Consorcio(c.getLanceFixoMinimo(), c.getLanceFixoMaximo(), c.getLanceEmbutidoMaximo()));
+                new Financeiro(c.getDiaPagamentoComissao(), c.getPrazoPrimeiraParcela(),
+                        c.getDescontoPrimeiraParcelaFinanciamento()),
+                new Consorcio(c.getLanceFixoMinimo(), c.getLanceFixoMaximo(), c.getLanceEmbutidoMaximo(),
+                        c.getDescontoPrimeiraParcelaConsorcio()));
     }
 }

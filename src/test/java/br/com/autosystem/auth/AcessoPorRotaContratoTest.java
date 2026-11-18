@@ -83,9 +83,11 @@ class AcessoPorRotaContratoTest extends IntegracaoTest {
                 new Rota(PUT, "/api/configuracoes", SO_ADMIN),
 
                 new Rota(GET, "/api/consorcios/grupos", TODOS),
+                new Rota(PUT, "/api/consorcios/grupos/{codigo}/administradora", SO_ADMIN),
                 new Rota(GET, "/api/consorcios", TODOS),
                 new Rota(POST, "/api/consorcios", TODOS),
                 new Rota(PUT, "/api/consorcios/{id}", TODOS),
+                new Rota(POST, "/api/consorcios/{id}/primeira-parcela", GESTAO),
                 new Rota(DELETE, "/api/consorcios/{id}", GESTAO),
 
                 new Rota(GET, "/api/comissoes", GESTAO),
@@ -104,7 +106,7 @@ class AcessoPorRotaContratoTest extends IntegracaoTest {
                 new Rota(GET, "/api/financiamentos", TODOS),
                 new Rota(POST, "/api/financiamentos", TODOS),
                 new Rota(POST, "/api/financiamentos/simular", TODOS),
-                new Rota(PATCH, "/api/financiamentos/{id}/parcela", GESTAO),
+                new Rota(POST, "/api/financiamentos/{id}/primeira-parcela", GESTAO),
                 new Rota(PATCH, "/api/financiamentos/{id}/status", GESTAO),
 
                 new Rota(GET, "/api/funcionarios", GESTAO),
@@ -114,6 +116,11 @@ class AcessoPorRotaContratoTest extends IntegracaoTest {
                 new Rota(POST, "/api/funcionarios/{id}/acesso", GESTAO),
                 new Rota(PUT, "/api/funcionarios/{id}/acesso", GESTAO),
                 new Rota(PUT, "/api/funcionarios/{id}/acesso/senha", GESTAO),
+
+                new Rota(GET, "/api/parceiros", TODOS),
+                new Rota(GET, "/api/parceiros/{id}", TODOS),
+                new Rota(POST, "/api/parceiros", SO_ADMIN),
+                new Rota(PUT, "/api/parceiros/{id}", SO_ADMIN),
 
                 new Rota(GET, "/api/indicadores", TODOS),
                 new Rota(GET, "/api/indicadores/faturamento-mensal", TODOS),

@@ -66,21 +66,21 @@ class VendaCompletaContratoTest extends IntegracaoTest {
 
     private Long financiamento(Long clienteId, Long veiculoId, Long vendedorId, String status) {
         return jdbc.queryForObject("""
-                INSERT INTO financiamentos (cliente_id, veiculo_id, vendedor_id, banco, valor_veiculo, entrada,
+                INSERT INTO financiamentos (cliente_id, veiculo_id, vendedor_id, banco_id, valor_veiculo, entrada,
                     valor_financiado, parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
-                VALUES (?, ?, ?, 'Itaú', 100000.00, 20000.00, 80000.00, 48, 0.018900, 2390.00, 114720.00,
+                VALUES (?, ?, ?, ?, 100000.00, 20000.00, 80000.00, 48, 0.018900, 2390.00, 114720.00,
                     DATE '2026-10-05', ?) RETURNING id""",
-                Long.class, clienteId, veiculoId, vendedorId, status);
+                Long.class, clienteId, veiculoId, vendedorId, bancoParceiro(), status);
     }
 
     private Long consorcio(Long clienteId, String carta, String status, Long veiculoId) {
         return jdbc.queryForObject("""
-                INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora, grupo, valor_carta,
+                INSERT INTO consorcios (numero_cota, cliente_id, vendedor_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, veiculo_id)
-                VALUES (?, ?, NULL, 'AutoSystem Consórcios', 'GRP-2026-03', ?,
-                    18.00, 2.00, 0.00, 150000.00, 100, 1500.00, DATE '2026-01-10', ?, ?) RETURNING id""",
-                Long.class, proximaCota++, clienteId, new BigDecimal(carta), status, veiculoId);
+                    data_adesao, vencimento_primeira_parcela, status, veiculo_id)
+                VALUES (?, ?, NULL, ?, 'GRP-2026-03', ?,
+                    18.00, 2.00, 0.00, 150000.00, 100, 1500.00, DATE '2026-01-10', DATE '2026-01-10', ?, ?) RETURNING id""",
+                Long.class, proximaCota++, clienteId, administradoraNosGrupos(), new BigDecimal(carta), status, veiculoId);
     }
 
     private String corpo(Long veiculoId, String clienteJson, String valor, String forma, Long financiamentoId,
@@ -340,13 +340,13 @@ class VendaCompletaContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.venda.forma_pagamento").value("financiamento"))
                 .andExpect(jsonPath("$.venda.financiamento_id").value(contrato))
                 .andExpect(jsonPath("$.venda.financiamento.id").value(contrato))
-                .andExpect(jsonPath("$.venda.financiamento.status").value("ativo"))
+                .andExpect(jsonPath("$.venda.financiamento.status").value("aguardando_primeira_parcela"))
                 .andExpect(jsonPath("$.venda.financiamento.vendedor").value("Alan Ferreira"))
-                .andExpect(jsonPath("$.venda.financiamento.banco").value("Itaú"))
+                .andExpect(jsonPath("$.venda.financiamento.banco").value("Banco Parceiro"))
                 .andExpect(jsonPath("$.venda.consorcio").value(nullValue()));
 
         Map<String, Object> f = jdbc.queryForMap("SELECT status, vendedor_id FROM financiamentos WHERE id = ?", contrato);
-        assertThat(f).containsEntry("status", "ativo").containsEntry("vendedor_id", alan);
+        assertThat(f).containsEntry("status", "aguardando_primeira_parcela").containsEntry("vendedor_id", alan);
         assertThat(jdbc.queryForObject("SELECT forma FROM lancamentos WHERE categoria = 'venda'", String.class))
                 .isEqualTo("financiamento");
     }
@@ -413,7 +413,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
         vender(corpo(nivus, clienteId(marina), "100000.00", "financiamento", contrato, null))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.financiamento_id")
-                        .value("O financiamento precisa estar aprovado ou ativo para concluir a venda."));
+                        .value("O financiamento precisa estar aprovado ou aguardando a 1ª parcela para concluir a venda."));
     }
 
     // O contrato existente financia o valor negociado, como na venda com financiamento novo: contrato
@@ -431,7 +431,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
 
     @Test
     void financiamento_comConsorcioJunto_422() throws Exception {
-        Long contrato = financiamento(marina, nivus, alan, "ativo");
+        Long contrato = financiamento(marina, nivus, alan, "aguardando_primeira_parcela");
         Long cota = consorcio(marina, "150000.00", "contemplado", null);
 
         vender(corpo(nivus, clienteId(marina), "100000.00", "financiamento", contrato, cota))
@@ -561,7 +561,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
     @Test
     void consorcio_comFinanciamentoJunto_422() throws Exception {
         Long cota = consorcio(marina, "150000.00", "contemplado", null);
-        Long contrato = financiamento(marina, nivus, alan, "ativo");
+        Long contrato = financiamento(marina, nivus, alan, "aguardando_primeira_parcela");
 
         vender(corpo(nivus, clienteId(marina), "100000.00", "consorcio", contrato, cota))
                 .andExpect(status().isUnprocessableEntity())
@@ -594,7 +594,7 @@ class VendaCompletaContratoTest extends IntegracaoTest {
 
     @Test
     void get_listaEDetalhe_trazemFormaEVinculos_eSoODetalheTrazOContrato() throws Exception {
-        Long contrato = financiamento(marina, nivus, alan, "ativo");
+        Long contrato = financiamento(marina, nivus, alan, "aguardando_primeira_parcela");
         String resp = vender(corpo(nivus, clienteId(marina), "100000.00", "financiamento", contrato, null))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         long vendaId = ((Number) JsonPath.read(resp, "$.venda.id")).longValue();

@@ -49,17 +49,17 @@ class RelatorioServiceIntegrationTest extends IntegracaoTest {
         Long veiculo = veiculo("vendido", valor);
         Long cliente = cliente();
         Long financiamento = "financiamento".equals(forma) ? jdbc.queryForObject("""
-                INSERT INTO financiamentos (cliente_id, veiculo_id, banco, valor_veiculo, entrada, valor_financiado,
+                INSERT INTO financiamentos (cliente_id, veiculo_id, banco_id, valor_veiculo, entrada, valor_financiado,
                     parcelas, taxa_mensal, valor_parcela, valor_total_financiamento, inicio, status)
-                VALUES (?, ?, 'Banco', CAST(? AS numeric), 0, CAST(? AS numeric), 12, 0.01, 1, 12, ?, 'ativo')
-                RETURNING id""", Long.class, cliente, veiculo, valor, valor, data) : null;
+                VALUES (?, ?, ?, CAST(? AS numeric), 0, CAST(? AS numeric), 12, 0.01, 1, 12, ?, 'aguardando_primeira_parcela')
+                RETURNING id""", Long.class, cliente, veiculo, bancoParceiro(), valor, valor, data) : null;
         Long consorcio = "consorcio".equals(forma) ? jdbc.queryForObject("""
-                INSERT INTO consorcios (numero_cota, cliente_id, administradora, grupo, valor_carta,
+                INSERT INTO consorcios (numero_cota, cliente_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, veiculo_id)
-                VALUES (10000 + CAST(? AS integer), ?, 'Adm', 'GRP-2026-05', 300000, 20, 2, 0, 366000, 120, 3050,
-                        ?, 'encerrado', ?)
-                RETURNING id""", Long.class, veiculo, cliente, data, veiculo) : null;
+                    data_adesao, vencimento_primeira_parcela, status, veiculo_id)
+                VALUES (10000 + CAST(? AS integer), ?, ?, 'GRP-2026-05', 300000, 20, 2, 0, 366000, 120, 3050,
+                        ?, ?, 'encerrado', ?)
+                RETURNING id""", Long.class, veiculo, cliente, administradoraNosGrupos(), data, data, veiculo) : null;
         jdbc.update("""
                 INSERT INTO vendas (veiculo_id, cliente_id, vendedor_id, valor_venda, data_venda,
                     forma_pagamento, financiamento_id, consorcio_id)

@@ -6,13 +6,12 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 // Corpo de POST/PUT /api/consorcios (consorcio-sheet.tsx). Taxas, total e parcela NÃO vêm do
-// cliente: vêm do grupo e são calculadas no servidor. vendedor: nome (admin/gerente; o vendedor
+// cliente: vêm do grupo e são calculadas no servidor. A administradora também vem do grupo (V18). vendedor: nome (admin/gerente; o vendedor
 // logado é sempre ele mesmo). tipo_lance ausente = sem_lance. Regras entre campos (limite do grupo,
 // parcelas válidas, lance obrigatório com lance) ficam no service, com as mensagens do front.
 public record ConsorcioRequest(
@@ -22,9 +21,6 @@ public record ConsorcioRequest(
 
         String vendedor,
 
-        @NotBlank(message = "Informe a administradora.")
-        @Size(max = 80, message = "A administradora deve ter no máximo 80 caracteres")
-        String administradora,
 
         @NotBlank(message = "Selecione um grupo de consórcio.")
         String grupo,
@@ -39,6 +35,10 @@ public record ConsorcioRequest(
 
         @NotNull(message = "Informe a data de adesão.")
         LocalDate dataAdesao,
+
+        // Vencimento da 1a parcela (V18): opcional; ausente no cadastro = a data de adesao, na edicao mantem.
+        // Entre a adesao e o prazo da 1a parcela das Configuracoes.
+        LocalDate vencimentoPrimeiraParcela,
 
         StatusConsorcio status,
 

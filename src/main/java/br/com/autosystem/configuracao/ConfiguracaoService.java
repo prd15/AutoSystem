@@ -60,6 +60,10 @@ public class ConfiguracaoService {
 
         c.setDiaPagamentoComissao(req.financeiro().diaPagamentoComissao());
         c.setPrazoPrimeiraParcela(req.financeiro().prazoPrimeiraParcela());
+        if (req.financeiro().descontoPrimeiraParcela() != null) {
+            c.setDescontoPrimeiraParcelaFinanciamento(
+                    req.financeiro().descontoPrimeiraParcela().setScale(2, RoundingMode.HALF_UP));
+        }
 
         var consorcio = req.consorcio();
         if (consorcio != null) {
@@ -71,6 +75,9 @@ public class ConfiguracaoService {
             }
             if (consorcio.lanceEmbutidoMaximo() != null) {
                 c.setLanceEmbutidoMaximo(consorcio.lanceEmbutidoMaximo().setScale(2, RoundingMode.HALF_UP));
+            }
+            if (consorcio.descontoPrimeiraParcela() != null) {
+                c.setDescontoPrimeiraParcelaConsorcio(consorcio.descontoPrimeiraParcela().setScale(2, RoundingMode.HALF_UP));
             }
         }
         if (c.getLanceFixoMinimo().compareTo(c.getLanceFixoMaximo()) > 0) {
@@ -117,6 +124,18 @@ public class ConfiguracaoService {
     @Transactional(readOnly = true)
     public int prazoReservaDias() {
         return carregar().getPrazoReservaDias();
+    }
+
+    // Desconto da 1a parcela (em %) com que um contrato de financiamento nasce (FinanciamentoService).
+    @Transactional(readOnly = true)
+    public BigDecimal descontoPrimeiraParcelaFinanciamento() {
+        return carregar().getDescontoPrimeiraParcelaFinanciamento();
+    }
+
+    // Desconto da 1a parcela (em %) com que uma cota de consorcio nasce (ConsorcioService).
+    @Transactional(readOnly = true)
+    public BigDecimal descontoPrimeiraParcelaConsorcio() {
+        return carregar().getDescontoPrimeiraParcelaConsorcio();
     }
 
     // Limites das decisoes do P.O., lidos a cada operacao (so o admin os altera, em PUT /api/configuracoes).

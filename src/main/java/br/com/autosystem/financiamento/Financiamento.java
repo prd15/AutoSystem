@@ -3,6 +3,7 @@ package br.com.autosystem.financiamento;
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.commons.BaseEntity;
 import br.com.autosystem.funcionario.Funcionario;
+import br.com.autosystem.parceiro.Parceiro;
 import br.com.autosystem.veiculo.Veiculo;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -42,8 +43,10 @@ public class Financiamento extends BaseEntity {
     @JoinColumn(name = "vendedor_id")
     private Funcionario vendedor;
 
-    @Column(nullable = false, length = 60)
-    private String banco;
+    // Banco parceiro que financia (V18): quem paga o veiculo a loja e recebe as parcelas do cliente.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "banco_id", nullable = false)
+    private Parceiro banco;
 
     @Column(name = "valor_veiculo", nullable = false, precision = 12, scale = 2)
     private BigDecimal valorVeiculo;
@@ -71,12 +74,22 @@ public class Financiamento extends BaseEntity {
     @Column(nullable = false)
     private LocalDate inicio;
 
-    @Column(name = "parcelas_pagas", nullable = false)
-    private int parcelasPagas;
-
     @Convert(converter = StatusFinanciamentoConverter.class)
-    @Column(nullable = false, length = 12)
+    @Column(nullable = false, length = 30)
     private StatusFinanciamento status = StatusFinanciamento.EM_ANALISE;
+
+    // Dia em que o cliente pagou a 1a parcela (confirmado por admin ou gerente). Nulo antes disso e nos
+    // contratos convertidos do historico (V18).
+    @Column(name = "primeira_parcela_paga_em")
+    private LocalDate primeiraParcelaPagaEm;
+
+    // % de desconto na 1a parcela, das Configuracoes no dia da criacao (nao muda depois).
+    @Column(name = "desconto_primeira_parcela", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descontoPrimeiraParcela = BigDecimal.ZERO;
+
+    // Desconto em R$ dado na confirmacao (zero se pagou depois do vencimento); nulo antes de confirmar.
+    @Column(name = "primeira_parcela_desconto", precision = 12, scale = 2)
+    private BigDecimal primeiraParcelaDesconto;
 
     public Long getId() {
         return id;
@@ -110,11 +123,11 @@ public class Financiamento extends BaseEntity {
         this.vendedor = vendedor;
     }
 
-    public String getBanco() {
+    public Parceiro getBanco() {
         return banco;
     }
 
-    public void setBanco(String banco) {
+    public void setBanco(Parceiro banco) {
         this.banco = banco;
     }
 
@@ -182,12 +195,28 @@ public class Financiamento extends BaseEntity {
         this.inicio = inicio;
     }
 
-    public int getParcelasPagas() {
-        return parcelasPagas;
+    public BigDecimal getDescontoPrimeiraParcela() {
+        return descontoPrimeiraParcela;
     }
 
-    public void setParcelasPagas(int parcelasPagas) {
-        this.parcelasPagas = parcelasPagas;
+    public void setDescontoPrimeiraParcela(BigDecimal descontoPrimeiraParcela) {
+        this.descontoPrimeiraParcela = descontoPrimeiraParcela;
+    }
+
+    public BigDecimal getPrimeiraParcelaDesconto() {
+        return primeiraParcelaDesconto;
+    }
+
+    public void setPrimeiraParcelaDesconto(BigDecimal primeiraParcelaDesconto) {
+        this.primeiraParcelaDesconto = primeiraParcelaDesconto;
+    }
+
+    public LocalDate getPrimeiraParcelaPagaEm() {
+        return primeiraParcelaPagaEm;
+    }
+
+    public void setPrimeiraParcelaPagaEm(LocalDate primeiraParcelaPagaEm) {
+        this.primeiraParcelaPagaEm = primeiraParcelaPagaEm;
     }
 
     public StatusFinanciamento getStatus() {

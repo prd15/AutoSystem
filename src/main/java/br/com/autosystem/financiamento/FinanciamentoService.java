@@ -2,12 +2,16 @@ package br.com.autosystem.financiamento;
 
 import br.com.autosystem.cliente.Cliente;
 import br.com.autosystem.cliente.ClienteRepository;
+import br.com.autosystem.commons.Fuso;
 import br.com.autosystem.commons.exception.AcessoNegadoException;
 import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.commons.DescontoPrimeiraParcela;
 import br.com.autosystem.configuracao.ConfiguracaoService;
+import br.com.autosystem.financeiro.LancamentoService;
+import br.com.autosystem.financeiro.SubsidioNoCaixa;
 import br.com.autosystem.financiamento.dto.FinanciamentoDaVendaRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoRequest;
 import br.com.autosystem.financiamento.dto.FinanciamentoResponse;
@@ -18,6 +22,9 @@ import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.parceiro.Parceiro;
+import br.com.autosystem.parceiro.ParceiroService;
+import br.com.autosystem.parceiro.TipoParceiro;
 import br.com.autosystem.veiculo.StatusVeiculo;
 import br.com.autosystem.veiculo.Veiculo;
 import br.com.autosystem.veiculo.VeiculoRepository;
@@ -35,8 +42,9 @@ import java.util.function.Supplier;
 
 import static br.com.autosystem.commons.Dinheiro.dinheiro;
 
-// Financiamentos (card C3). Regras e mensagens do front (store.criarFinanciamento,
-// registrarParcelaPaga); parcela e total sempre calculados aqui pela Tabela Price.
+// Financiamentos (card C3). Regras e mensagens do front (store.criarFinanciamento); parcela e total sempre
+// calculados aqui pela Tabela Price. Desde a V18 o contrato e de um banco parceiro e a loja so o acompanha
+// ate a 1a parcela: nao ha mais pagamento parcela a parcela nem quitacao.
 @Service
 public class FinanciamentoService {
 
@@ -51,22 +59,28 @@ public class FinanciamentoService {
     private final VeiculoRepository veiculoRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
+    private final ParceiroService parceiroService;
+    private final LancamentoService lancamentoService;
     private final Clock clock;
 
     public FinanciamentoService(FinanciamentoRepository repository, ClienteRepository clienteRepository,
                                 VeiculoRepository veiculoRepository, FuncionarioRepository funcionarioRepository,
-                                ConfiguracaoService configuracaoService, Clock clock) {
+                                ConfiguracaoService configuracaoService, ParceiroService parceiroService,
+                                LancamentoService lancamentoService, Clock clock) {
         this.repository = repository;
         this.clienteRepository = clienteRepository;
         this.veiculoRepository = veiculoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
+        this.parceiroService = parceiroService;
+        this.lancamentoService = lancamentoService;
         this.clock = clock;
     }
 
-    // Vendedor logado vê só os próprios contratos (por vendedor_id); admin/gerente veem todos.
+    // Vendedor logado vê só os próprios contratos (por vendedor_id); admin/gerente veem todos. emAtraso
+    // (opcional) filtra pela 1a parcela vencida e nao confirmada.
     @Transactional(readOnly = true)
-    public List<FinanciamentoResponse> listar(EscopoVendas escopo) {
+    public List<FinanciamentoResponse> listar(EscopoVendas escopo, Boolean emAtraso) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         List<Financiamento> contratos;
         if (alvo.irrestrito()) {
@@ -76,7 +90,11 @@ public class FinanciamentoService {
         } else {
             contratos = repository.findByVendedorIdOrderByInicioDescIdDesc(alvo.funcionarioId());
         }
-        return contratos.stream().map(FinanciamentoResponse::from).toList();
+        LocalDate hoje = LocalDate.now(clock);
+        return contratos.stream()
+                .map(f -> FinanciamentoResponse.from(f, hoje))
+                .filter(r -> emAtraso == null || r.emAtraso() == emAtraso)
+                .toList();
     }
 
     @Transactional
@@ -92,8 +110,10 @@ public class FinanciamentoService {
         validarPrimeiraParcela("", req.inicio());
         StatusFinanciamento status = req.status() != null ? req.status() : StatusFinanciamento.EM_ANALISE;
         if (!StatusFinanciamento.INICIAIS.contains(status)) {
-            throw new ValidacaoException("status", "A situação inicial deve ser em análise, aprovado ou ativo.");
+            throw new ValidacaoException("status",
+                    "A situação inicial deve ser em análise, aprovado ou aguardando a 1ª parcela.");
         }
+        Parceiro banco = parceiroService.parceiroAtivo(req.bancoId(), TipoParceiro.BANCO, "banco_id");
 
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
@@ -106,14 +126,15 @@ public class FinanciamentoService {
         }
         exigirVeiculoSemFinanciamento(veiculo);
 
-        Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), req.banco(), req.valorVeiculo(),
+        Financiamento f = novoContrato(cliente, veiculo, vendedorDo(req, alvo), banco, req.valorVeiculo(),
                 req.entrada(), dinheiro(req.valorFinanciado()), req.parcelas(), req.taxaMensal(), req.inicio());
         f.setStatus(status);
-        return FinanciamentoResponse.from(repository.save(f));
+        f.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaFinanciamento());
+        return FinanciamentoResponse.from(repository.save(f), LocalDate.now(clock));
     }
 
     // Contrato criado junto com a venda (store.registrarVendaComNovoFinanciamento): mesmas regras do
-    // cadastro, mais valor do veículo = valor da venda; financiado = valor − entrada e status ativo.
+    // cadastro, mais valor do veículo = valor da venda; financiado = valor − entrada e aguardando a 1a parcela.
     // Roda dentro da transação da venda, então se a venda falhar depois daqui o contrato também é
     // desfeito. O cliente só é obtido (e, se for novo, criado) depois que todas as regras passaram.
     // Erros de campo vêm prefixados com "financiamento.", que é onde o campo está no corpo da venda.
@@ -123,12 +144,14 @@ public class FinanciamentoService {
         validarValores("financiamento.", req.valorVeiculo(), valorVenda, req.entrada(), null, req.parcelas(),
                 req.taxaMensal());
         validarPrimeiraParcela("financiamento.", req.inicio());
+        Parceiro banco = parceiroService.parceiroAtivo(req.bancoId(), TipoParceiro.BANCO, "financiamento.banco_id");
         exigirVeiculoSemFinanciamento(veiculo);
 
         BigDecimal financiado = dinheiro(req.valorVeiculo()).subtract(dinheiro(req.entrada()));
-        Financiamento f = novoContrato(cliente.get(), veiculo, vendedor, req.banco(), req.valorVeiculo(), req.entrada(),
+        Financiamento f = novoContrato(cliente.get(), veiculo, vendedor, banco, req.valorVeiculo(), req.entrada(),
                 financiado, req.parcelas(), req.taxaMensal(), req.inicio());
-        f.setStatus(StatusFinanciamento.ATIVO);
+        f.setStatus(StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA);
+        f.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaFinanciamento());
         return repository.save(f);
     }
 
@@ -153,14 +176,14 @@ public class FinanciamentoService {
     }
 
     // Parcela e total sempre pela Tabela Price, a partir do financiado já arredondado.
-    private static Financiamento novoContrato(Cliente cliente, Veiculo veiculo, Funcionario vendedor, String banco,
+    private static Financiamento novoContrato(Cliente cliente, Veiculo veiculo, Funcionario vendedor, Parceiro banco,
                                               BigDecimal valorVeiculo, BigDecimal entrada, BigDecimal financiado,
                                               int parcelas, BigDecimal taxa, LocalDate inicio) {
         Financiamento f = new Financiamento();
         f.setCliente(cliente);
         f.setVeiculo(veiculo);
         f.setVendedor(vendedor);
-        f.setBanco(banco.trim());
+        f.setBanco(banco);
         f.setValorVeiculo(dinheiro(valorVeiculo));
         f.setEntrada(dinheiro(entrada));
         f.setValorFinanciado(financiado);
@@ -170,56 +193,80 @@ public class FinanciamentoService {
         f.setValorParcela(parcela);
         f.setValorTotalFinanciamento(TabelaPrice.totalDoContrato(parcela, f.getParcelas()));
         f.setInicio(inicio);
-        f.setParcelasPagas(0);
         return f;
     }
 
-    // store.registrarParcelaPaga: +1 parcela; na última o contrato fica quitado, senão ativo.
-    @Transactional
-    public FinanciamentoResponse registrarParcela(Long id) {
-        Financiamento f = travar(id);
-        if (f.getStatus().isFinal() || f.getParcelasPagas() >= f.getParcelas()) {
-            throw new BusinessException("Este contrato não aceita mais pagamento de parcelas.");
-        }
-        // Em analise ou so aprovado, o dinheiro ainda nao foi liberado: nao ha parcela a pagar. A tela
-        // ativa o contrato pelo botao "Ativar".
-        if (f.getStatus() != StatusFinanciamento.ATIVO) {
-            throw new BusinessException("Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro.");
-        }
-        int pagas = f.getParcelasPagas() + 1;
-        f.setParcelasPagas(pagas);
-        f.setStatus(pagas >= f.getParcelas() ? StatusFinanciamento.QUITADO : StatusFinanciamento.ATIVO);
-        return FinanciamentoResponse.from(repository.save(f));
-    }
-
-    // Quitado e cancelado são finais. "Quitado" não se escolhe: só vem da última parcela paga.
+    // primeira_parcela_paga so vem da confirmacao; ela e cancelado sao finais (409).
     @Transactional
     public FinanciamentoResponse atualizarStatus(Long id, StatusFinanciamento novo) {
         Financiamento f = travar(id);
-        if (f.getStatus().isFinal()) {
-            throw new BusinessException("Este contrato não pode mais mudar de status.");
-        }
-        if (novo == StatusFinanciamento.QUITADO) {
-            throw new ValidacaoException("status", "O contrato só é quitado pelo pagamento da última parcela.");
+        exigirNaoFinal(f);
+        if (novo == StatusFinanciamento.PRIMEIRA_PARCELA_PAGA) {
+            throw new ValidacaoException("status", "A 1ª parcela é marcada como paga pela confirmação da 1ª parcela.");
         }
         // Cancelar o contrato que pagou uma venda deixaria a venda "financiada" por um contrato que
         // nao existe mais (e o carro vendido livre para outro financiamento).
         if (novo == StatusFinanciamento.CANCELADO && repository.pagouUmaVenda(id)) {
             throw new BusinessException("Este contrato pagou uma venda e não pode ser cancelado.");
         }
-        // Com parcela paga, o contrato ja esta em andamento: nao volta para analise nem para aprovado.
-        if (f.getParcelasPagas() > 0
-                && (novo == StatusFinanciamento.EM_ANALISE || novo == StatusFinanciamento.APROVADO)) {
-            throw new BusinessException("Contrato com parcela paga não volta para em análise nem para aprovado.");
+        // Com a venda feita o banco ja liberou o dinheiro: o contrato nao volta para analise nem para aprovado.
+        if ((novo == StatusFinanciamento.EM_ANALISE || novo == StatusFinanciamento.APROVADO)
+                && repository.pagouUmaVenda(id)) {
+            throw new BusinessException("Este contrato pagou uma venda e não volta para em análise nem para aprovado.");
         }
         f.setStatus(novo);
-        return FinanciamentoResponse.from(repository.save(f));
+        return FinanciamentoResponse.from(repository.save(f), LocalDate.now(clock));
+    }
+
+    // POST /api/financiamentos/{id}/primeira-parcela (admin e gerente): o cliente pagou a 1a parcela ao banco.
+    // Daqui em diante a divida e entre o cliente e o banco e o contrato nao muda mais de status. Paga ate o
+    // vencimento (inicio), vale o desconto gravado no contrato e a loja lanca o subsidio no caixa.
+    @Transactional
+    public FinanciamentoResponse confirmarPrimeiraParcela(Long id, LocalDate dataPagamento) {
+        Financiamento f = travar(id);
+        exigirNaoFinal(f);
+        if (f.getStatus() != StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA) {
+            throw new BusinessException("Só contratos aguardando a 1ª parcela podem ter a 1ª parcela confirmada.");
+        }
+        validarDataDoPagamento(dataPagamento, Fuso.dataDe(f.getCriadoEm()));
+        BigDecimal desconto = DescontoPrimeiraParcela.naConfirmacao(f.getValorParcela(),
+                f.getDescontoPrimeiraParcela(), f.getInicio(), dataPagamento);
+        if (desconto.signum() > 0) {
+            lancamentoService.registrarSubsidio(new SubsidioNoCaixa(
+                    "Financiamento #" + f.getId() + " · " + f.getBanco().getNome() + " · " + f.getCliente().getNome(),
+                    desconto, dataPagamento, f.getVeiculo().getId()));
+        }
+        f.setPrimeiraParcelaDesconto(desconto);
+        f.setPrimeiraParcelaPagaEm(dataPagamento);
+        f.setStatus(StatusFinanciamento.PRIMEIRA_PARCELA_PAGA);
+        return FinanciamentoResponse.from(repository.save(f), LocalDate.now(clock));
+    }
+
+    private static void exigirNaoFinal(Financiamento f) {
+        if (f.getStatus() == StatusFinanciamento.PRIMEIRA_PARCELA_PAGA) {
+            throw new BusinessException("A 1ª parcela deste contrato já foi confirmada e ele não muda mais de status.");
+        }
+        if (f.getStatus() == StatusFinanciamento.CANCELADO) {
+            throw new BusinessException("Este contrato foi cancelado e não muda mais de status.");
+        }
+    }
+
+    // Nao futura (no fuso da loja) nem anterior ao cadastro do contrato.
+    private void validarDataDoPagamento(LocalDate dataPagamento, LocalDate cadastro) {
+        if (dataPagamento.isAfter(LocalDate.now(clock))) {
+            throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser futura.");
+        }
+        if (cadastro != null && dataPagamento.isBefore(cadastro)) {
+            throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser anterior ao cadastro do "
+                    + "contrato (" + cadastro.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ").");
+        }
     }
 
     // Mesmas validações do cadastro (menos a do financiado, que aqui é calculado); nada é gravado.
     public SimulacaoResponse simular(SimulacaoRequest req) {
         validarValores("", req.valorVeiculo(), null, req.entrada(), null, req.parcelas(), req.taxaMensal());
-        return TabelaPrice.simular(req.valorVeiculo(), req.entrada(), req.parcelas(), req.taxaMensal());
+        return TabelaPrice.simular(req.valorVeiculo(), req.entrada(), req.parcelas(), req.taxaMensal(),
+                configuracaoService.descontoPrimeiraParcelaFinanciamento());
     }
 
     // Regras de store.criarFinanciamento, na mesma ordem (a primeira que falhar é a devolvida).

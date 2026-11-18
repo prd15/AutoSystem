@@ -7,16 +7,22 @@ import br.com.autosystem.commons.exception.BusinessException;
 import br.com.autosystem.commons.exception.EntityNotFoundException;
 import br.com.autosystem.commons.exception.ValidacaoException;
 import br.com.autosystem.commons.security.EscopoVendas;
+import br.com.autosystem.commons.DescontoPrimeiraParcela;
 import br.com.autosystem.configuracao.ConfiguracaoService;
 import br.com.autosystem.configuracao.ConfiguracaoService.Limites;
 import br.com.autosystem.consorcio.dto.ConsorcioRequest;
 import br.com.autosystem.consorcio.dto.ConsorcioResponse;
 import br.com.autosystem.consorcio.dto.GrupoConsorcioResponse;
+import br.com.autosystem.financeiro.LancamentoService;
+import br.com.autosystem.financeiro.SubsidioNoCaixa;
 import br.com.autosystem.funcionario.Cargo;
 import br.com.autosystem.funcionario.Funcionario;
 import br.com.autosystem.funcionario.FuncionarioRepository;
 import br.com.autosystem.funcionario.StatusFuncionario;
 import br.com.autosystem.funcionario.VendedorAtivo;
+import br.com.autosystem.parceiro.Parceiro;
+import br.com.autosystem.parceiro.ParceiroService;
+import br.com.autosystem.parceiro.TipoParceiro;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +30,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -41,6 +49,7 @@ public class ConsorcioService {
 
     static final Set<Integer> PARCELAS_VALIDAS = Set.of(36, 48, 60, 72, 80, 100, 120);
     private static final BigDecimal CARTA_MINIMA = new BigDecimal("10000.00");
+    private static final DateTimeFormatter DATA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String SEM_VINCULO =
             "Sua conta não está vinculada a um funcionário, então não é possível registrar consórcios.";
 
@@ -49,16 +58,21 @@ public class ConsorcioService {
     private final ClienteRepository clienteRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ConfiguracaoService configuracaoService;
+    private final ParceiroService parceiroService;
+    private final LancamentoService lancamentoService;
     private final Clock clock;
 
     public ConsorcioService(ConsorcioRepository repository, GrupoConsorcioRepository grupoRepository,
                             ClienteRepository clienteRepository, FuncionarioRepository funcionarioRepository,
-                            ConfiguracaoService configuracaoService, Clock clock) {
+                            ConfiguracaoService configuracaoService, ParceiroService parceiroService,
+                            LancamentoService lancamentoService, Clock clock) {
         this.repository = repository;
         this.grupoRepository = grupoRepository;
         this.clienteRepository = clienteRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.configuracaoService = configuracaoService;
+        this.parceiroService = parceiroService;
+        this.lancamentoService = lancamentoService;
         this.clock = clock;
     }
 
@@ -74,8 +88,24 @@ public class ConsorcioService {
                 .toList();
     }
 
+    // PUT /api/consorcios/grupos/{codigo}/administradora (so admin): o grupo passa a pertencer a esta
+    // administradora parceira ativa. As cotas ja feitas continuam com a administradora com que foram feitas.
+    @Transactional
+    public GrupoConsorcioResponse vincularAdministradora(String codigo, Long administradoraId) {
+        GrupoConsorcio grupo = grupoRepository.findById(codigo)
+                .orElseThrow(() -> new EntityNotFoundException("Grupo de consórcio não encontrado."));
+        grupo.setAdministradora(parceiroService.parceiroAtivo(administradoraId, TipoParceiro.ADMINISTRADORA,
+                "administradora_id"));
+        Limites limites = configuracaoService.limites();
+        return GrupoConsorcioResponse.from(grupoRepository.save(grupo),
+                LanceConsorcio.percentualFixo(grupo.getLanceFixoPercentual(), limites.lanceFixoMinimo(),
+                        limites.lanceFixoMaximo()),
+                LanceConsorcio.percentualMaximoEmbutido(grupo.getLanceEmbutidoMaximo(), limites.lanceEmbutidoMaximo()));
+    }
+
+    // emAtraso (opcional) filtra pela 1a parcela vencida e nao confirmada.
     @Transactional(readOnly = true)
-    public List<ConsorcioResponse> listar(EscopoVendas escopo) {
+    public List<ConsorcioResponse> listar(EscopoVendas escopo, Boolean emAtraso) {
         EscopoVendas alvo = escopo != null ? escopo : EscopoVendas.todas();
         List<Consorcio> cotas;
         if (alvo.irrestrito()) {
@@ -85,7 +115,11 @@ public class ConsorcioService {
         } else {
             cotas = repository.findByVendedorIdOrderByDataAdesaoDescIdDesc(alvo.funcionarioId());
         }
-        return cotas.stream().map(ConsorcioResponse::from).toList();
+        LocalDate hoje = LocalDate.now(clock);
+        return cotas.stream()
+                .map(c -> ConsorcioResponse.from(c, hoje))
+                .filter(r -> emAtraso == null || r.emAtraso() == emAtraso)
+                .toList();
     }
 
     @Transactional
@@ -96,7 +130,7 @@ public class ConsorcioService {
         }
         StatusConsorcio status = req.status() != null ? req.status() : StatusConsorcio.EM_ANALISE;
         if (!StatusConsorcio.INICIAIS.contains(status)) {
-            throw new ValidacaoException("status", "A situação inicial deve ser em análise, ativo ou contemplado.");
+            throw new ValidacaoException("status", "A situação inicial deve ser em análise ou aguardando a 1ª parcela.");
         }
         // So no cadastro: cota antiga (adesao no passado) continua editavel.
         if (req.dataAdesao().isBefore(LocalDate.now(clock))) {
@@ -105,8 +139,9 @@ public class ConsorcioService {
 
         Consorcio cota = new Consorcio();
         aplicar(cota, req, alvo, status);
+        cota.setDescontoPrimeiraParcela(configuracaoService.descontoPrimeiraParcelaConsorcio());
         cota.setNumeroCota(sortearNumeroCota(repository.numerosDeCotaEmUso(), ThreadLocalRandom.current()));
-        return ConsorcioResponse.from(repository.save(cota));
+        return ConsorcioResponse.from(repository.save(cota), LocalDate.now(clock));
     }
 
     // Recalcula plano apenas quando carta/grupo/parcelas mudam; status preserva o histórico.
@@ -124,22 +159,77 @@ public class ConsorcioService {
             throw new BusinessException("Consórcios encerrados não podem ser alterados.");
         }
         StatusConsorcio status = req.status() != null ? req.status() : cota.getStatus();
-        if (!StatusConsorcio.EDITAVEIS.contains(status)) {
-            throw new ValidacaoException("status", "Situação inválida para a cota.");
-        }
+        validarMudancaDeSituacao(cota.getStatus(), status);
 
         aplicar(cota, req, alvo, status);
-        return ConsorcioResponse.from(repository.save(cota));
+        return ConsorcioResponse.from(repository.save(cota), LocalDate.now(clock));
     }
 
     @Transactional
     public void excluir(Long id) {
         Consorcio cota = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
-        if (cota.getStatus() == StatusConsorcio.CONTEMPLADO || cota.getStatus() == StatusConsorcio.ENCERRADO) {
-            throw new BusinessException("Consórcios contemplados ou encerrados não podem ser excluídos.");
+        // Com a 1a parcela confirmada a cota ja e da administradora (e pode ter subsidio lancado no caixa).
+        if (StatusConsorcio.PRIMEIRA_PARCELA_CONFIRMADA.contains(cota.getStatus())) {
+            throw new BusinessException("Consórcios com a 1ª parcela confirmada não podem ser excluídos.");
         }
         repository.delete(cota);
+    }
+
+    // POST /api/consorcios/{id}/primeira-parcela (admin e gerente): o cliente pagou a 1a parcela a
+    // administradora. A cota passa a ativa e daqui em diante so muda para contemplada. Paga ate o vencimento,
+    // vale o desconto gravado na cota e a loja lanca o subsidio no caixa.
+    @Transactional
+    public ConsorcioResponse confirmarPrimeiraParcela(Long id, LocalDate dataPagamento) {
+        Consorcio cota = repository.travarPorId(id)
+                .orElseThrow(() -> new EntityNotFoundException("Consórcio não encontrado."));
+        if (StatusConsorcio.PRIMEIRA_PARCELA_CONFIRMADA.contains(cota.getStatus())) {
+            throw new BusinessException("A 1ª parcela desta cota já foi confirmada.");
+        }
+        if (cota.getStatus() != StatusConsorcio.AGUARDANDO_PRIMEIRA_PARCELA) {
+            throw new BusinessException("Só cotas aguardando a 1ª parcela podem ter a 1ª parcela confirmada.");
+        }
+        if (dataPagamento.isAfter(LocalDate.now(clock))) {
+            throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser futura.");
+        }
+        if (dataPagamento.isBefore(cota.getDataAdesao())) {
+            throw new ValidacaoException("data_pagamento", "A data do pagamento não pode ser anterior à adesão ("
+                    + cota.getDataAdesao().format(DATA_BR) + ").");
+        }
+        BigDecimal desconto = DescontoPrimeiraParcela.naConfirmacao(cota.getValorParcela(),
+                cota.getDescontoPrimeiraParcela(), cota.getVencimentoPrimeiraParcela(), dataPagamento);
+        if (desconto.signum() > 0) {
+            lancamentoService.registrarSubsidio(new SubsidioNoCaixa("Consórcio cota " + cota.getNumeroCota() + " · "
+                    + cota.getAdministradora().getNome() + " · " + cota.getCliente().getNome(), desconto, dataPagamento,
+                    cota.getVeiculo() == null ? null : cota.getVeiculo().getId()));
+        }
+        cota.setPrimeiraParcelaDesconto(desconto);
+        cota.setPrimeiraParcelaPagaEm(dataPagamento);
+        cota.setStatus(StatusConsorcio.ATIVO);
+        return ConsorcioResponse.from(repository.save(cota), LocalDate.now(clock));
+    }
+
+    // Antes da 1a parcela a cota circula entre em analise, aguardando e cancelada; ativa so pela confirmacao.
+    // Depois dela (ativa ou contemplada) a unica mudanca e a contemplacao, informada pela administradora.
+    private static void validarMudancaDeSituacao(StatusConsorcio atual, StatusConsorcio nova) {
+        if (nova == atual) {
+            return;
+        }
+        if (StatusConsorcio.PRIMEIRA_PARCELA_CONFIRMADA.contains(atual)) {
+            if (atual == StatusConsorcio.ATIVO && nova == StatusConsorcio.CONTEMPLADO) {
+                return;
+            }
+            throw new BusinessException("Depois de confirmada a 1ª parcela, a cota só muda de situação para contemplada.");
+        }
+        if (nova == StatusConsorcio.ATIVO) {
+            throw new ValidacaoException("status", "A cota fica ativa pela confirmação da 1ª parcela.");
+        }
+        if (nova == StatusConsorcio.CONTEMPLADO) {
+            throw new ValidacaoException("status", "Só a cota ativa, com a 1ª parcela confirmada, pode ser contemplada.");
+        }
+        if (!StatusConsorcio.ANTES_DA_PRIMEIRA_PARCELA.contains(nova)) {
+            throw new ValidacaoException("status", "Situação inválida para a cota.");
+        }
     }
 
     // Regras da tela, na ordem dela (a primeira que falhar é a devolvida), e plano com as taxas do grupo.
@@ -147,6 +237,7 @@ public class ConsorcioService {
         Funcionario vendedor = vendedorDo(req, escopo, cota.getVendedor());
         GrupoConsorcio grupo = grupoRepository.findById(req.grupo().trim())
                 .orElseThrow(() -> new ValidacaoException("grupo", "Selecione um grupo de consórcio."));
+        Parceiro administradora = administradoraDaCota(cota, grupo);
         if (req.valorCarta().compareTo(grupo.getLimiteCarta()) > 0) {
             throw new ValidacaoException("valor_carta", "O valor da carta ultrapassa o limite deste grupo.");
         }
@@ -179,6 +270,7 @@ public class ConsorcioService {
             }
             valorLance = valorDoLance(tipoLance, req.valorLance(), percentualLance, carta, grupo, limites);
         }
+        LocalDate vencimento = vencimentoDaPrimeiraParcela(cota, req, limites);
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente não encontrado."));
 
@@ -196,15 +288,58 @@ public class ConsorcioService {
 
         cota.setCliente(cliente);
         cota.setVendedor(vendedor);
-        cota.setAdministradora(req.administradora().trim());
+        cota.setAdministradora(administradora);
         cota.setGrupo(grupo);
         cota.setValorCarta(carta);
         cota.setParcelas(req.parcelas());
         cota.setDataAdesao(req.dataAdesao());
+        cota.setVencimentoPrimeiraParcela(vencimento);
         cota.setStatus(status);
         cota.setTipoLance(tipoLance);
         cota.setValorLance(valorLance);
         cota.setPercentualLance(percentualLance);
+    }
+
+    // Ausente: no cadastro e a data de adesao; na edicao fica o que estava, andando junto com a adesao se ela
+    // mudar (mesma distancia em dias). Conferido no cadastro, quando vem no corpo ou quando a adesao muda: nao
+    // antes da adesao nem depois do prazo da 1a parcela das Configuracoes.
+    private static LocalDate vencimentoDaPrimeiraParcela(Consorcio cota, ConsorcioRequest req, Limites limites) {
+        boolean nova = cota.getId() == null;
+        if (!nova && req.vencimentoPrimeiraParcela() == null && req.dataAdesao().equals(cota.getDataAdesao())) {
+            return cota.getVencimentoPrimeiraParcela();
+        }
+        LocalDate vencimento;
+        if (req.vencimentoPrimeiraParcela() != null) {
+            vencimento = req.vencimentoPrimeiraParcela();
+        } else if (nova) {
+            vencimento = req.dataAdesao();
+        } else {
+            vencimento = req.dataAdesao().plusDays(
+                    ChronoUnit.DAYS.between(cota.getDataAdesao(), cota.getVencimentoPrimeiraParcela()));
+        }
+        if (vencimento.isBefore(req.dataAdesao())) {
+            throw new ValidacaoException("vencimento_primeira_parcela",
+                    "O vencimento da 1ª parcela não pode ser anterior à data de adesão.");
+        }
+        LocalDate limite = req.dataAdesao().plusDays(limites.prazoPrimeiraParcela());
+        if (vencimento.isAfter(limite)) {
+            throw new ValidacaoException("vencimento_primeira_parcela", "O vencimento da 1ª parcela deve ser em até "
+                    + limites.prazoPrimeiraParcela() + " dias depois da adesão (até " + limite.format(DATA_BR) + ").");
+        }
+        return vencimento;
+    }
+
+    // A cota e da administradora do grupo, que precisa estar vinculada e ativa na adesao ou quando a cota muda
+    // de grupo. Na edicao sem trocar de grupo, a cota segue com a administradora com que foi feita.
+    private Parceiro administradoraDaCota(Consorcio cota, GrupoConsorcio grupo) {
+        if (cota.getId() != null && grupo.getCodigo().equals(cota.getGrupo().getCodigo())) {
+            return cota.getAdministradora();
+        }
+        if (grupo.getAdministradora() == null) {
+            throw new ValidacaoException("grupo",
+                    "Este grupo ainda não tem administradora parceira. Peça ao administrador para vincular uma.");
+        }
+        return parceiroService.parceiroAtivo(grupo.getAdministradora().getId(), TipoParceiro.ADMINISTRADORA, "grupo");
     }
 
     // sem_lance: sem valor. fixo: percentual explícito ou preservado, dentro da faixa vigente.

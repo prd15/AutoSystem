@@ -180,6 +180,22 @@ public class LancamentoService {
         repository.save(comissao);
     }
 
+    // Card das instituicoes parceiras: o desconto da 1a parcela e custeado pela loja e vira uma saida pendente
+    // "Subsidio da 1a parcela", com vencimento no dia em que o cliente pagou. O gerente quita no Fluxo de Caixa
+    // quando acertar com o banco ou a administradora.
+    @Transactional
+    public void registrarSubsidio(SubsidioNoCaixa subsidio) {
+        Lancamento saida = new Lancamento();
+        saida.setTipo(TipoLancamento.SAIDA);
+        saida.setCategoria(CategoriaLancamento.SUBSIDIO);
+        saida.setDescricao(limitar("Subsídio da 1ª parcela · " + subsidio.origem()));
+        saida.setValor(subsidio.valor());
+        saida.setVencimento(subsidio.data());
+        saida.setStatus(StatusLancamento.PENDENTE);
+        saida.setVeiculoId(subsidio.veiculoId());
+        repository.save(saida);
+    }
+
     // Vencimento da comissao: o dia de pagamento das Configuracoes, no mes da venda (ou o ultimo dia,
     // se o mes for mais curto; 31 = sempre o ultimo dia). Venda feita depois desse dia: o mesmo dia
     // do mes seguinte, para a comissao nao nascer vencida.

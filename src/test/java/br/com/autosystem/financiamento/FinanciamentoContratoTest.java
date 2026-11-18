@@ -28,7 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FinanciamentoContratoTest extends IntegracaoTest {
 
     // A primeira parcela fica depois de hoje e dentro do prazo das Configuracoes (30 dias).
-    private static final String INICIO = LocalDate.now(Fuso.PADRAO).plusDays(10).toString();
+    private static final LocalDate HOJE = LocalDate.now(Fuso.PADRAO);
+    private static final String INICIO = HOJE.plusDays(10).toString();
     private static final String INICIO_TARDIO = LocalDate.now(Fuso.PADRAO).plusDays(25).toString();
 
     @Autowired
@@ -58,10 +59,10 @@ class FinanciamentoContratoTest extends IntegracaoTest {
     private String corpo(Long veiculoId, String valor, String entrada, String financiado, int parcelas,
                          String taxa, String status, String vendedor) {
         return """
-                {"cliente_id":%d,"veiculo_id":%d,"vendedor":%s,"banco":"Itaú","valor_veiculo":%s,
+                {"cliente_id":%d,"veiculo_id":%d,"vendedor":%s,"banco_id":%d,"valor_veiculo":%s,
                  "entrada":%s,"valor_financiado":%s,"parcelas":%d,"taxa_mensal":%s,"inicio":"%s","status":%s}
                 """.formatted(cliente, veiculoId, vendedor == null ? "null" : "\"" + vendedor + "\"",
-                valor, entrada, financiado, parcelas, taxa, INICIO, status == null ? "null" : "\"" + status + "\"");
+                bancoParceiro(), valor, entrada, financiado, parcelas, taxa, INICIO, status == null ? "null" : "\"" + status + "\"");
     }
 
     private ResultActions criar(String corpo) throws Exception {
@@ -84,9 +85,11 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.valor_parcela").value(parcela.doubleValue()))
                 .andExpect(jsonPath("$.valor_total_financiamento").value(total.doubleValue()))
-                .andExpect(jsonPath("$.parcelas_pagas").value(0))
+                .andExpect(jsonPath("$.primeira_parcela_paga_em").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.status").value("em_analise"))        // ausente -> em análise
                 .andExpect(jsonPath("$.vendedor").value("Alan Ferreira"))
+                .andExpect(jsonPath("$.banco_id").value(bancoParceiro()))
+                .andExpect(jsonPath("$.banco").value("Banco Parceiro"))
                 .andExpect(jsonPath("$.cliente_id").value(cliente))
                 .andExpect(jsonPath("$.veiculo_id").value(nivus))
                 .andExpect(jsonPath("$.veiculo.placa").value("SDF4J77"))
@@ -94,11 +97,37 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.cliente.nome").value("Marina Alves Ribeiro"));
     }
 
+    // Card das instituicoes parceiras: o contrato exige um banco parceiro ativo (nao vale administradora).
+    @Test
+    void post_bancoInativoOuQueNaoEBanco_retorna422NoBancoId() throws Exception {
+        jdbc.update("UPDATE parceiros SET ativo = FALSE WHERE id = ?", bancoParceiro());
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.banco_id")
+                        .value("O banco Banco Parceiro está inativo e não pode ser usado em contratos novos."));
+
+        Long administradora = jdbc.queryForObject(
+                "INSERT INTO parceiros (nome, tipo) VALUES ('Consórcio Aurora', 'administradora') RETURNING id", Long.class);
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null)
+                .replace("\"banco_id\":" + bancoParceiro(), "\"banco_id\":" + administradora))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.banco_id").value("Selecione um banco parceiro cadastrado."));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financiamentos", Integer.class)).isZero();
+    }
+
+    @Test
+    void post_semBanco_retorna422() throws Exception {
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null)
+                .replace("\"banco_id\":" + bancoParceiro(), "\"banco_id\":null"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.banco_id").value("Selecione o banco parceiro."));
+    }
+
     @Test
     void post_semVendedor_aceita_eDevolveVendedorNulo() throws Exception {
-        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", "ativo", null))
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", "aguardando_primeira_parcela", null))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("ativo"))
+                .andExpect(jsonPath("$.status").value("aguardando_primeira_parcela"))
                 .andExpect(jsonPath("$.vendedor_id").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.vendedor").value(org.hamcrest.Matchers.nullValue()));
     }
@@ -121,10 +150,14 @@ class FinanciamentoContratoTest extends IntegracaoTest {
     }
 
     @Test
-    void post_statusInicialQuitado_retorna422() throws Exception {
-        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", "quitado", null))
+    void post_statusInicialPrimeiraParcelaPaga_retorna422() throws Exception {
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", "primeira_parcela_paga", null))
                 .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.campos.status").exists());
+                .andExpect(jsonPath("$.campos.status")
+                        .value("A situação inicial deve ser em análise, aprovado ou aguardando a 1ª parcela."));
+        // quitado deixou de existir (V18): valor desconhecido no enum.
+        criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", "quitado", null))
+                .andExpect(status().isUnprocessableEntity());
     }
 
     @Test
@@ -143,7 +176,7 @@ class FinanciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void post_veiculoComFinanciamentoNaoCancelado_retorna409_eAposCancelarAceitaNovo() throws Exception {
-        long id = criarNivus("ativo");
+        long id = criarNivus("aguardando_primeira_parcela");
 
         criar(corpo(nivus, "109500.00", "25000.00", "84500.00", 48, "0.0189", null, null))
                 .andExpect(status().isConflict())
@@ -159,11 +192,11 @@ class FinanciamentoContratoTest extends IntegracaoTest {
 
     @Test
     void get_listaPorInicioDecrescente() throws Exception {
-        criarNivus("ativo");
+        criarNivus("aguardando_primeira_parcela");
         criar("""
-                {"cliente_id":%d,"veiculo_id":%d,"banco":"BB","valor_veiculo":101900.00,"entrada":30000.00,
+                {"cliente_id":%d,"veiculo_id":%d,"banco_id":%d,"valor_veiculo":101900.00,"entrada":30000.00,
                  "valor_financiado":71900.00,"parcelas":36,"taxa_mensal":0.0175,"inicio":"%s"}
-                """.formatted(cliente, kicks, INICIO_TARDIO)).andExpect(status().isCreated());
+                """.formatted(cliente, kicks, bancoParceiro(), INICIO_TARDIO)).andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/financiamentos"))
                 .andExpect(status().isOk())
@@ -172,49 +205,150 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$[1].veiculo.placa").value("SDF4J77"));  // início mais cedo
     }
 
+    // Card das instituicoes parceiras: a loja acompanha o contrato so ate a 1a parcela.
     @Test
-    void patchParcela_incrementaAteQuitar_eDepoisRecusa() throws Exception {
-        long id = criarNivus("ativo");
-        jdbc.update("UPDATE financiamentos SET parcelas_pagas = 46 WHERE id = ?", id);
+    void confirmarPrimeiraParcela_guardaAData_eOContratoNaoMudaMais() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
 
-        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))
+        confirmar(id, HOJE)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.parcelas_pagas").value(47))
-                .andExpect(jsonPath("$.status").value("ativo"));
-        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))
+                .andExpect(jsonPath("$.status").value("primeira_parcela_paga"))
+                .andExpect(jsonPath("$.primeira_parcela_paga_em").value(HOJE.toString()));
+
+        confirmar(id, HOJE)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("A 1ª parcela deste contrato já foi confirmada e ele não muda mais de status."));
+        mudarStatus(id, "cancelado")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("A 1ª parcela deste contrato já foi confirmada e ele não muda mais de status."));
+    }
+
+    // Desconto da 1a parcela: o % das Configuracoes fica gravado no contrato e nao muda se elas mudarem depois.
+    @Test
+    void post_gravaODescontoDaPrimeiraParcelaDasConfiguracoes_queNaoMudaDepois() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        BigDecimal parcela = TabelaPrice.parcelaDoContrato(new BigDecimal("84500.00"), new BigDecimal("0.0189"), 48);
+        jdbc.update("UPDATE configuracoes SET desconto_primeira_parcela_financiamento = 2");
+
+        mockMvc.perform(get("/api/financiamentos"))
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].desconto_primeira_parcela").value(5.00))
+                .andExpect(jsonPath("$[0].primeira_parcela_com_desconto")
+                        .value(br.com.autosystem.commons.DescontoPrimeiraParcela
+                                .parcelaComDesconto(parcela, new BigDecimal("5.00")).doubleValue()))
+                .andExpect(jsonPath("$[0].primeira_parcela_desconto").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    // Paga ate o vencimento (inicio): vale o desconto e a loja lanca o subsidio como saida pendente.
+    @Test
+    void confirmarPrimeiraParcela_pagaAteOVencimento_aplicaODesconto_eLancaOSubsidio() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        BigDecimal parcela = TabelaPrice.parcelaDoContrato(new BigDecimal("84500.00"), new BigDecimal("0.0189"), 48);
+        BigDecimal desconto = br.com.autosystem.commons.DescontoPrimeiraParcela.valor(parcela, new BigDecimal("5.00"));
+
+        confirmar(id, HOJE)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.parcelas_pagas").value(48))
-                .andExpect(jsonPath("$.status").value("quitado"));
-        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))
-                .andExpect(status().isConflict());
+                .andExpect(jsonPath("$.primeira_parcela_desconto").value(desconto.doubleValue()))
+                .andExpect(jsonPath("$.primeira_parcela_valor_pago").value(parcela.subtract(desconto).doubleValue()));
+
+        var subsidio = jdbc.queryForMap("SELECT * FROM lancamentos");
+        assertThat(subsidio).containsEntry("tipo", "saida").containsEntry("categoria", "subsidio")
+                .containsEntry("status", "pendente").containsEntry("veiculo_id", nivus);
+        assertThat((BigDecimal) subsidio.get("valor")).isEqualByComparingTo(desconto);
+        assertThat(subsidio.get("vencimento").toString()).isEqualTo(HOJE.toString());
+        assertThat((String) subsidio.get("descricao"))
+                .isEqualTo("Subsídio da 1ª parcela · Financiamento #" + id + " · Banco Parceiro · Marina Alves Ribeiro");
+    }
+
+    // Paga depois do vencimento: sem desconto e sem subsidio.
+    @Test
+    void confirmarPrimeiraParcela_pagaDepoisDoVencimento_semDescontoNemSubsidio() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        jdbc.update("UPDATE financiamentos SET inicio = ? WHERE id = ?", HOJE.minusDays(1), id);
+
+        confirmar(id, HOJE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.primeira_parcela_desconto").value(0.00))
+                .andExpect(jsonPath("$.status").value("primeira_parcela_paga"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM lancamentos", Integer.class)).isZero();
+    }
+
+    // A consulta indica a 1a parcela em atraso (vencida e nao confirmada) e filtra por ela.
+    @Test
+    void get_marcaAPrimeiraParcelaEmAtraso_eFiltraPorEla() throws Exception {
+        long atrasado = criarNivus("aguardando_primeira_parcela");
+        jdbc.update("UPDATE financiamentos SET inicio = ? WHERE id = ?", HOJE.minusDays(3), atrasado);
+        criar("""
+                {"cliente_id":%d,"veiculo_id":%d,"banco_id":%d,"valor_veiculo":101900.00,"entrada":30000.00,
+                 "valor_financiado":71900.00,"parcelas":36,"taxa_mensal":0.0175,"inicio":"%s",
+                 "status":"aguardando_primeira_parcela"}
+                """.formatted(cliente, kicks, bancoParceiro(), INICIO_TARDIO)).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/financiamentos").param("em_atraso", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(atrasado))
+                .andExpect(jsonPath("$[0].em_atraso").value(true))
+                .andExpect(jsonPath("$[0].dias_em_atraso").value(3));
+        mockMvc.perform(get("/api/financiamentos").param("em_atraso", "false"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].em_atraso").value(false))
+                .andExpect(jsonPath("$[0].dias_em_atraso").value(0));
+
+        // Confirmada a 1a parcela, sai do atraso.
+        confirmar(atrasado, HOJE).andExpect(status().isOk()).andExpect(jsonPath("$.em_atraso").value(false));
+        mockMvc.perform(get("/api/financiamentos").param("em_atraso", "true")).andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
-    void patchStatus_quitadoNaoSeEscolhe_eContratoFinalNaoMudaMais() throws Exception {
+    void confirmarPrimeiraParcela_contratoEmAnaliseOuAprovado_409() throws Exception {
+        long id = criarNivus("aprovado");
+
+        confirmar(id, HOJE)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Só contratos aguardando a 1ª parcela podem ter a 1ª parcela confirmada."));
+        assertThat(jdbc.queryForObject("SELECT status FROM financiamentos WHERE id = ?", String.class, id))
+                .isEqualTo("aprovado");
+    }
+
+    @Test
+    void confirmarPrimeiraParcela_dataFuturaAnteriorAoCadastroOuAusente_422() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+
+        confirmar(id, HOJE.plusDays(1))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.data_pagamento").value("A data do pagamento não pode ser futura."));
+        confirmar(id, HOJE.minusDays(1))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.data_pagamento").value("A data do pagamento não pode ser anterior ao "
+                        + "cadastro do contrato (" + HOJE.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")."));
+        mockMvc.perform(post("/api/financiamentos/{id}/primeira-parcela", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.campos.data_pagamento").value("Informe a data do pagamento da 1ª parcela."));
+    }
+
+    @Test
+    void patchStatus_primeiraParcelaPagaNaoSeEscolhe_eCanceladoNaoMudaMais() throws Exception {
         long id = criarNivus("em_analise");
 
-        mockMvc.perform(patch("/api/financiamentos/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"status":"quitado"}"""))
+        mudarStatus(id, "primeira_parcela_paga")
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos.status")
-                        .value("O contrato só é quitado pelo pagamento da última parcela."));
+                        .value("A 1ª parcela é marcada como paga pela confirmação da 1ª parcela."));
 
-        mockMvc.perform(patch("/api/financiamentos/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"status":"cancelado"}"""))
+        mudarStatus(id, "cancelado")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("cancelado"));
-        mockMvc.perform(patch("/api/financiamentos/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"status":"ativo"}"""))
+        mudarStatus(id, "aguardando_primeira_parcela")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Este contrato não pode mais mudar de status."));
+                .andExpect(jsonPath("$.erro").value("Este contrato foi cancelado e não muda mais de status."));
+        confirmar(id, HOJE).andExpect(status().isConflict());
     }
 
     @Test
-    void patch_contratoInexistente_retorna404() throws Exception {
-        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", 9999))
+    void contratoInexistente_retorna404() throws Exception {
+        confirmar(9999L, HOJE)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.erro").value("Financiamento não encontrado."));
         mockMvc.perform(patch("/api/financiamentos/{id}/status", 9999).contentType(MediaType.APPLICATION_JSON)
@@ -222,6 +356,17 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                                 {"status":"aprovado"}"""))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.erro").value("Financiamento não encontrado."));
+    }
+
+    // O pagamento parcela a parcela saiu (V18): a rota antiga nao existe mais.
+    @Test
+    void rotaDeParcelaAntiga_naoExisteMais() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+
+        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))
+                .andExpect(status().is4xxClientError());
+        assertThat(jdbc.queryForObject("SELECT status FROM financiamentos WHERE id = ?", String.class, id))
+                .isEqualTo("aguardando_primeira_parcela");
     }
 
     @Test
@@ -238,7 +383,10 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.cet_anual").isNumber())
                 .andExpect(jsonPath("$.tabela.length()").value(48))
                 .andExpect(jsonPath("$.tabela[0].n").value(1))
-                .andExpect(jsonPath("$.tabela[47].saldo").value(0.00));
+                .andExpect(jsonPath("$.tabela[47].saldo").value(0.00))
+                .andExpect(jsonPath("$.desconto_primeira_parcela").value(5.00))
+                .andExpect(jsonPath("$.primeira_parcela_com_desconto").value(br.com.autosystem.commons.DescontoPrimeiraParcela
+                        .parcelaComDesconto(parcela, new BigDecimal("5.00")).doubleValue()));
 
         mockMvc.perform(get("/api/financiamentos")).andExpect(jsonPath("$.length()").value(0));
     }
@@ -253,6 +401,12 @@ class FinanciamentoContratoTest extends IntegracaoTest {
     }
 
     // ---- regras do contrato (varredura) ----
+
+    private ResultActions confirmar(long id, LocalDate dataPagamento) throws Exception {
+        return mockMvc.perform(post("/api/financiamentos/{id}/primeira-parcela", id).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"data_pagamento":"%s"}""".formatted(dataPagamento)));
+    }
 
     private ResultActions mudarStatus(long id, String status) throws Exception {
         return mockMvc.perform(patch("/api/financiamentos/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
@@ -297,44 +451,34 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(jsonPath("$.campos.taxa_mensal").exists());
     }
 
-    // Em analise ou aprovado, o dinheiro ainda nao foi liberado: parcela so depois de ativar.
     @Test
-    void patchParcela_contratoEmAnaliseOuAprovado_409() throws Exception {
-        long id = criarNivus("aprovado");
-
-        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value(
-                        "Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro."));
-        assertThat(jdbc.queryForObject("SELECT parcelas_pagas FROM financiamentos WHERE id = ?", Integer.class, id))
-                .isZero();
-    }
-
-    @Test
-    void patchStatus_comParcelaPaga_naoVoltaParaAnaliseNemAprovado() throws Exception {
-        long id = criarNivus("ativo");
-        mockMvc.perform(patch("/api/financiamentos/{id}/parcela", id)).andExpect(status().isOk());
-
-        mudarStatus(id, "em_analise")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.erro").value("Contrato com parcela paga não volta para em análise nem para aprovado."));
-        mudarStatus(id, "aprovado").andExpect(status().isConflict());
-        mudarStatus(id, "cancelado").andExpect(status().isOk());
-    }
-
-    @Test
-    void patchStatus_semParcelaPaga_podeVoltarParaAnalise() throws Exception {
-        long id = criarNivus("ativo");
+    void patchStatus_aguardandoSemVenda_podeVoltarParaAnalise() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
 
         mudarStatus(id, "em_analise")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("em_analise"));
     }
 
+    // Com a venda feita o banco ja liberou o dinheiro: o contrato nao volta para analise nem aprovado.
+    @Test
+    void patchStatus_contratoQuePagouUmaVenda_naoVoltaParaAnaliseNemAprovado() throws Exception {
+        long id = criarNivus("aguardando_primeira_parcela");
+        jdbc.update("""
+                INSERT INTO vendas (veiculo_id, cliente_id, vendedor_id, valor_venda, data_venda, forma_pagamento, financiamento_id)
+                VALUES (?, ?, (SELECT id FROM funcionarios LIMIT 1), 109500.00, CURRENT_DATE, 'financiamento', ?)""",
+                nivus, cliente, id);
+
+        mudarStatus(id, "em_analise")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.erro").value("Este contrato pagou uma venda e não volta para em análise nem para aprovado."));
+        mudarStatus(id, "aprovado").andExpect(status().isConflict());
+    }
+
     // O contrato que pagou uma venda nao e cancelado: a venda ficaria "financiada" por nada.
     @Test
     void patchStatus_cancelarContratoQuePagouUmaVenda_409() throws Exception {
-        long id = criarNivus("ativo");
+        long id = criarNivus("aguardando_primeira_parcela");
         jdbc.update("""
                 INSERT INTO vendas (veiculo_id, cliente_id, vendedor_id, valor_venda, data_venda, forma_pagamento, financiamento_id)
                 VALUES (?, ?, (SELECT id FROM funcionarios LIMIT 1), 109500.00, CURRENT_DATE, 'financiamento', ?)""",
@@ -344,6 +488,6 @@ class FinanciamentoContratoTest extends IntegracaoTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.erro").value("Este contrato pagou uma venda e não pode ser cancelado."));
         assertThat(jdbc.queryForObject("SELECT status FROM financiamentos WHERE id = ?", String.class, id))
-                .isEqualTo("ativo");
+                .isEqualTo("aguardando_primeira_parcela");
     }
 }

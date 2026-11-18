@@ -40,6 +40,7 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
     @BeforeEach
     void seed() {
         vendedorAtivo("Alan Ferreira");
+        administradoraNosGrupos();
         cliente = jdbc.queryForObject(
                 "INSERT INTO clientes (nome, cpf, telefone) VALUES ('Letícia Barbosa Faria', '98765432100', '21987710034') RETURNING id",
                 Long.class);
@@ -191,8 +192,8 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
 
     private String consorcio(LocalDate adesao, String tipoLance, String valorLance) {
         return """
-                {"cliente_id":%d,"vendedor":"Alan Ferreira","administradora":"AutoSystem Consórcios",
-                 "grupo":"GRP-2026-02","valor_carta":120000.00,"parcelas":80,"data_adesao":"%s","status":"ativo",
+                {"cliente_id":%d,"vendedor":"Alan Ferreira",
+                 "grupo":"GRP-2026-02","valor_carta":120000.00,"parcelas":80,"data_adesao":"%s","status":"aguardando_primeira_parcela",
                  "tipo_lance":"%s","valor_lance":%s}""".formatted(cliente, adesao, tipoLance, valorLance);
     }
 
@@ -213,12 +214,12 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
     @Test
     void edicaoDeCotaAntiga_naoExigeAdesaoFutura() throws Exception {
         Long id = jdbc.queryForObject("""
-                INSERT INTO consorcios (numero_cota, cliente_id, administradora, grupo, valor_carta,
+                INSERT INTO consorcios (numero_cota, cliente_id, administradora_id, grupo, valor_carta,
                     taxa_administracao, fundo_reserva, seguro, valor_total_plano, parcelas, valor_parcela,
-                    data_adesao, status, tipo_lance)
-                VALUES (12345, ?, 'AutoSystem Consórcios', 'GRP-2026-02', 120000.00, 17.00, 2.00, 0.00,
-                    142800.00, 80, 1785.00, DATE '2026-01-10', 'ativo', 'sem_lance') RETURNING id""",
-                Long.class, cliente);
+                    data_adesao, vencimento_primeira_parcela, status, tipo_lance)
+                VALUES (12345, ?, ?, 'GRP-2026-02', 120000.00, 17.00, 2.00, 0.00,
+                    142800.00, 80, 1785.00, DATE '2026-01-10', DATE '2026-01-10', 'aguardando_primeira_parcela', 'sem_lance') RETURNING id""",
+                Long.class, cliente, administradoraNosGrupos());
 
         mockMvc.perform(put("/api/consorcios/{id}", id).contentType(MediaType.APPLICATION_JSON)
                         .content(consorcio(LocalDate.of(2026, 1, 10), "sem_lance", "null")))
@@ -227,9 +228,9 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
 
     private String financiamento(Long veiculoId, LocalDate inicio) {
         return """
-                {"cliente_id":%d,"veiculo_id":%d,"banco":"Itaú","valor_veiculo":100000.00,"entrada":20000.00,
+                {"cliente_id":%d,"veiculo_id":%d,"banco_id":%d,"valor_veiculo":100000.00,"entrada":20000.00,
                  "valor_financiado":80000.00,"parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}"""
-                .formatted(cliente, veiculoId, inicio);
+                .formatted(cliente, veiculoId, bancoParceiro(), inicio);
     }
 
     private ResultActions criarFinanciamento(String corpo) throws Exception {
@@ -264,9 +265,9 @@ class LimitesDoPoContratoTest extends IntegracaoTest {
     void primeiraParcelaDaVendaComFinanciamento_422NoCampoDoContrato() throws Exception {
         mockMvc.perform(post("/api/vendas/com-financiamento").contentType(MediaType.APPLICATION_JSON).content("""
                         {"veiculo_id":%d,"cliente_id":%d,"vendedor":"Alan Ferreira","valor_venda":100000.00,
-                         "data_venda":"%s","financiamento":{"banco":"Itaú","valor_veiculo":100000.00,"entrada":20000.00,
+                         "data_venda":"%s","financiamento":{"banco_id":%d,"valor_veiculo":100000.00,"entrada":20000.00,
                          "parcelas":48,"taxa_mensal":0.0189,"inicio":"%s"}}"""
-                        .formatted(veiculo(), cliente, HOJE, HOJE.plusDays(31))))
+                        .formatted(veiculo(), cliente, HOJE, bancoParceiro(), HOJE.plusDays(31))))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.campos['financiamento.inicio']").exists());
     }

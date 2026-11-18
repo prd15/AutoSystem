@@ -164,7 +164,7 @@ public class VendaService {
         if (!alvo.alcanca(venda.getVendedor().getId())) {
             throw new AcessoNegadoException(ACESSO_NEGADO_VENDA);
         }
-        return VendaDetalheResponse.from(venda);
+        return VendaDetalheResponse.from(venda, LocalDate.now(clock));
     }
 
     @Transactional
@@ -202,13 +202,13 @@ public class VendaService {
 
         Cliente cliente = clienteExistente != null ? clienteExistente : clienteService.criar(req.cliente());
 
-        // store.ts:1060-1084: o contrato ganha o vendedor da venda quando nao tinha e passa a ativo;
+        // store.ts:1060-1084: o contrato ganha o vendedor da venda quando nao tinha e passa a aguardar a 1a parcela;
         // a cota fica com o veiculo e e encerrada (a carta foi usada).
         if (financiamento != null) {
             if (financiamento.getVendedor() == null) {
                 financiamento.setVendedor(vendedor);
             }
-            financiamento.setStatus(StatusFinanciamento.ATIVO);
+            financiamento.setStatus(StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA);
         }
         if (consorcio != null) {
             consorcio.setVeiculo(veiculo);
@@ -328,9 +328,10 @@ public class VendaService {
         if (f.getVendedor() != null && !f.getVendedor().getId().equals(vendedor.getId())) {
             throw new ValidacaoException("financiamento_id", "Este financiamento está vinculado a outro vendedor.");
         }
-        if (f.getStatus() != StatusFinanciamento.APROVADO && f.getStatus() != StatusFinanciamento.ATIVO) {
+        if (f.getStatus() != StatusFinanciamento.APROVADO
+                && f.getStatus() != StatusFinanciamento.AGUARDANDO_PRIMEIRA_PARCELA) {
             throw new ValidacaoException("financiamento_id",
-                    "O financiamento precisa estar aprovado ou ativo para concluir a venda.");
+                    "O financiamento precisa estar aprovado ou aguardando a 1ª parcela para concluir a venda.");
         }
         // Mesma regra da venda com financiamento novo: o contrato financia o valor negociado.
         if (f.getValorVeiculo().subtract(valorVenda).abs().compareTo(TOLERANCIA_CONTRATO) > 0) {
@@ -411,7 +412,7 @@ public class VendaService {
 
         // As consultas dos indicadores sao SQL direto: o flush leva para o banco o que o JPA ainda segura.
         vendaRepository.flush();
-        return new VendaRegistradaResponse(VendaDetalheResponse.from(salva), indicadorService.indicadores(escopo));
+        return new VendaRegistradaResponse(VendaDetalheResponse.from(salva, LocalDate.now(clock)), indicadorService.indicadores(escopo));
     }
 
     // Forma da entrada no caixa: financiamento e consorcio se repetem; a vista entra como pix.

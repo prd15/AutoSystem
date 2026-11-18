@@ -142,7 +142,7 @@ vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o id e o nome do 
 
 (`vendedor_id`, `vendedor`).
 
-**Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações, reservas)
+**Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações, reservas, parceiros)
 
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
 
@@ -676,7 +676,7 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | Financiamento inexistente | `404` "Financiamento não encontrado." |
 | De outro cliente / outro veículo | `422` `campos.financiamento_id` "O financiamento selecionado pertence a outro cliente." / "...a outro veículo." |
 | Vinculado a outro vendedor | `422` `campos.financiamento_id` "Este financiamento está vinculado a outro vendedor." |
-| Não aprovado nem ativo | `422` `campos.financiamento_id` "O financiamento precisa estar aprovado ou ativo para concluir a venda." |
+| Nem aprovado nem aguardando a 1ª parcela | `422` `campos.financiamento_id` "O financiamento precisa estar aprovado ou aguardando a 1ª parcela para concluir a venda." A venda passa o contrato para `aguardando_primeira_parcela` |
 | Valor do contrato ≠ valor da venda (tolerância 0,01) | `422` `campos.financiamento_id` "O valor do veículo no financiamento (R$ 100.000,00) deve ser igual ao valor negociado na venda (R$ 105.000,00)." — a mesma regra da venda com financiamento novo |
 | Financiamento + consórcio | `422` `campos.consorcio_id` "Uma venda financiada não pode usar consórcio ao mesmo tempo." |
 | Consórcio sem id | `422` `campos.consorcio_id` "Selecione a cota de consórcio utilizada na venda." |
@@ -780,13 +780,13 @@ na hora. Todos os perfis; vendedor logado registra em nome próprio. Corpo:
 
   "data_venda": "2026-09-07",
 
-  "financiamento": { "banco": "Itaú", "valor_veiculo": 112000.00, "entrada": 25000.00,
+  "financiamento": { "banco_id": 1, "valor_veiculo": 112000.00, "entrada": 25000.00,
 
                      "parcelas": 48, "taxa_mensal": 0.0189, "inicio": "2026-10-05" } }
 
 ```
 
-`cliente_id` ou `cliente`, como no `POST /api/vendas`. Cria o contrato com status `ativo`
+`cliente_id` ou `cliente`, como no `POST /api/vendas`. Cria o contrato com status `aguardando_primeira_parcela`
 
 (`valor_financiado = valor_veiculo − entrada`; parcela pela Tabela Price, 2 casas; total = parcela ×
 
@@ -800,7 +800,7 @@ Regras extras (na ordem do front; erros de campo em `campos["financiamento.\<cam
 
 venda financiada não aceita desconto (`422` `campos.valor_venda`) · "Cliente não encontrado." (`404`)
 
-· "Selecione o banco do financiamento." · "Informe um valor de veículo válido." · "O valor do veículo
+· "Selecione o banco parceiro." / banco inexistente, de outro tipo ou inativo (ver [Instituições parceiras](#instituições-parceiras)), em `campos["financiamento.banco_id"]` · "Informe um valor de veículo válido." · "O valor do veículo
 
 no financiamento deve ser igual ao valor negociado na venda." (tolerância R$ 0,01) · "A entrada deve
 
@@ -1022,9 +1022,10 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 
                  "venda_dias_retroativos": 30, "venda_acrescimo_maximo": 20.00, "prazo_reserva_dias": 7 },
 
-  "financeiro": { "dia_pagamento_comissao": 31, "prazo_primeira_parcela": 30 },
+  "financeiro": { "dia_pagamento_comissao": 31, "prazo_primeira_parcela": 30, "desconto_primeira_parcela": 5.00 },
 
-  "consorcio": { "lance_fixo_minimo": 20.00, "lance_fixo_maximo": 30.00, "lance_embutido_maximo": 30.00 }
+  "consorcio": { "lance_fixo_minimo": 20.00, "lance_fixo_maximo": 30.00, "lance_embutido_maximo": 30.00,
+                 "desconto_primeira_parcela": 5.00 }
 
 }
 
@@ -1059,6 +1060,8 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 | `financeiro.prazo_primeira_parcela` (dias, 1–365) | 30 | Primeira parcela do financiamento: depois de hoje e até este prazo. Card #129: mínimo de 1 dia autorizado pelo P.O.; PUT com zero retorna 422 |
 | `consorcio.lance_fixo_minimo` / `lance_fixo_maximo` (%) | 20,00 / 30,00 | Faixa que limita o percentual de lance fixo do grupo |
 | `consorcio.lance_embutido_maximo` (%) | 30,00 | Teto do lance embutido (vale o menor entre este e o do grupo) |
+| `financeiro.desconto_primeira_parcela` (%, 0–10) | 5,00 | Desconto na 1ª parcela do financiamento, custeado pela loja; gravado no contrato na criação (migration `V18`; percentual e teto a confirmar com o P.O.). Opcional no `PUT`; fora da faixa → `422` "O desconto da 1ª parcela do financiamento deve ficar entre 0% e 10%" |
+| `consorcio.desconto_primeira_parcela` (%, 0–10) | 5,00 | O mesmo para a 1ª parcela da cota de consórcio |
 
 A admissão mínima (01/01/1950) e a quilometragem máxima (9.999.999 km) continuam fixas no código: são
 
@@ -1090,7 +1093,8 @@ Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, ve
 
 `financiamento`, `outros`; saída: `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`,
 
-`marketing`, `impostos`, `outros`) — senão `422` `campos.categoria`. `forma` obrigatória quando
+`marketing`, `impostos`, `outros`, `subsidio`) — senão `422` `campos.categoria`. `subsidio` ("Subsídio da 1ª
+parcela") é a saída que a loja lança ao confirmar a 1ª parcela com desconto (ver [Financiamentos](#financiamentos)). `forma` obrigatória quando
 
 pago (`422` `campos.forma` "Informe como foi pago.") e gravada nula quando pendente.
 
@@ -1127,24 +1131,82 @@ ligadas; `gerada` = soma de todos; `paga`/`pendente` por status; `itens` no form
 
 chamadas simultâneas não pagam nem somam a mesma comissão duas vezes.
 
-### Financiamentos
-Card C3 (implementado). Contrato de financiamento pela **Tabela Price**: `valor_parcela` e
+### Instituições parceiras
+Card das instituições parceiras (revisão com o professor, nov/2026; migration `V18`). Quem financia é o
 
-`valor_total_financiamento` são **sempre calculados no servidor** (nunca aceitos do cliente) —
+**banco** e quem administra o consórcio é a **administradora**; a loja intermedia e acompanha o contrato
 
-parcela = P·i / (1 − (1+i)^−n) (taxa 0 → P/n) com 2 casas; total = parcela × n.
+ou a cota **só até a 1ª parcela**. Parceiro não se exclui: quem deixa de trabalhar com a loja fica
+
+inativo e não entra em contrato nem cota nova.
 
 | Método | Rota | Quem | Notas |
 |---|---|---|---|
-| `GET` | `/api/financiamentos` | todos, **filtra vendedor** | `inicio` desc, id desc. Vendedor vê só os contratos dele (por `vendedor_id`) |
+| `GET` | `/api/parceiros` | todos | Filtros opcionais `tipo` (`banco`\|`administradora`; outro valor → `400`) e `ativo` (`true`\|`false`). Ordem por nome |
+| `GET` | `/api/parceiros/{id}` | todos | `404` "Parceiro não encontrado." |
+| `POST` | `/api/parceiros` | **só admin** | `201`. Corpo `{nome, tipo, cnpj, ativo}`; `ativo` ausente = `true` |
+| `PUT` | `/api/parceiros/{id}` | **só admin** | Mesmo corpo. Inativar sempre pode; mudar o `tipo` de parceiro já usado em contrato, cota ou grupo → `409` `campos.tipo` "Este parceiro já está em uso e não pode mudar de tipo." |
+
+```json
+
+{ "id": 1, "nome": "Banco Horizonte", "tipo": "banco", "cnpj": "11222333000181", "ativo": true }
+
+```
+
+Regras: `nome` obrigatório (até 80) e único por tipo, sem diferenciar maiúsculas → `409` `campos.nome`
+
+"Já existe um banco parceiro com este nome." / "Já existe uma administradora parceira com este nome.";
+
+`tipo` obrigatório (`422`); `cnpj` opcional, com ou sem máscara, gravado só com os 14 caracteres (12
+
+letras ou números e 2 dígitos: aceita o CNPJ alfanumérico da Receita) → fora disso `422` `campos.cnpj`
+
+"CNPJ inválido: informe os 14 caracteres (ex.: 12.345.678/0001-90)."; repetido → `409` `campos.cnpj`
+
+"Já existe um parceiro com este CNPJ.". O dígito verificador do CNPJ fica para o card do CNPJ.
+
+**Parceiro em contrato ou cota novos** (financiamento, venda com financiamento, cota de consórcio):
+
+precisa existir, ser do tipo certo e estar ativo → `422` no campo de quem usa ("Selecione o banco
+
+parceiro." · "Selecione um banco parceiro cadastrado." · "O banco X está inativo e não pode ser usado
+
+em contratos novos." · "A administradora X está inativa e não pode ser usada em cotas novas.").
+
+### Financiamentos
+Card C3, revisto pelo card das instituições parceiras (`V18`). Contrato de financiamento de um **banco
+
+parceiro**, pela **Tabela Price**: `valor_parcela` e `valor_total_financiamento` são **sempre calculados
+
+no servidor** (nunca aceitos do cliente) — parcela = P·i / (1 − (1+i)^−n) (taxa 0 → P/n) com 2 casas;
+
+total = parcela × n. A loja acompanha o contrato **só até a 1ª parcela**: depois dela a dívida é entre o
+
+cliente e o banco. Não há mais pagamento parcela a parcela nem status `quitado`.
+
+**Situações** (`status`): `em_analise` → `aprovado` → `aguardando_primeira_parcela` →
+
+`primeira_parcela_paga` (final), ou `cancelado` (final).
+
+| Método | Rota | Quem | Notas |
+|---|---|---|---|
+| `GET` | `/api/financiamentos` | todos, **filtra vendedor** | `inicio` desc, id desc. Vendedor vê só os contratos dele (por `vendedor_id`). Filtro opcional `em_atraso` (`true`\|`false`) |
 | `POST` | `/api/financiamentos` | todos, **força vendedor** | Cadastra o contrato (`201`). Vendedor logado registra sempre em nome próprio |
-| `PATCH` | `/api/financiamentos/{id}/parcela` | admin, gerente | +1 em `parcelas_pagas`; na última, `quitado`. Só contrato **ativo** recebe parcela: em análise ou aprovado → `409` "Só contratos ativos recebem pagamento de parcela. Ative o contrato primeiro."; cancelado/quitado/completo → `409` "Este contrato não aceita mais pagamento de parcelas." |
-| `PATCH` | `/api/financiamentos/{id}/status` | admin, gerente | Corpo `{status}` (`em_analise`\|`aprovado`\|`ativo`\|`cancelado`). `quitado` → `422` (só pela última parcela); contrato quitado/cancelado → `409` "Este contrato não pode mais mudar de status." · cancelar o contrato que pagou uma venda → `409` "Este contrato pagou uma venda e não pode ser cancelado." · contrato com parcela paga não volta para `em_analise` nem `aprovado` → `409` "Contrato com parcela paga não volta para em análise nem para aprovado." |
-| `POST` | `/api/financiamentos/simular` | todos | Não grava. Mesmas contas de `lib/financeiro.ts#simular` |
+| `POST` | `/api/financiamentos/{id}/primeira-parcela` | admin, gerente | Confirma a 1ª parcela. Corpo `{data_pagamento}`. Só contrato `aguardando_primeira_parcela`: em análise ou aprovado → `409` "Só contratos aguardando a 1ª parcela podem ter a 1ª parcela confirmada."; já confirmado → `409` "A 1ª parcela deste contrato já foi confirmada e ele não muda mais de status."; cancelado → `409` "Este contrato foi cancelado e não muda mais de status.". `data_pagamento` obrigatória, não futura e não anterior ao cadastro do contrato (`422` `campos.data_pagamento`) |
+| `PATCH` | `/api/financiamentos/{id}/status` | admin, gerente | Corpo `{status}` (`em_analise`\|`aprovado`\|`aguardando_primeira_parcela`\|`cancelado`). `primeira_parcela_paga` → `422` (só pela confirmação); contrato com a 1ª parcela confirmada ou cancelado → `409` · cancelar o contrato que pagou uma venda → `409` "Este contrato pagou uma venda e não pode ser cancelado." · contrato que pagou uma venda não volta para `em_analise` nem `aprovado` → `409` "Este contrato pagou uma venda e não volta para em análise nem para aprovado." |
+| `POST` | `/api/financiamentos/simular` | todos | Não grava. Mesmas contas de `lib/financeiro.ts#simular`, mais a 1ª parcela com desconto |
 
-Corpo do `POST`: `{cliente_id, veiculo_id, vendedor, banco, valor_veiculo, entrada, valor_financiado,
+`PATCH /api/financiamentos/{id}/parcela` **saiu** (`V18`).
 
-parcelas, taxa_mensal, inicio, status}`. `taxa_mensal` é **fração mensal** (`0.0189` = 1,89% a.m.).
+Corpo do `POST`: `{cliente_id, veiculo_id, vendedor, banco_id, valor_veiculo, entrada, valor_financiado,
+
+parcelas, taxa_mensal, inicio, status}`. `banco_id` é um banco parceiro ativo (`GET
+
+/api/parceiros?tipo=banco&ativo=true`): ausente → `422` `campos.banco_id` "Selecione o banco parceiro.";
+
+inexistente ou administradora → "Selecione um banco parceiro cadastrado."; inativo → "O banco X está
+
+inativo e não pode ser usado em contratos novos.". `taxa_mensal` é **fração mensal** (`0.0189` = 1,89% a.m.).
 
 `vendedor_id` ou `vendedor` (nome) escolhe o vendedor (admin/gerente, mesmas regras da venda), ou
 
@@ -1156,7 +1218,9 @@ precisa ser **vendedor ativo**: conta de vendedor ligada a funcionário de outro
 
 nome.".
 
-`status` inicial ∈ (`em_analise`\|`aprovado`\|`ativo`), padrão `em_analise`. Regras (`422` no campo,
+`status` inicial ∈ (`em_analise`\|`aprovado`\|`aguardando_primeira_parcela`), padrão `em_analise`; outro →
+
+`422` "A situação inicial deve ser em análise, aprovado ou aguardando a 1ª parcela.". Regras (`422` no campo,
 
 mensagens do front): "Informe um valor de veículo válido." · "A entrada deve ser menor que o valor
 
@@ -1176,52 +1240,86 @@ demais para esse número de parcelas." (a parcela arredondaria para R$ 0,00). `4
 
 contrato não cancelado do veículo).
 
-**Primeira parcela** (`inicio`): depois de hoje e até o prazo das [Configurações](#configurações)
+**Primeira parcela** (`inicio` = vencimento da 1ª parcela): depois de hoje e até o prazo das
 
-(`financeiro.prazo_primeira_parcela`, inicial **30 dias**), no `POST` do contrato e no contrato criado
+[Configurações](#configurações) (`financeiro.prazo_primeira_parcela`, inicial **30 dias**), no `POST` do
 
-com a venda → `422` `campos.inicio` "A data da primeira parcela deve ser depois de hoje." ou "A primeira
+contrato e no contrato criado com a venda → `422` `campos.inicio` "A data da primeira parcela deve ser
 
-parcela deve ser em até 30 dias (até dd/MM/aaaa).".
+depois de hoje." ou "A primeira parcela deve ser em até 30 dias (até dd/MM/aaaa).".
+
+**Desconto na 1ª parcela** (custeado pela loja): o percentual de `financeiro.desconto_primeira_parcela`
+
+das Configurações (inicial **5%**) é gravado no contrato na criação e não muda se as Configurações
+
+mudarem depois. Na confirmação, paga **até o vencimento** (inclusive) → vale o desconto (parcela ×
+
+percentual, 2 casas) e a loja lança no caixa uma saída **pendente** "Subsídio da 1ª parcela · Financiamento
+
+#id · banco · cliente", categoria `subsidio`, com vencimento no dia do pagamento (o gerente quita quando
+
+acertar com o banco); paga **depois** do vencimento → sem desconto e sem lançamento.
+
+**Atraso:** contrato `aguardando_primeira_parcela` com o vencimento (`inicio`) já passado vem com
+
+`em_atraso: true` e `dias_em_atraso` (no próprio dia do vencimento ainda não há atraso).
 
 ```json
 
-{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor_id": 1, "vendedor": "Patrícia Gomes", "banco": "Itaú",
+{ "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor_id": 1, "vendedor": "Patrícia Gomes",
 
-  "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
+  "banco_id": 1, "banco": "Banco Horizonte",
 
-  "taxa_mensal": 0.018900, "valor_parcela": 2693.56, "valor_total_financiamento": 129290.88,
+  "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
 
-  "inicio": "2026-09-05", "parcelas_pagas": 1, "status": "ativo",
+  "taxa_mensal": 0.018900, "valor_parcela": 2693.56, "valor_total_financiamento": 129290.88,
 
-  "veiculo": { "id": 3, "marca": "Volkswagen", "modelo": "Nivus Highline", "ano": 2022, "cor": "Branco", "placa": "SDF4J77" },
+  "inicio": "2026-12-05", "status": "aguardando_primeira_parcela",
 
-  "cliente": { "id": 1, "nome": "Marina Alves Ribeiro" } }
+  "desconto_primeira_parcela": 5.00, "primeira_parcela_com_desconto": 2558.88,
+
+  "primeira_parcela_paga_em": null, "primeira_parcela_desconto": null, "primeira_parcela_valor_pago": null,
+
+  "em_atraso": false, "dias_em_atraso": 0,
+
+  "veiculo": { "id": 3, "marca": "Volkswagen", "modelo": "Nivus Highline", "ano": 2022, "cor": "Branco", "placa": "SDF4J77" },
+
+  "cliente": { "id": 1, "nome": "Marina Alves Ribeiro" } }
 
 ```
 
 A resposta traz os campos do contrato conforme o contrato da API **e** `veiculo`/`cliente` embutidos
 
-(formato do `FinanciamentoDTO` de `frontend/src/api/tipos.ts`) — as duas formas do front atendidas.
+(formato do `FinanciamentoDTO` de `frontend/src/api/tipos.ts`). `vendedor_id` e `vendedor` são o id e o
 
-`vendedor_id` e `vendedor` são o id e o nome do vendedor do contrato, ou `null` quando não há.
+nome do vendedor do contrato, ou `null` quando não há. Depois da confirmação, `primeira_parcela_paga_em`,
+
+`primeira_parcela_desconto` (zero se pagou atrasado) e `primeira_parcela_valor_pago` dizem o que valeu.
+
+Contratos convertidos do histórico pela `V18` não têm a data nem o desconto registrados (`null`); a
+
+coluna antiga `parcelas_pagas` fica no banco como registro e não sai mais na API.
 
 Simulação — corpo `{valor_veiculo, entrada, parcelas, taxa_mensal}`, mesmas validações (menos a do
 
 financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
 
-`{financiado, parcela, total, juros, cet_anual, tabela: [{n, parcela, juros, amortizacao, saldo}]}`
+`{financiado, parcela, total, juros, cet_anual, desconto_primeira_parcela, primeira_parcela_com_desconto,
 
-com **todas** as parcelas (a tela mostra as 5 primeiras); `cet_anual` ≈ (1+i)^12 − 1, em fração.
+tabela: [{n, parcela, juros, amortizacao, saldo}]}` com **todas** as parcelas (a tela mostra as 5
 
-`parcela` e `total` são os mesmos que o `POST /api/financiamentos` grava em `valor_parcela` e
+primeiras); `cet_anual` ≈ (1+i)^12 − 1, em fração. `parcela` e `total` são os mesmos que o `POST
 
-`valor_total_financiamento` (parcela com 2 casas; total = parcela × n); `juros` = total − financiado,
+/api/financiamentos` grava em `valor_parcela` e `valor_total_financiamento` (parcela com 2 casas; total =
 
-nunca negativo.
+parcela × n); `juros` = total − financiado, nunca negativo. `desconto_primeira_parcela` é o percentual
+
+atual das Configurações e `primeira_parcela_com_desconto` a 1ª parcela com ele.
 
 ### Consórcios
-Card C4 (implementado). Cotas de consórcio em **grupos** (dado de referência). Taxas, total e
+Card C4, revisto pelo card das instituições parceiras (`V18`). Cotas de consórcio em **grupos** (dado de
+referência), cada grupo de uma **administradora parceira**; a loja acompanha a cota **só até a 1ª parcela**
+(depois dela a cota segue com a administradora). Taxas, total e
 
 parcela **não vêm do cliente**: as taxas são as do grupo (copiadas para a cota na adesão) e
 
@@ -1231,17 +1329,55 @@ total / parcelas (2 casas) — `calcularPlanoConsorcio` do front.
 
 | Método | Rota | Quem | Notas |
 |---|---|---|---|
-| `GET` | `/api/consorcios/grupos` | todos | `{codigo, descricao, limite_carta, taxa_administracao, fundo_reserva, seguro, lance_fixo_percentual, lance_embutido_maximo}` (taxas e regras de lance em %), do menor limite ao maior |
-| `GET` | `/api/consorcios` | todos, **filtra vendedor** | `data_adesao` desc, id desc. Vendedor vê só as cotas dele |
+| `GET` | `/api/consorcios/grupos` | todos | `{codigo, descricao, limite_carta, taxa_administracao, fundo_reserva, seguro, lance_fixo_percentual, lance_embutido_maximo, administradora_id, administradora, administradora_ativa}` (taxas e regras de lance em %; administradora `null` enquanto não vinculada), do menor limite ao maior |
+| `PUT` | `/api/consorcios/grupos/{codigo}/administradora` | **só admin** | Corpo `{administradora_id}`: o grupo passa a ser desta administradora parceira ativa (`422` `campos.administradora_id` se ausente, inexistente, banco ou inativa; `404` "Grupo de consórcio não encontrado."). As cotas já feitas continuam com a administradora com que foram feitas |
+| `GET` | `/api/consorcios` | todos, **filtra vendedor** | `data_adesao` desc, id desc. Vendedor vê só as cotas dele. Filtro opcional `em_atraso` (`true`\|`false`) |
 | `POST` | `/api/consorcios` | todos, **força vendedor** | `201`. `numero_cota` sorteado (5 dígitos, único); `valor_lance` conforme o tipo de lance (ver "Lance", abaixo); `veiculo_id` nulo |
 | `PUT` | `/api/consorcios/{id}` | todos, **força vendedor** | Mesmo corpo e regras; recalcula taxas/total/parcela e o lance; `numero_cota` e `veiculo_id` não mudam. Vendedor alterando cota de outro → `403`. Encerrada → `409` "Consórcios encerrados não podem ser alterados." |
-| `DELETE` | `/api/consorcios/{id}` | admin, gerente | `204` · `404` "Consórcio não encontrado." · `409` "Consórcios contemplados ou encerrados não podem ser excluídos." |
+| `POST` | `/api/consorcios/{id}/primeira-parcela` | admin, gerente | Confirma a 1ª parcela: corpo `{data_pagamento}`; a cota passa a `ativo`. Só cota `aguardando_primeira_parcela` (`409` "Só cotas aguardando a 1ª parcela podem ter a 1ª parcela confirmada." / "A 1ª parcela desta cota já foi confirmada."). `data_pagamento` obrigatória, não futura e não anterior à adesão (`422`) |
+| `DELETE` | `/api/consorcios/{id}` | admin, gerente | `204` · `404` "Consórcio não encontrado." · `409` "Consórcios com a 1ª parcela confirmada não podem ser excluídos." (ativa, contemplada ou encerrada) |
 
-Corpo: `{cliente_id, vendedor, administradora, grupo, valor_carta, parcelas, data_adesao, status,
+Corpo: `{cliente_id, vendedor, grupo, valor_carta, parcelas, data_adesao, vencimento_primeira_parcela,
 
-tipo_lance, valor_lance, percentual_lance}`. `status` inicial ∈ (`em_analise`\|`ativo`\|`contemplado`), padrão
+status, tipo_lance, valor_lance, percentual_lance}`. A **administradora** não vem mais no corpo (`V18`): é
 
-`em_analise`; no `PUT` aceita também `cancelado` (`encerrado` não se escolhe). `tipo_lance` ∈
+a do grupo, que precisa estar vinculada e ativa na adesão ou quando a cota muda de grupo (`422`
+
+`campos.grupo` "Este grupo ainda não tem administradora parceira. Peça ao administrador para vincular
+
+uma." / "A administradora X está inativa e não pode ser usada em cotas novas."); na edição sem trocar de
+
+grupo, a cota segue com a administradora com que foi feita.
+
+**Situações** (`status`): `em_analise` → `aguardando_primeira_parcela` → `ativo` (1ª parcela confirmada) →
+
+`contemplado` (informado pela administradora; continua liberando a venda por consórcio), ou `cancelado`;
+
+`encerrado` é a cota usada numa venda (não se escolhe). Inicial ∈ (`em_analise`\|`aguardando_primeira_parcela`),
+
+padrão `em_analise`. No `PUT`, antes da confirmação a cota circula entre `em_analise`,
+
+`aguardando_primeira_parcela` e `cancelado` (`ativo` → `422` "A cota fica ativa pela confirmação da 1ª
+
+parcela."; `contemplado` → `422` "Só a cota ativa, com a 1ª parcela confirmada, pode ser contemplada.");
+
+depois dela a única mudança é `ativo` → `contemplado` (outra → `409` "Depois de confirmada a 1ª parcela, a
+
+cota só muda de situação para contemplada.").
+
+**Vencimento da 1ª parcela** (`vencimento_primeira_parcela`): opcional; ausente no cadastro = a data de
+
+adesão; na edição fica o que estava (acompanhando a adesão, com a mesma distância em dias, se ela mudar).
+
+Não pode ser anterior à adesão nem passar do prazo `financeiro.prazo_primeira_parcela` depois dela (`422`
+
+`campos.vencimento_primeira_parcela`). Desconto, subsídio e atraso seguem as regras do financiamento, com
+
+`consorcio.desconto_primeira_parcela` (inicial **5%**) e o vencimento da cota; o lançamento sai como
+
+"Subsídio da 1ª parcela · Consórcio cota N · administradora · cliente".
+
+`tipo_lance` ∈
 
 (`sem_lance`\|`livre`\|`fixo`\|`embutido`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
 
@@ -1253,7 +1389,7 @@ logado é sempre ele mesmo e precisa ser **vendedor ativo** (`403` "Sua conta n�
 
 ativo, então não é possível registrar consórcios em seu nome."). Regras (`422` no campo, mensagens da tela): "Selecione um cliente." · "Selecione um
 
-vendedor." · "Informe a administradora." · "Selecione um grupo de consórcio." · "Informe o valor da
+vendedor." · "Selecione um grupo de consórcio." · "Informe o valor da
 
 carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a quantidade de parcelas." ·
 
@@ -1330,11 +1466,19 @@ embutidos, `credito_liquido` = R$ 90.000.
 
 { "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor_id": 3, "vendedor": "Beatriz Ramos",
 
-  "administradora": "AutoSystem Consórcios", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
+  "administradora_id": 5, "administradora": "Consórcio Aurora", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
 
-  "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
+  "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
 
-  "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04", "status": "ativo",
+  "parcelas": 80, "valor_parcela": 1785.00, "data_adesao": "2026-09-04",
+
+  "vencimento_primeira_parcela": "2026-09-09", "desconto_primeira_parcela": 5.00,
+
+  "primeira_parcela_com_desconto": 1695.75, "primeira_parcela_paga_em": "2026-09-08",
+
+  "primeira_parcela_desconto": 89.25, "primeira_parcela_valor_pago": 1695.75,
+
+  "em_atraso": false, "dias_em_atraso": 0, "status": "ativo",
 
   "tipo_lance": "sem_lance", "valor_lance": null, "percentual_lance": null, "credito_liquido": 120000.00,
 

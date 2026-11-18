@@ -82,15 +82,22 @@ public class SegurancaConfig {
                         .requestMatchers(HttpMethod.POST, "/api/veiculos/**").hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.PUT, "/api/veiculos/**").hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.DELETE, "/api/veiculos/**").hasAnyRole("ADMIN", "GERENTE")
-                        // Financiamentos: registrar parcela e mudar status do contrato (listar,
+                        // Financiamentos: confirmar a 1a parcela e mudar status do contrato (listar,
                         // registrar e simular seguem liberados aos tres perfis)
-                        .requestMatchers(HttpMethod.PATCH, "/api/financiamentos/*/parcela",
-                                "/api/financiamentos/*/status").hasAnyRole("ADMIN", "GERENTE")
-                        // Consorcios: excluir a cota (os demais verbos seguem liberados aos tres perfis)
+                        .requestMatchers(HttpMethod.POST, "/api/financiamentos/*/primeira-parcela")
+                                .hasAnyRole("ADMIN", "GERENTE")
+                        .requestMatchers(HttpMethod.PATCH, "/api/financiamentos/*/status").hasAnyRole("ADMIN", "GERENTE")
+                        // Consorcios: confirmar a 1a parcela e excluir a cota (os demais verbos seguem liberados
+                        // aos tres perfis)
+                        .requestMatchers(HttpMethod.POST, "/api/consorcios/*/primeira-parcela")
+                                .hasAnyRole("ADMIN", "GERENTE")
                         .requestMatchers(HttpMethod.DELETE, "/api/consorcios/**").hasAnyRole("ADMIN", "GERENTE")
                         // So admin
                         .requestMatchers("/api/usuarios/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracoes/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/parceiros/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/parceiros/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/consorcios/grupos/**").hasRole("ADMIN")
                         // Demais rotas de API: qualquer usuario logado (inclui swagger/actuator)
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html",
