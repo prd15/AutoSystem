@@ -14,10 +14,10 @@ export type SenhaEntrada = { senha_atual: string; nova_senha: string };
 export type ConfiguracoesDTO = {
   concessionaria: { nome: string; cnpj: string | null; telefone: string | null; email: string | null; cidade: string | null; uf: string | null };
   comercial: { comissao_padrao: Decimal; limite_desconto: Decimal; comissao_maxima: Decimal; venda_dias_retroativos: number; venda_acrescimo_maximo: Decimal; prazo_reserva_dias: number };
-  financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number };
+  financeiro: { dia_pagamento_comissao: number; prazo_primeira_parcela: number; desconto_primeira_parcela: Decimal };
   consorcio: LimitesConsorcioDTO;
 };
-export type LimitesConsorcioDTO = { lance_fixo_minimo: Decimal; lance_fixo_maximo: Decimal; lance_embutido_maximo: Decimal };
+export type LimitesConsorcioDTO = { lance_fixo_minimo: Decimal; lance_fixo_maximo: Decimal; lance_embutido_maximo: Decimal; desconto_primeira_parcela: Decimal };
 export type ConfiguracoesEntrada = ConfiguracoesDTO;
 
 /** Data ISO sem hora: "2026-09-10". */
@@ -553,6 +553,10 @@ export type GrupoConsorcioDTO = {
   seguro: Decimal;
   lance_fixo_percentual: Decimal;
   lance_embutido_maximo: Decimal;
+  /** Nulos enquanto o grupo não tem administradora vinculada. */
+  administradora_id: number | null;
+  administradora: string | null;
+  administradora_ativa: boolean | null;
 };
 
 export type FinanciamentoEntrada = {

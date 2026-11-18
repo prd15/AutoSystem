@@ -100,8 +100,8 @@ function arvore(no) {
 const configuracoesValidas = {
   concessionaria: { nome: "Loja API", cnpj: null, telefone: null, email: null, cidade: null, uf: null },
   comercial: { comissao_padrao: 1.5, comissao_maxima: 10, limite_desconto: 5, venda_dias_retroativos: 365, venda_acrescimo_maximo: 15, prazo_reserva_dias: 7 },
-  financeiro: { dia_pagamento_comissao: 30, prazo_primeira_parcela: 365 },
-  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
+  financeiro: { dia_pagamento_comissao: 30, prazo_primeira_parcela: 365, desconto_primeira_parcela: 5 },
+  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30, desconto_primeira_parcela: 5 },
 }
 function fixtureFormulario(opcoes = {}) {
   const runtime = hooks()

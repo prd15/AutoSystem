@@ -5,8 +5,8 @@ import { hooks, carregar, arvore, texto, diferida, janela } from "./helpers/harn
 const dados = {
   concessionaria: { nome: "Loja do servidor", cnpj: null, telefone: "31999999999", email: null, cidade: "Belo Horizonte", uf: "MG" },
   comercial: { comissao_padrao: 2.75, limite_desconto: 4.5, comissao_maxima: 10, venda_dias_retroativos: 30, venda_acrescimo_maximo: 15, prazo_reserva_dias: 7 },
-  financeiro: { dia_pagamento_comissao: 21, prazo_primeira_parcela: 365 },
-  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 },
+  financeiro: { dia_pagamento_comissao: 21, prazo_primeira_parcela: 365, desconto_primeira_parcela: 4.5 },
+  consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30, desconto_primeira_parcela: 6 },
 }
 function fixture(perfil = "admin", api = {}, auth = {}) {
   const runtime = hooks(), sessao = carregar("api/sessao.ts"), window = janela(), chamadas = [], toasts = []
@@ -17,7 +17,7 @@ function fixture(perfil = "admin", api = {}, auth = {}) {
   let tema = "light"
   const modulo = carregar("features/configuracoes/configuracoes-page.tsx", {
     react: runtime.react, "@/auth-context": { useAuth: () => contexto }, "@/api": { configuracoesApi, ApiError }, "@/api/sessao": sessao,
-    "@/components/theme-provider": { useTheme: () => ({ tema, setTema: valor => { tema = valor } }) },
+    "@/components/theme-provider": { useTheme: () => ({ tema, setTema: valor => { tema = valor } }) }, "@/lib/format": carregar("lib/format.ts"),
     sonner: { toast: { success: msg => toasts.push(["success", msg]), error: msg => toasts.push(["error", msg]) } },
   }, { window, localStorage: { getItem() { assert.fail("Configurações não podem ler storage") }, setItem() { assert.fail("Configurações não podem salvar storage") } } })
   runtime.render(() => modulo.ConfiguracoesPage())
@@ -48,7 +48,7 @@ test("vendedor exibe cartões pessoais diretamente, sem navegação ou painel de
 for (const perfil of ["admin", "gerente"]) test(`${perfil} mantém navegação entre as duas abas e preserva o rascunho pessoal`, async () => {
   const f = fixture(perfil), tree = await f.tree()
   assert.equal(arvore(tree).filter(no => no.type === "TabsList").length, 1)
-  assert.deepEqual(arvore(tree).filter(no => no.type === "TabsTrigger").map(no => [no.props.value, texto(no)]), [["comercial", "Comercial"], ["conta", "Minha conta e aparência"]])
+  assert.deepEqual(arvore(tree).filter(no => no.type === "TabsTrigger").map(no => [no.props.value, texto(no)]), [["comercial", "Comercial"], ["parceiros", "Instituições parceiras"], ["conta", "Minha conta e aparência"]])
   const navegar = async valor => { arvore(await f.tree()).find(no => no.type === "Tabs").props.onValueChange(valor); return f.tree() }
   await navegar("conta")
   input(await f.tree(), "config-conta-nome").props.onChange({ target: { value: "Rascunho pessoal" } })
@@ -97,6 +97,41 @@ test("prazo padrão da reserva aceita só de 1 a 30 dias inteiros e vai no PUT",
   input(await f.tree(), "config-prazo_reserva_dias").props.onChange({ target: { value: "3" } })
   await botao(await f.tree(), "Salvar alterações").props.onClick()
   assert.equal(f.chamadas[0][1].comercial.prazo_reserva_dias, 3)
+})
+
+test("descontos da 1ª parcela: admin edita de 0 a 10% e envia os dois percentuais no PUT", async () => {
+  const f = fixture()
+  assert.equal(input(await f.tree(), "config-desconto-parcela").props.value, "4,5")
+  assert.equal(input(await f.tree(), "consorcio-desconto_primeira_parcela").props.value, "6")
+  input(await f.tree(), "config-desconto-parcela").props.onChange({ target: { value: "10,01" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(f.chamadas.length, 0)
+  assert.match(texto(await f.tree()), /desconto da 1ª parcela do financiamento deve ficar entre 0% e 10%/)
+  input(await f.tree(), "config-desconto-parcela").props.onChange({ target: { value: "0" } })
+  input(await f.tree(), "consorcio-desconto_primeira_parcela").props.onChange({ target: { value: "10" } })
+  await botao(await f.tree(), "Salvar alterações").props.onClick()
+  assert.equal(f.chamadas[0][1].financeiro.desconto_primeira_parcela, 0)
+  assert.equal(f.chamadas[0][1].consorcio.desconto_primeira_parcela, 10)
+  f.runtime.unmount()
+})
+
+test("gerente vê os descontos da 1ª parcela desabilitados e a aba de parceiros sem edição", async () => {
+  const f = fixture("gerente"), tree = await f.tree()
+  for (const id of ["config-desconto-parcela", "consorcio-desconto_primeira_parcela"]) {
+    assert.ok(arvore(tree).some(no => no.type === "fieldset" && no.props.disabled === true && arvore(no).includes(input(tree, id))), id)
+  }
+  assert.equal(arvore(tree).find(no => no.type === "InstituicoesParceiras").props.podeEditar, false)
+  f.runtime.unmount()
+})
+
+test("parceiros: admin edita na aba própria e vendedor só lê abaixo de Minha conta", async () => {
+  const admin = fixture("admin"), arvoreAdmin = await admin.tree()
+  const aba = arvore(arvoreAdmin).find(no => no.type === "TabsContent" && no.props.value === "parceiros")
+  assert.equal(arvore(aba).find(no => no.type === "InstituicoesParceiras").props.podeEditar, true)
+  admin.runtime.unmount()
+  const vendedor = fixture("vendedor"), arvoreVendedor = await vendedor.tree()
+  assert.equal(arvore(arvoreVendedor).find(no => no.type === "InstituicoesParceiras").props.podeEditar, false)
+  vendedor.runtime.unmount()
 })
 
 test("gerente vê o prazo padrão da reserva, mas não altera", async () => {
