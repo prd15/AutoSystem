@@ -313,3 +313,33 @@ test("fechar a confirmação leva o foco ao destino informado, sem devolver ao b
   assert.equal(arvore(semDestino.dialogo).find(no => no?.type === "DialogContent").props.onCloseAutoFocus, undefined)
   semDestino.runtime.unmount()
 })
+
+function resumo(props) {
+  const modulo = carregar("components/resumo-primeira-parcela.tsx", { "@/lib/format": formato, "@/lib/primeira-parcela": primeira, "@/lib/utils": { cn: (...p) => p.filter(Boolean).join(" ") } })
+  return texto(modulo.ResumoPrimeiraParcela({ primeira: 1900, demais: 2000, desconto: 5, instituicao: "banco", vencimento: "2030-01-10", ...props })).replace(/\s/g, " ")
+}
+
+test("1ª parcela vencida mostra o valor cheio e que o prazo do desconto acabou", () => {
+  const vencida = resumo({ vencida: true })
+  assert.match(vencida, /1ª parcela sem desconto/); assert.match(vencida, /prazo do desconto encerrado em 10\/01\/2030/)
+  assert.doesNotMatch(vencida, /1\.900,00|com 5% de desconto|se paga até o vencimento/)
+  assert.match(vencida, /2\.000,00/); assert.match(vencida, /pagas direto ao banco/)
+  const noPrazo = resumo({})
+  assert.match(noPrazo, /com 5% de desconto/); assert.match(noPrazo, /1\.900,00/); assert.doesNotMatch(noPrazo, /prazo do desconto encerrado/)
+  assert.doesNotMatch(resumo({ vencida: true, desconto: 0, primeira: 2000 }), /sem desconto|encerrado/)
+})
+
+test("valor em aberto da 1ª parcela perde o desconto só com atraso", () => {
+  const item = { valor_parcela: 2000, primeira_parcela_com_desconto: 1900 }
+  assert.equal(primeira.valorPrimeiraParcela({ ...item, em_atraso: false }), 1900)
+  assert.equal(primeira.valorPrimeiraParcela({ ...item, em_atraso: true }), 2000)
+})
+
+test("contrato vencido aparece sem desconto na lista e no detalhe", async () => {
+  const f = paginaFinanciamentos({ dados: [contrato({ em_atraso: true, dias_em_atraso: 3 })] }); await f.flush()
+  const celula = f.nos().find(no => no?.type === "td" && /prazo encerrado/.test(texto(no)))
+  assert.match(texto(celula).replace(/\s/g, " "), /2\.000,00/); assert.doesNotMatch(texto(celula), /1\.900,00|com desconto até/)
+  await f.abrir()
+  assert.equal(f.nos().find(no => no?.type === "ResumoPrimeiraParcela").props.vencida, true)
+  f.runtime.unmount()
+})

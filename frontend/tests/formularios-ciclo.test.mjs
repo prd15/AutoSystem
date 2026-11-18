@@ -151,3 +151,9 @@ for (const tipo of ["lancamento", "financiamento", "simulador"]) {
     f.runtime.unmount()
   })
 }
+
+test("simulador usa o mesmo rótulo de vencimento dos formulários", async () => {
+  const f = fixture("simulador"); await f.preparar()
+  assert.ok(f.field("Vencimento da 1ª parcela")); assert.equal(f.field("Primeira parcela"), undefined)
+  f.runtime.unmount()
+})

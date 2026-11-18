@@ -13,7 +13,7 @@ import { alvoFinanciamento, avisoLiberacaoFinanciamento, confirmacaoFinanciament
 import { useFinanciamentos } from "@/features/financiamentos/use-financiamentos"
 import { percentual } from "@/lib/financeiro"
 import { dataBR, hojeISO, iniciais, moeda, moedaCompacta, moedaCurta } from "@/lib/format"
-import { textoAtraso, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
+import { textoAtraso, valorPrimeiraParcela, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
 import { cn } from "@/lib/utils"
 
 export function Financiamentos({ onSimular }: { onSimular: () => void }) {
@@ -26,7 +26,7 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
   const financiado = contratos.filter((f) => f.status !== "cancelado").reduce((s, f) => s + f.valor_financiado, 0)
   const mes = hojeISO().slice(0, 7)
   const vencendoMes = aguardando.filter((f) => f.inicio.startsWith(mes))
-  const valorMes = vencendoMes.reduce((s, f) => s + f.primeira_parcela_com_desconto, 0)
+  const valorMes = vencendoMes.reduce((s, f) => s + valorPrimeiraParcela(f), 0)
 
   if (carregando) return <p role="status">Carregando financiamentos...</p>
   if (erro) return <div role="alert"><p>{erro}</p><Button onClick={() => void recarregar()}>Tentar novamente</Button></div>
@@ -96,7 +96,7 @@ export function Financiamentos({ onSimular }: { onSimular: () => void }) {
                   {paga ? (
                     <PagamentoPrimeiraParcela pagaEm={f.primeira_parcela_paga_em} desconto={f.primeira_parcela_desconto} valorPago={f.primeira_parcela_valor_pago} />
                   ) : !cancelado && (
-                    <ResumoPrimeiraParcela primeira={f.primeira_parcela_com_desconto} demais={f.valor_parcela} desconto={f.desconto_primeira_parcela} instituicao="banco" vencimento={f.inicio} />
+                    <ResumoPrimeiraParcela primeira={f.primeira_parcela_com_desconto} demais={f.valor_parcela} desconto={f.desconto_primeira_parcela} instituicao="banco" vencimento={f.inicio} vencida={f.em_atraso} />
                   )}
 
                   <dl className="tabular grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">

@@ -1066,6 +1066,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
                           desconto={financiamentoSelecionado.desconto_primeira_parcela}
                           instituicao="banco"
                           vencimento={financiamentoSelecionado.inicio}
+                          vencida={financiamentoSelecionado.em_atraso}
                         />
                       )}
                     </>

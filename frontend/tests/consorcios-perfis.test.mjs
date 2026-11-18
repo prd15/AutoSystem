@@ -78,3 +78,14 @@ test("1ª parcela em atraso da cota tem destaque e filtro", async () => {
   assert.equal(botao(tree, "Ver detalhes") !== undefined, true)
   runtime.unmount()
 })
+
+test("cota vencida aparece sem desconto na lista e no detalhe", async () => {
+  const vencida = { ...cota, valor_parcela: 1000, em_atraso: true, dias_em_atraso: 2 }
+  const { runtime, abrir } = pagina("admin", vencida)
+  let tree = await runtime.flush()
+  const linha = texto(arvore(tree).find(no => no.type === "tr" && no.props.onClick))
+  assert.match(linha, /venceu em 2026-10-10, sem desconto/); assert.doesNotMatch(linha, /vence em/); assert.doesNotMatch(linha, /950/)
+  tree = await abrir()
+  assert.equal(arvore(tree).find(no => no.type === "ResumoPrimeiraParcela").props.vencida, true)
+  runtime.unmount()
+})

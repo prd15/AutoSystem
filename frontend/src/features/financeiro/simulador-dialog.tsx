@@ -155,7 +155,7 @@ export function SimuladorDialog({
           {/* Entradas */}
           <fieldset disabled={salvando || carregando} className="space-y-4">
             {!limites.dados && <p role="status">{limites.erro ?? "Consultando prazo administrativo..."}{limites.erro && <Button onClick={limites.recarregar}>Tentar novamente</Button>}</p>}
-            <Field label="Primeira parcela" erro={errosApi.inicio} dica={limites.dados ? `Depois de hoje e em até ${limites.dados.financeiro.prazo_primeira_parcela} dias.` : undefined}>{p => <Input {...p} type="date" min={somarDiasISO(hojeISO(), 1)} max={limites.dados ? somarDiasISO(hojeISO(), limites.dados.financeiro.prazo_primeira_parcela) : undefined} value={inicio} onChange={e => setInicio(e.target.value)} />}</Field>
+            <Field label="Vencimento da 1ª parcela" erro={errosApi.inicio} dica={limites.dados ? `Depois de hoje e em até ${limites.dados.financeiro.prazo_primeira_parcela} dias.` : undefined}>{p => <Input {...p} type="date" min={somarDiasISO(hojeISO(), 1)} max={limites.dados ? somarDiasISO(hojeISO(), limites.dados.financeiro.prazo_primeira_parcela) : undefined} value={inicio} onChange={e => setInicio(e.target.value)} />}</Field>
             {carregando && <p role="status">Carregando clientes e veículos...</p>}
             {erro && <div role="alert">{erro}<Button onClick={recarregar}>Tentar novamente</Button></div>}
             {simulando && <p role="status">Simulando no servidor...</p>}

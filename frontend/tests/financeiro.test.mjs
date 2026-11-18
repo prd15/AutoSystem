@@ -355,6 +355,7 @@ test("Gestão Financeira mostra a 1ª parcela da cota, a ação de confirmar e o
   let tree = fixtureConsorcios({ consorcios: [base, { ...base, id: 77, em_atraso: true, dias_em_atraso: 2 }], carregado: true, carregando: false, erro: null })
   const runtime = fixtureConsorcios.runtime
   assert.match(texto(tree), /vence em 10\/10\/2026/); assert.match(texto(tree), /1ª parcela em atraso há 2 dias/)
+  assert.match(texto(tree), /venceu em 10\/10\/2026, sem desconto/)
   assert.deepEqual(arvore(tree).filter(no => no.type === "AcaoPrimeiraParcela").map(no => no.props.alvo.cota), [base.id, 77])
   const filtro = () => arvore(tree).find(no => no.type === "Button" && texto(no).startsWith("1ª parcela em atraso"))
   assert.equal(filtro().props["aria-pressed"], false)

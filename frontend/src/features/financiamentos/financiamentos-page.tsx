@@ -15,7 +15,7 @@ import { PagamentoPrimeiraParcela, ResumoPrimeiraParcela } from "@/components/re
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ORDEM_STATUS_FINANCIAMENTO, ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
-import { textoAtraso, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
+import { textoAtraso, valorPrimeiraParcela, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
 import { cn } from "@/lib/utils"
 import type { StatusFinanciamento } from "@/api/tipos"
 import { financeiroApi } from "@/api/financeiro"
@@ -442,7 +442,7 @@ export function FinanciamentosPage() {
                         <div className="font-medium tabular-nums">
                           {moeda(
                             financiamento.primeira_parcela_valor_pago ??
-                              financiamento.primeira_parcela_com_desconto
+                              valorPrimeiraParcela(financiamento)
                           )}
                         </div>
 
@@ -451,7 +451,9 @@ export function FinanciamentosPage() {
                             ? financiamento.primeira_parcela_paga_em
                               ? `paga em ${dataBR(financiamento.primeira_parcela_paga_em)}`
                               : "paga"
-                            : "com desconto até o vencimento"}
+                            : financiamento.em_atraso
+                              ? "sem desconto: prazo encerrado"
+                              : "com desconto até o vencimento"}
                         </div>
                       </td>
 
@@ -683,6 +685,7 @@ export function FinanciamentosPage() {
                     desconto={financiamento.desconto_primeira_parcela}
                     instituicao="banco"
                     vencimento={financiamento.inicio}
+                    vencida={financiamento.em_atraso}
                   />
                 )}
               </div>

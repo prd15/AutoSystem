@@ -16,7 +16,7 @@ import {
   dataBR,
   moeda,
 } from "@/lib/format"
-import { textoAtraso } from "@/lib/primeira-parcela"
+import { textoAtraso, valorPrimeiraParcela } from "@/lib/primeira-parcela"
 import { cn } from "@/lib/utils"
 import { alvoConsorcio, avisoLiberacaoConsorcio, confirmacaoConsorcio } from "@/features/consorcios/confirmacao-consorcio"
 import { primeiraParcelaConfirmada, ROTULO_STATUS, VARIANTE_STATUS_CONSORCIO } from "@/features/consorcios/consorcio-helpers"
@@ -55,7 +55,7 @@ export function Consorcios() {
     aguardando.reduce(
       (soma, item) =>
         soma +
-        item.primeira_parcela_com_desconto,
+        valorPrimeiraParcela(item),
       0
     )
 
@@ -355,12 +355,14 @@ export function Consorcios() {
                         </td>
 
                         <td className="px-4 py-3">
-                          <p className="tabular-nums">{moeda(item.primeira_parcela_valor_pago ?? item.primeira_parcela_com_desconto)}</p>
+                          <p className="tabular-nums">{moeda(item.primeira_parcela_valor_pago ?? valorPrimeiraParcela(item))}</p>
 
                           <p className={cn("mb-1.5 text-[11px]", item.em_atraso ? "text-destructive font-medium" : "text-muted-foreground")}>
                             {primeiraParcelaConfirmada(item.status)
                               ? item.primeira_parcela_paga_em ? `paga em ${dataBR(item.primeira_parcela_paga_em)}` : "paga"
-                              : `vence em ${dataBR(item.vencimento_primeira_parcela)}`}
+                              : item.em_atraso
+                                ? `venceu em ${dataBR(item.vencimento_primeira_parcela)}, sem desconto`
+                                : `vence em ${dataBR(item.vencimento_primeira_parcela)}`}
                           </p>
 
                           <AcaoPrimeiraParcela item={item} confirmacao={confirmacaoConsorcio} alvo={alvoConsorcio(item)} avisoLiberacao={avisoLiberacaoConsorcio(item)} />

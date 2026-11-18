@@ -10,6 +10,7 @@ export function ResumoPrimeiraParcela({
   instituicao,
   vencimento,
   estimativa = false,
+  vencida = false,
   className,
 }: {
   primeira: number
@@ -19,18 +20,22 @@ export function ResumoPrimeiraParcela({
   instituicao: Instituicao
   vencimento?: string
   estimativa?: boolean
+  /** 1ª parcela em atraso: mostra o valor cheio, o mesmo que a confirmação aplica hoje. */
+  vencida?: boolean
   className?: string
 }) {
+  const semPrazo = vencida && desconto > 0
   return (
     <div className={cn("bg-primary/5 border-primary/10 space-y-2 rounded-lg border p-3 text-[13px]", className)}>
       {estimativa && <p className="text-muted-foreground text-[12px] font-medium">Valores em estimativa. O servidor calcula ao salvar.</p>}
       <dl className="space-y-1.5">
         <div className="flex items-baseline justify-between gap-3">
           <dt className="text-muted-foreground">
-            {desconto > 0 ? `1ª parcela com ${percentualBR(desconto)} de desconto` : "1ª parcela"}
-            {desconto > 0 && <span className="block text-[12px]">se paga até o vencimento{vencimento ? ` (${dataBR(vencimento)})` : ""}</span>}
+            {semPrazo ? "1ª parcela sem desconto" : desconto > 0 ? `1ª parcela com ${percentualBR(desconto)} de desconto` : "1ª parcela"}
+            {semPrazo && <span className="block text-[12px]">prazo do desconto encerrado{vencimento ? ` em ${dataBR(vencimento)}` : ""}</span>}
+            {desconto > 0 && !vencida && <span className="block text-[12px]">se paga até o vencimento{vencimento ? ` (${dataBR(vencimento)})` : ""}</span>}
           </dt>
-          <dd className="tabular font-semibold">{moeda(primeira)}</dd>
+          <dd className="tabular font-semibold">{moeda(vencida ? demais : primeira)}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <dt className="text-muted-foreground">Demais parcelas</dt>
