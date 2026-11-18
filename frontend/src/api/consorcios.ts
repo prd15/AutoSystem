@@ -10,4 +10,7 @@ export const consorciosApi = {
   criar: (dados: ConsorcioEntrada) => api.post<ConsorcioDTO>("/consorcios", dados),
   atualizar: (id: number, dados: ConsorcioEntrada) => api.put<ConsorcioDTO>(`/consorcios/${id}`, dados),
   excluir: (id: number) => api.delete(`/consorcios/${id}`),
+  /** POST /api/consorcios/{id}/primeira-parcela — admin e gerente; a cota passa a `ativo`. */
+  confirmarPrimeiraParcela: (id: number, dataPagamento: string) =>
+    api.post<ConsorcioDTO>(`/consorcios/${id}/primeira-parcela`, { data_pagamento: dataPagamento }),
 }

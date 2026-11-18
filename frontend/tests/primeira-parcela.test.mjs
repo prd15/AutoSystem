@@ -191,7 +191,7 @@ test("erro 500 sem registro no servidor libera nova tentativa; consulta com falh
   assert.equal((await c.instancia.verificar(7)).situacao, "confirmada")
 })
 
-function acao({ perfil = "admin", item = contrato(), confirmar } = {}) {
+function acao({ perfil = "admin", item = contrato(), confirmar, alvoExtra = {} } = {}) {
   const runtime = hooks(), toasts = [], focos = []
   const c = confirmacao({ react: runtime.react, enviar: confirmar })
   const modulo = carregar("components/acao-primeira-parcela.tsx", {
@@ -199,7 +199,7 @@ function acao({ perfil = "admin", item = contrato(), confirmar } = {}) {
     "@/lib/confirmacao-primeira-parcela": { podeConfirmarPrimeiraParcela: c.podeConfirmarPrimeiraParcela, useEstadosConfirmacao: c.useEstadosConfirmacao }, "@/lib/format": formato, "@/lib/primeira-parcela": primeira,
     sonner: { toast: { success: (t, o) => toasts.push(["ok", t, o?.description]), error: (t, o) => toasts.push(["erro", t, o?.description]) } },
   }, { document: { getElementById: id => ({ focus: () => focos.push(id) }) } })
-  const alvo = { titulo: "Contrato #7", vencimento: "2999-01-10", parcela: 2000, comDesconto: 1900, desconto: 5 }
+  const alvo = { titulo: "Contrato #7", vencimento: "2999-01-10", parcela: 2000, comDesconto: 1900, desconto: 5, ...alvoExtra }
   let raiz, dialogo = null
   runtime.render(() => {
     raiz = modulo.AcaoPrimeiraParcela({ item, confirmacao: c.instancia, alvo, avisoLiberacao: "Libere o contrato para confirmar a 1ª parcela." })
@@ -266,5 +266,16 @@ test("data futura é barrada no campo e erro da API volta para o campo", async (
   assert.equal(f.campo().props.erro, mensagem)
   assert.deepEqual(f.toasts.at(-1), ["erro", "Não foi possível confirmar a 1ª parcela", "Confira os dados"])
   assert.equal(f.focos.at(-1), "confirmar-data-pagamento")
+  f.runtime.unmount()
+})
+
+test("data anterior à adesão da cota é barrada antes do POST", async () => {
+  const f = acao({ alvoExtra: { dataMinima: "2026-01-10" } }); await f.runtime.flush()
+  botaoConfirmar(f.raiz).props.onClick(); await f.runtime.flush()
+  assert.equal(f.entrada().props.min, "2026-01-10")
+  f.entrada().props.onChange({ target: { value: "2026-01-09" } }); await f.runtime.flush()
+  await f.enviar(); await f.runtime.flush()
+  assert.equal(f.c.posts.length, 0)
+  assert.equal(f.campo().props.erro, "A data do pagamento não pode ser anterior a 10/01/2026.")
   f.runtime.unmount()
 })

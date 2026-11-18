@@ -317,7 +317,11 @@ function fixtureConsorcios(estado, veiculos = pronta({ 9: { veiculo: { marca: "H
   const modulo = carregar("features/financeiro/consorcios.tsx", {
     react: runtime.react, "@/features/consorcios/use-consorcios": { useConsorcios: () => estado },
     "./use-veiculos-financeiros": { useVeiculosFinanceiros: () => veiculos }, "@/lib/format": formato,
+    "@/lib/primeira-parcela": carregar("lib/primeira-parcela.ts"), "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+    "@/features/consorcios/consorcio-helpers": carregar("features/consorcios/consorcio-helpers.ts"),
+    "@/features/consorcios/confirmacao-consorcio": { confirmacaoConsorcio: "instancia", alvoConsorcio: item => ({ cota: item.id }), avisoLiberacaoConsorcio: () => undefined },
   })
+  fixtureConsorcios.runtime = runtime
   return runtime.render(() => modulo.Consorcios())
 }
 
@@ -346,11 +350,40 @@ test("consórcios distinguem loading, erro e vazio, com retry do contexto", asyn
   assert.match(texto(fixtureConsorcios({ consorcios: [], carregado: true, carregando: false, erro: null })), /Nenhum consórcio cadastrado/)
 })
 
+test("Gestão Financeira mostra a 1ª parcela da cota, a ação de confirmar e o filtro de atraso", async () => {
+  const base = { ...cota, status: "aguardando_primeira_parcela", primeira_parcela_com_desconto: 950, primeira_parcela_valor_pago: null, primeira_parcela_paga_em: null, vencimento_primeira_parcela: "2026-10-10", em_atraso: false, dias_em_atraso: 0 }
+  let tree = fixtureConsorcios({ consorcios: [base, { ...base, id: 77, em_atraso: true, dias_em_atraso: 2 }], carregado: true, carregando: false, erro: null })
+  const runtime = fixtureConsorcios.runtime
+  assert.match(texto(tree), /vence em 10\/10\/2026/); assert.match(texto(tree), /1ª parcela em atraso há 2 dias/)
+  assert.deepEqual(arvore(tree).filter(no => no.type === "AcaoPrimeiraParcela").map(no => no.props.alvo.cota), [base.id, 77])
+  const filtro = () => arvore(tree).find(no => no.type === "Button" && texto(no).startsWith("1ª parcela em atraso"))
+  assert.equal(filtro().props["aria-pressed"], false)
+  filtro().props.onClick(); tree = await runtime.flush()
+  assert.equal(filtro().props["aria-pressed"], true)
+  assert.deepEqual(arvore(tree).filter(no => no.type === "AcaoPrimeiraParcela").map(no => no.props.alvo.cota), [77])
+  runtime.unmount()
+})
+
+test("contexto recarrega as cotas quando a confirmação da 1ª parcela avisa", async () => {
+  const runtime = hooks(), pedidos = [], ouvintes = new Set()
+  const modulo = carregar("features/consorcios/consorcios-context.tsx", {
+    react: runtime.react, "@/api/sessao": sessao,
+    "./use-consorcios": { ConsorciosContext: { Provider: "ConsorciosProvider" }, assinarAtualizacaoConsorcios: ouvinte => { ouvintes.add(ouvinte); return () => ouvintes.delete(ouvinte) } },
+    "@/features/vendas/vendas-context": { useVendas: () => ({ revisao: 0 }) },
+    "@/api": { consorciosApi: { listar: async () => { pedidos.push("listar"); return [cota] } } },
+  })
+  runtime.render(() => modulo.ConsorciosProvider({ children: null })); await runtime.flush()
+  assert.equal(pedidos.length, 1); assert.equal(ouvintes.size, 1)
+  for (const ouvinte of ouvintes) ouvinte()
+  await runtime.flush(); assert.equal(pedidos.length, 2)
+  runtime.unmount(); assert.equal(ouvintes.size, 0)
+})
+
 test("contexto compartilhado reconcilia cota e atualiza por revisão de venda sem duplicar montagem", async () => {
   const runtime = hooks(), pedidos = [], vendas = { revisao: 0 }, contexto = { Provider: "ConsorciosProvider" }
   const modulo = carregar("features/consorcios/consorcios-context.tsx", {
     react: runtime.react, "@/api/sessao": sessao,
-    "./use-consorcios": { ConsorciosContext: contexto },
+    "./use-consorcios": { ConsorciosContext: contexto, assinarAtualizacaoConsorcios: () => () => {} },
     "@/features/vendas/vendas-context": { useVendas: () => vendas },
     "@/api": { consorciosApi: { listar: signal => { const p = diferida(); pedidos.push({ ...p, signal }); return p.promise } } },
   })

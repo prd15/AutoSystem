@@ -1,3 +1,4 @@
+import { useState } from "react"
 import {
   CircleDollarSign,
   Handshake,
@@ -5,6 +6,7 @@ import {
   ReceiptText,
 } from "lucide-react"
 
+import { AcaoPrimeiraParcela } from "@/components/acao-primeira-parcela"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { useConsorcios } from "@/features/consorcios/use-consorcios"
@@ -14,11 +16,17 @@ import {
   dataBR,
   moeda,
 } from "@/lib/format"
-import { ROTULO_STATUS, VARIANTE_STATUS_CONSORCIO } from "@/features/consorcios/consorcio-helpers"
+import { textoAtraso } from "@/lib/primeira-parcela"
+import { cn } from "@/lib/utils"
+import { alvoConsorcio, avisoLiberacaoConsorcio, confirmacaoConsorcio } from "@/features/consorcios/confirmacao-consorcio"
+import { primeiraParcelaConfirmada, ROTULO_STATUS, VARIANTE_STATUS_CONSORCIO } from "@/features/consorcios/consorcio-helpers"
 
 export function Consorcios() {
   const { consorcios, carregando, carregado, erro, recarregar } = useConsorcios()
   const veiculos = useVeiculosFinanceiros(consorcios.flatMap(item => item.veiculo_id === null ? [] : [item.veiculo_id]))
+  const [somenteAtraso, setSomenteAtraso] = useState(false)
+  const atrasadas = consorcios.filter((item) => item.em_atraso)
+  const visiveis = somenteAtraso ? atrasadas : consorcios
 
   const totalCartas =
     consorcios.reduce(
@@ -186,7 +194,7 @@ export function Consorcios() {
         </Card>
       </div>}
       <Card className="overflow-hidden">
-        <div className="border-b px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
           <div>
             <h2 className="text-[14px] font-semibold">
               Visão financeira dos
@@ -199,10 +207,14 @@ export function Consorcios() {
               das cotas cadastradas
             </p>
           </div>
+
+          <Button size="sm" variant={somenteAtraso ? "default" : "outline"} className="h-8" aria-pressed={somenteAtraso} onClick={() => setSomenteAtraso((atual) => !atual)}>
+            1ª parcela em atraso ({atrasadas.length})
+          </Button>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1200px] text-left text-[13px]">
+          <table className="w-full min-w-[1420px] text-left text-[13px]">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
                 <th className="px-4 py-2.5 font-medium">
@@ -238,6 +250,10 @@ export function Consorcios() {
                 </th>
 
                 <th className="px-4 py-2.5 font-medium">
+                  1ª parcela
+                </th>
+
+                <th className="px-4 py-2.5 font-medium">
                   Adesão
                 </th>
 
@@ -252,19 +268,17 @@ export function Consorcios() {
             </thead>
 
             <tbody>
-              {!carregado || (consorcios.length === 0 && (carregando || erro)) ? <tr><td colSpan={11} className="px-4 py-10 text-center">{erro ? "Dados indisponíveis. Atualize a lista." : "Aguardando dados dos consórcios…"}</td></tr> : consorcios.length === 0 ? (
+              {!carregado || (consorcios.length === 0 && (carregando || erro)) ? <tr><td colSpan={12} className="px-4 py-10 text-center">{erro ? "Dados indisponíveis. Atualize a lista." : "Aguardando dados dos consórcios…"}</td></tr> : visiveis.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={11}
+                    colSpan={12}
                     className="text-muted-foreground px-4 py-10 text-center"
                   >
-                    Nenhum
-                    consórcio
-                    cadastrado.
+                    {consorcios.length === 0 ? "Nenhum consórcio cadastrado." : "Nenhuma cota com a 1ª parcela em atraso."}
                   </td>
                 </tr>
               ) : (
-                consorcios.map(
+                visiveis.map(
                   (item) => {
                     const cliente = item.cliente
 
@@ -279,7 +293,7 @@ export function Consorcios() {
                         key={
                           item.id
                         }
-                        className="border-t"
+                        className={cn("border-t", item.em_atraso && "bg-destructive/5")}
                       >
                         <td className="px-4 py-3 font-medium">
                           #
@@ -341,6 +355,18 @@ export function Consorcios() {
                         </td>
 
                         <td className="px-4 py-3">
+                          <p className="tabular-nums">{moeda(item.primeira_parcela_valor_pago ?? item.primeira_parcela_com_desconto)}</p>
+
+                          <p className={cn("mb-1.5 text-[11px]", item.em_atraso ? "text-destructive font-medium" : "text-muted-foreground")}>
+                            {primeiraParcelaConfirmada(item.status)
+                              ? item.primeira_parcela_paga_em ? `paga em ${dataBR(item.primeira_parcela_paga_em)}` : "paga"
+                              : `vence em ${dataBR(item.vencimento_primeira_parcela)}`}
+                          </p>
+
+                          <AcaoPrimeiraParcela item={item} confirmacao={confirmacaoConsorcio} alvo={alvoConsorcio(item)} avisoLiberacao={avisoLiberacaoConsorcio(item)} />
+                        </td>
+
+                        <td className="px-4 py-3">
                           {dataBR(
                             item.data_adesao
                           )}
@@ -380,6 +406,8 @@ export function Consorcios() {
                               ]
                             }
                           </Badge>
+
+                          {item.em_atraso && <p className="text-destructive mt-1 text-[11px] font-medium whitespace-nowrap">{textoAtraso(item.dias_em_atraso)}</p>}
                         </td>
                       </tr>
                     )

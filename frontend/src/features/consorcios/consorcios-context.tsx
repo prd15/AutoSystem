@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { consorciosApi, type ConsorcioDTO } from "@/api"
 import { useVendas } from "@/features/vendas/vendas-context"
 import { geracaoDaSessao, pertenceASessaoAtual } from "@/api/sessao"
-import { ConsorciosContext } from "./use-consorcios"
+import { assinarAtualizacaoConsorcios, ConsorciosContext } from "./use-consorcios"
 
 // Uma instância por sessão: página e badge compartilham a mesma consulta.
 export function ConsorciosProvider({ children }: { children: ReactNode }) {
@@ -64,6 +64,8 @@ export function ConsorciosProvider({ children }: { children: ReactNode }) {
       cancelarConsulta()
     }
   }, [recarregar, cancelarConsulta, revisao])
+
+  useEffect(() => assinarAtualizacaoConsorcios(() => { void recarregar() }), [recarregar])
 
   return <ConsorciosContext.Provider value={{ consorcios, carregando, carregado, erro, recarregar, reconciliar }}>{children}</ConsorciosContext.Provider>
 }
