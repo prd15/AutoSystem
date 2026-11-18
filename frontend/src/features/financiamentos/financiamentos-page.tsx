@@ -10,15 +10,18 @@ import {
 import { useMemo, useRef, useState } from "react"
 
 import { useAuth } from "@/auth-context"
+import { AcaoPrimeiraParcela } from "@/components/acao-primeira-parcela"
 import { PagamentoPrimeiraParcela, ResumoPrimeiraParcela } from "@/components/resumo-primeira-parcela"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ORDEM_STATUS_FINANCIAMENTO, ROTULO_STATUS_FINANCIAMENTO } from "@/lib/opcoes"
-import { VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
+import { textoAtraso, VARIANTE_STATUS_FINANCIAMENTO } from "@/lib/primeira-parcela"
+import { cn } from "@/lib/utils"
 import type { StatusFinanciamento } from "@/api/tipos"
 import { financeiroApi } from "@/api/financeiro"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
+import { alvoFinanciamento, avisoLiberacaoFinanciamento, confirmacaoFinanciamento } from "./confirmacao-financiamento"
 import { atualizarFinanciamentos, mensagemErro, useFinanciamentos } from "./use-financiamentos"
 import { dataBR, moeda } from "@/lib/format"
 
@@ -54,6 +57,8 @@ export function FinanciamentosPage() {
   const [status, setStatus] = useState<
     StatusFinanciamento | "todos"
   >("todos")
+
+  const [somenteAtraso, setSomenteAtraso] = useState(false)
 
   const [financiamentoSelecionadoId, setFinanciamentoSelecionadoId] =
     useState<number | null>(null)
@@ -109,12 +114,17 @@ export function FinanciamentosPage() {
           return false
         }
 
+        if (somenteAtraso && !financiamento.em_atraso) {
+          return false
+        }
+
         return true
       }
     )
   }, [
     busca,
     status,
+    somenteAtraso,
     financiamentos,
   ])
 
@@ -122,6 +132,9 @@ export function FinanciamentosPage() {
     financiamentos.filter(
       (f) => f.status === "aguardando_primeira_parcela"
     ).length
+
+  const emAtraso =
+    financiamentos.filter((f) => f.em_atraso).length
 
   const pagos =
     financiamentos.filter(
@@ -178,7 +191,7 @@ export function FinanciamentosPage() {
           </p>
 
           <p className="text-muted-foreground mt-1 text-xs">
-            {vendedor ? "meus contratos em acompanhamento" : "contratos em acompanhamento"}
+            {emAtraso > 0 ? `${emAtraso} em atraso` : vendedor ? "meus contratos em acompanhamento" : "contratos em acompanhamento"}
           </p>
         </div>
 
@@ -250,6 +263,16 @@ export function FinanciamentosPage() {
               </option>
             ))}
           </select>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={somenteAtraso ? "default" : "outline"}
+            aria-pressed={somenteAtraso}
+            onClick={() => setSomenteAtraso((atual) => !atual)}
+          >
+            1ª parcela em atraso ({emAtraso})
+          </Button>
         </div>
 
         <div className="overflow-x-auto">
@@ -319,7 +342,7 @@ export function FinanciamentosPage() {
                     <tr
                       key={financiamento.id}
                       onClick={() => setFinanciamentoSelecionadoId(financiamento.id)}
-                      className="hover:bg-muted/30 cursor-pointer border-b last:border-b-0"
+                      className={cn("hover:bg-muted/30 cursor-pointer border-b last:border-b-0", financiamento.em_atraso && "bg-destructive/5")}
                     >
                       <td className="px-4 py-3">
                         <div className="font-semibold tabular-nums">
@@ -440,6 +463,12 @@ export function FinanciamentosPage() {
                         {statusBadge(
                           financiamento.status
                         )}
+
+                        {financiamento.em_atraso && (
+                          <p className="text-destructive mt-1 text-xs font-medium whitespace-nowrap">
+                            {textoAtraso(financiamento.dias_em_atraso)}
+                          </p>
+                        )}
                       </td>
 
                       <td className="px-4 py-3 text-right">
@@ -517,6 +546,12 @@ export function FinanciamentosPage() {
                   <p className="text-muted-foreground mt-1 text-sm">
                     {financiamento.banco}
                   </p>
+
+                  {financiamento.em_atraso && (
+                    <p role="status" className="text-destructive mt-1 text-sm font-medium">
+                      {textoAtraso(financiamento.dias_em_atraso)}
+                    </p>
+                  )}
                 </div>
 
                 <button
@@ -646,7 +681,13 @@ export function FinanciamentosPage() {
                 )}
               </div>
 
-              <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-4">
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 py-4">
+                <AcaoPrimeiraParcela
+                  item={financiamento}
+                  confirmacao={confirmacaoFinanciamento}
+                  alvo={alvoFinanciamento(financiamento)}
+                  avisoLiberacao={avisoLiberacaoFinanciamento(financiamento)}
+                />
                 {podeAlterar && financiamento.status !== "cancelado" && financiamento.status !== "primeira_parcela_paga" && (
                   <>
                     {financiamento.status === "em_analise" && <Button disabled={salvandoStatus} onClick={() => void alterarStatus(financiamento.id, "aprovado")}>Aprovar</Button>}

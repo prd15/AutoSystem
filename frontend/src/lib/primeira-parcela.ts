@@ -18,3 +18,6 @@ export const VARIANTE_STATUS_FINANCIAMENTO: Record<StatusFinanciamento, "outline
 
 export const percentualBR = (valor: number) =>
   `${valor.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`
+
+export const textoAtraso = (dias: number) =>
+  `1ª parcela em atraso há ${dias} ${dias === 1 ? "dia" : "dias"}`

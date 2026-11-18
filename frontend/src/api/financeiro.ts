@@ -133,6 +133,10 @@ export const financeiroApi = {
         dados
       ),
 
+    /** POST /api/financiamentos/{id}/primeira-parcela — admin/gerente · 422 data_pagamento · 409 fora de aguardando. */
+    confirmarPrimeiraParcela: (id: number, dataPagamento: string) =>
+      api.post<FinanciamentoDTO>(`/financiamentos/${id}/primeira-parcela`, { data_pagamento: dataPagamento }),
+
     /** PATCH /api/financiamentos/{id}/status — admin/gerente; a 1ª parcela paga vem da confirmação. */
     atualizarStatus: (id: number, status: Exclude<StatusFinanciamento, "primeira_parcela_paga">) =>
       api.patch<FinanciamentoDTO>(`/financiamentos/${id}/status`, { status }),
