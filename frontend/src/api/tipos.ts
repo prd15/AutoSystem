@@ -522,6 +522,8 @@ export type ConsorcioDTO = {
   numero_cota: number;
   cliente_id: number;
   vendedor: string | null;
+  /** Administradora com que a cota foi feita, mesmo que o grupo mude depois. */
+  administradora_id: number;
   administradora: string;
   grupo: string;
   valor_carta: Decimal;
@@ -532,7 +534,18 @@ export type ConsorcioDTO = {
   parcelas: number;
   valor_parcela: Decimal;
   data_adesao: DataISO;
-  status: "em_analise" | "ativo" | "contemplado" | "cancelado" | "encerrado";
+  vencimento_primeira_parcela: DataISO;
+  /** Percentual gravado na adesão (5 = 5%). */
+  desconto_primeira_parcela: Decimal;
+  primeira_parcela_com_desconto: Decimal;
+  /** Nulos até a confirmação e nas cotas convertidas do histórico. */
+  primeira_parcela_paga_em: DataISO | null;
+  primeira_parcela_desconto: Decimal | null;
+  primeira_parcela_valor_pago: Decimal | null;
+  em_atraso: boolean;
+  dias_em_atraso: number;
+  /** `ativo` = 1ª parcela confirmada. */
+  status: "em_analise" | "aguardando_primeira_parcela" | "ativo" | "contemplado" | "cancelado" | "encerrado";
   tipo_lance: "sem_lance" | "livre" | "fixo" | "embutido";
   valor_lance: Decimal | null;
   percentual_lance: Decimal | null;
@@ -546,11 +559,12 @@ export type StatusConsorcioEditavel = Exclude<StatusConsorcio, "encerrado">;
 export type ConsorcioEntrada = {
   cliente_id: number;
   vendedor?: string | null;
-  administradora: string;
+  /** A administradora não vai no corpo: é a do grupo. */
   grupo: string;
   valor_carta: Decimal;
   parcelas: number;
   data_adesao: DataISO;
+  vencimento_primeira_parcela?: DataISO;
   status?: StatusConsorcioEditavel;
   tipo_lance: ConsorcioDTO["tipo_lance"];
   valor_lance: Decimal | null;

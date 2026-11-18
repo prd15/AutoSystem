@@ -100,7 +100,7 @@ test("FIN-02: ClienteDialog e ClienteForm reais preservam erro de CPF ao corrigi
   runtime.unmount()
 })
 
-test("FIN-02: formulário real de consórcio limpa só administradora, preservando seleções inválidas", async () => {
+test("FIN-02: formulário real de consórcio limpa só o grupo, preservando seleções inválidas", async () => {
   const runtime = hooks()
   const modulo = carregar("features/consorcios/consorcio-sheet.tsx", {
     "@/api/sessao": carregar("api/sessao.ts"), "./lance-consorcio": carregar("features/consorcios/lance-consorcio.ts"),
@@ -109,19 +109,18 @@ test("FIN-02: formulário real de consórcio limpa só administradora, preservan
     "./use-consorcios": { useConsorcios: () => ({ consorcios: [], carregando: false, reconciliar: async () => true }) },
     "./consorcio-helpers": carregar("features/consorcios/consorcio-helpers.ts"),
     "@/features/clientes/cliente-form": { clienteVazio: {}, ClienteForm: "ClienteForm" },
-    "@/api": { ApiError, configuracoesApi: { obter: async () => ({ consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30 } }) }, clientesApi: { listar: async () => [] }, consorciosApi: { grupos: async () => [] }, funcionariosApi: { listarVendedoresAtivos: async () => [] } },
+    "@/api": { ApiError, parceirosApi: { listar: async () => [] }, configuracoesApi: { obter: async () => ({ consorcio: { lance_fixo_minimo: 20, lance_fixo_maximo: 30, lance_embutido_maximo: 30, desconto_primeira_parcela: 5 }, financeiro: { prazo_primeira_parcela: 30 } }) }, clientesApi: { listar: async () => [] }, consorciosApi: { grupos: async () => [{ codigo: "G1", descricao: "QA", limite_carta: 200000, taxa_administracao: 10, fundo_reserva: 2, seguro: 0, lance_fixo_percentual: 25, lance_embutido_maximo: 30, administradora_id: 1, administradora: "Adm QA", administradora_ativa: true }] }, funcionariosApi: { listarVendedoresAtivos: async () => [] } },
     sonner: { toast: { success() {}, error() {} } },
   })
   const formulario = modulo.ConsorcioSheet({ aberto: true, onOpenChange() {} })
   let tree = runtime.render(() => formulario.type(formulario.props)); tree = await runtime.flush()
   const field = label => arvore(tree).find(n => n?.type === "Field" && n.props.label === label)
-  const input = label => arvore(field(label).props.children({ id: label })).find(n => n?.type === "Input")
-  input("Administradora").props.onChange({ target: { value: "" } }); tree = await runtime.flush()
+  const select = label => arvore(field(label).props.children({ id: label })).find(n => n?.type === "select")
   await arvore(tree).find(n => n?.type === "Button" && n.props.onClick && n.props.children === "Cadastrar consórcio").props.onClick()
   tree = await runtime.flush()
-  assert.ok(field("Administradora").props.erro); assert.ok(field("Cliente").props.erro)
-  input("Administradora").props.onChange({ target: { value: "Administradora QA" } }); tree = await runtime.flush()
-  assert.equal(field("Administradora").props.erro, undefined); assert.ok(field("Cliente").props.erro)
+  assert.ok(field("Grupo").props.erro); assert.ok(field("Cliente").props.erro)
+  select("Grupo").props.onChange({ target: { value: "G1" } }); tree = await runtime.flush()
+  assert.equal(field("Grupo").props.erro, undefined); assert.ok(field("Cliente").props.erro)
   runtime.unmount()
 })
 

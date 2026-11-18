@@ -7,7 +7,6 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
-import { type StatusConsorcio } from "@/api"
 import { useConsorcios } from "@/features/consorcios/use-consorcios"
 import { Button } from "@/components/ui/button"
 import { useVeiculosFinanceiros } from "./use-veiculos-financeiros"
@@ -15,35 +14,7 @@ import {
   dataBR,
   moeda,
 } from "@/lib/format"
-import { ROTULO_STATUS } from "@/features/consorcios/consorcio-helpers"
-
-function statusVariant(
-  status: StatusConsorcio
-) {
-  if (status === "ativo") {
-    return "default"
-  }
-
-  if (
-    status === "contemplado"
-  ) {
-    return "secondary"
-  }
-
-  if (
-    status === "encerrado"
-  ) {
-    return "outline"
-  }
-
-  if (
-    status === "cancelado"
-  ) {
-    return "destructive"
-  }
-
-  return "outline"
-}
+import { ROTULO_STATUS, VARIANTE_STATUS_CONSORCIO } from "@/features/consorcios/consorcio-helpers"
 
 export function Consorcios() {
   const { consorcios, carregando, carregado, erro, recarregar } = useConsorcios()
@@ -65,23 +36,22 @@ export function Consorcios() {
       0
     )
 
-  const compromissoMensal =
-    consorcios
-      .filter(
-        (item) =>
-          item.status ===
-            "ativo" ||
-          item.status ===
-            "contemplado"
-      )
-      .reduce(
-        (soma, item) =>
-          soma +
-          item.valor_parcela,
-        0
-      )
+  const aguardando =
+    consorcios.filter(
+      (item) =>
+        item.status ===
+        "aguardando_primeira_parcela"
+    )
 
-  const ativos =
+  const valorAguardando =
+    aguardando.reduce(
+      (soma, item) =>
+        soma +
+        item.primeira_parcela_com_desconto,
+      0
+    )
+
+  const pagas =
     consorcios.filter(
       (item) =>
         item.status ===
@@ -165,18 +135,20 @@ export function Consorcios() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-muted-foreground text-[12px] font-medium">
-                Compromisso mensal
+                Aguardando 1ª parcela
               </p>
 
               <p className="mt-1 text-xl font-semibold tracking-[-0.02em]">
                 {moeda(
-                  compromissoMensal
+                  valorAguardando
                 )}
               </p>
 
               <p className="text-muted-foreground mt-1 text-[11px]">
-                Cotas ativas e
-                contempladas
+                {aguardando.length}{" "}
+                {aguardando.length === 1
+                  ? "cota em acompanhamento"
+                  : "cotas em acompanhamento"}
               </p>
             </div>
 
@@ -194,7 +166,7 @@ export function Consorcios() {
               </p>
 
               <p className="mt-1 text-xl font-semibold tracking-[-0.02em]">
-                {ativos} ativas
+                {pagas} com 1ª parcela paga
               </p>
 
               <p className="text-muted-foreground mt-1 text-[11px]">
@@ -400,9 +372,7 @@ export function Consorcios() {
 
                         <td className="px-4 py-3">
                           <Badge
-                            variant={statusVariant(
-                              item.status
-                            )}
+                            variant={VARIANTE_STATUS_CONSORCIO[item.status]}
                           >
                             {
                               ROTULO_STATUS[
