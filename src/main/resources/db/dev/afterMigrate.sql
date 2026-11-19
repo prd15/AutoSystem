@@ -272,23 +272,26 @@ BEGIN
 
     END IF;
 
-    -- Administradoras parceiras (V18), com nomes ficticios, donas dos grupos de consorcio: Aurora com os
-    -- grupos ate R$ 160 mil e Rota com os maiores. So vincula grupo que ainda nao tem administradora.
-    IF NOT EXISTS (SELECT 1 FROM parceiros WHERE tipo = 'administradora') THEN
+    -- Administradoras parceiras (V18): os proprios bancos parceiros ativos tambem administram o consorcio
+    -- (ajuste combinado com a equipe em 19/11/2026), cadastrados de novo como administradora, com o mesmo
+    -- nome e sem CNPJ (o CNPJ e unico entre os parceiros e fica no cadastro do banco). Grupos 01 e 02 com o
+    -- Banco Aurora, 03 com o Banco Serra Azul, 04 e 05 com o Banco Horizonte. Roda a cada subida: so insere a
+    -- administradora que ainda nao existe e so vincula grupo sem administradora; nao altera, inativa nem
+    -- revincula parceiro ou grupo que ja existe.
+    INSERT INTO parceiros (nome, tipo, cnpj, ativo)
+    SELECT d.nome, 'administradora', NULL, TRUE
+      FROM (VALUES ('Banco Aurora'), ('Banco Horizonte'), ('Banco Serra Azul')) AS d(nome)
+     WHERE NOT EXISTS (SELECT 1 FROM parceiros p
+                        WHERE p.tipo = 'administradora' AND lower(p.nome) = lower(d.nome));
 
-        INSERT INTO parceiros (nome, tipo, cnpj, ativo) VALUES
-            ('Consórcio Aurora', 'administradora', '22333444000105', TRUE),
-            ('Rota Consórcios',  'administradora', NULL,             TRUE),
-            ('Consórcio Antigo', 'administradora', NULL,             FALSE);
-
-    END IF;
     UPDATE consorcio_grupos g
        SET administradora_id = p.id
       FROM parceiros p
      WHERE g.administradora_id IS NULL
        AND p.tipo = 'administradora'
-       AND p.nome = CASE WHEN g.codigo IN ('GRP-2026-04', 'GRP-2026-05') THEN 'Rota Consórcios'
-                         ELSE 'Consórcio Aurora' END;
+       AND p.nome = CASE WHEN g.codigo IN ('GRP-2026-01', 'GRP-2026-02') THEN 'Banco Aurora'
+                         WHEN g.codigo = 'GRP-2026-03'                   THEN 'Banco Serra Azul'
+                         WHEN g.codigo IN ('GRP-2026-04', 'GRP-2026-05') THEN 'Banco Horizonte' END;
 
     -- Consorcios (card C4): as 2 cotas do seed do front (store.ts) e uma aguardando a 1a parcela (V18). No
     -- front o codigo do grupo esta deslocado (carta de 120 mil no GRP-2026-01, cujo limite e 80 mil, com a

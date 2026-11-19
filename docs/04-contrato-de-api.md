@@ -1466,7 +1466,7 @@ embutidos, `credito_liquido` = R$ 90.000.
 
 { "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor_id": 3, "vendedor": "Beatriz Ramos",
 
-  "administradora_id": 5, "administradora": "Consórcio Aurora", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
+  "administradora_id": 5, "administradora": "Banco Aurora", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
 
   "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
 
