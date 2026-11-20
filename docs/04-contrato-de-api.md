@@ -1149,7 +1149,7 @@ inativo e não entra em contrato nem cota nova.
 
 ```json
 
-{ "id": 1, "nome": "Banco Horizonte", "tipo": "banco", "cnpj": "11222333000181", "ativo": true }
+{ "id": 1, "nome": "BV Financeira", "tipo": "banco", "cnpj": null, "ativo": true }
 
 ```
 
@@ -1268,7 +1268,7 @@ acertar com o banco); paga **depois** do vencimento → sem desconto e sem lanç
 
 { "id": 1, "cliente_id": 1, "veiculo_id": 3, "vendedor_id": 1, "vendedor": "Patrícia Gomes",
 
-  "banco_id": 1, "banco": "Banco Horizonte",
+  "banco_id": 1, "banco": "BV Financeira",
 
   "valor_veiculo": 109500.00, "entrada": 25000.00, "valor_financiado": 84500.00, "parcelas": 48,
 
@@ -1466,7 +1466,7 @@ embutidos, `credito_liquido` = R$ 90.000.
 
 { "id": 1, "numero_cota": 18427, "cliente_id": 5, "vendedor_id": 3, "vendedor": "Beatriz Ramos",
 
-  "administradora_id": 5, "administradora": "Banco Aurora", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
+  "administradora_id": 5, "administradora": "Banco do Brasil", "grupo": "GRP-2026-02", "valor_carta": 120000.00,
 
   "taxa_administracao": 17.00, "fundo_reserva": 2.00, "seguro": 0.00, "valor_total_plano": 142800.00,
 

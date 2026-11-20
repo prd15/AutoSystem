@@ -90,8 +90,8 @@ class SeedConsorciosDevTest extends IntegracaoTest {
         assertThat(jdbc.queryForList("""
                 SELECT g.codigo || ':' || p.nome FROM consorcio_grupos g JOIN parceiros p ON p.id = g.administradora_id
                 ORDER BY g.codigo""", String.class))
-                .containsExactly("GRP-2026-01:Banco Aurora", "GRP-2026-02:Banco Aurora",
-                        "GRP-2026-03:Banco Serra Azul", "GRP-2026-04:Banco Horizonte", "GRP-2026-05:Banco Horizonte");
+                .containsExactly("GRP-2026-01:Banco do Brasil", "GRP-2026-02:Banco do Brasil",
+                        "GRP-2026-03:Itaú", "GRP-2026-04:BV Financeira", "GRP-2026-05:BV Financeira");
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM consorcios c JOIN consorcio_grupos g ON g.codigo = c.grupo
                  WHERE c.administradora_id <> g.administradora_id""", Integer.class)).isZero();
@@ -102,11 +102,12 @@ class SeedConsorciosDevTest extends IntegracaoTest {
     @Test
     void administradorasSaoOsBancosAtivosDoFinanciamento() {
         List<String> bancos = jdbc.queryForList(
-                "SELECT nome FROM parceiros WHERE tipo = 'banco' AND ativo ORDER BY nome", String.class);
+                "SELECT nome FROM parceiros WHERE tipo = 'banco' AND ativo ORDER BY nome COLLATE \"C\"", String.class);
         assertThat(jdbc.queryForList(
-                "SELECT nome FROM parceiros WHERE tipo = 'administradora' AND ativo ORDER BY nome", String.class))
+                "SELECT nome FROM parceiros WHERE tipo = 'administradora' AND ativo ORDER BY nome COLLATE \"C\"",
+                String.class))
                 .isEqualTo(bancos)
-                .containsExactly("Banco Aurora", "Banco Horizonte", "Banco Serra Azul");
+                .containsExactly("BV Financeira", "Banco do Brasil", "Itaú");
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM parceiros WHERE tipo = 'administradora' AND cnpj IS NOT NULL", Integer.class))
                 .isZero();
@@ -130,16 +131,16 @@ class SeedConsorciosDevTest extends IntegracaoTest {
                 INSERT INTO parceiros (nome, tipo, ativo) VALUES ('Administradora Existente', 'administradora', TRUE)
                 RETURNING id""", Long.class);
         jdbc.update("UPDATE consorcio_grupos SET administradora_id = ? WHERE codigo = 'GRP-2026-01'", existente);
-        jdbc.execute("UPDATE parceiros SET ativo = FALSE WHERE tipo = 'administradora' AND nome = 'Banco Serra Azul'");
+        jdbc.execute("UPDATE parceiros SET ativo = FALSE WHERE tipo = 'administradora' AND nome = 'Itaú'");
 
         jdbc.execute(seedSql);
 
         assertThat(jdbc.queryForList("""
                 SELECT g.codigo || ':' || p.nome FROM consorcio_grupos g JOIN parceiros p ON p.id = g.administradora_id
                  WHERE g.codigo IN ('GRP-2026-01', 'GRP-2026-05') ORDER BY g.codigo""", String.class))
-                .containsExactly("GRP-2026-01:Administradora Existente", "GRP-2026-05:Banco Horizonte");
+                .containsExactly("GRP-2026-01:Administradora Existente", "GRP-2026-05:BV Financeira");
         assertThat(jdbc.queryForObject(
-                "SELECT ativo FROM parceiros WHERE tipo = 'administradora' AND nome = 'Banco Serra Azul'", Boolean.class))
+                "SELECT ativo FROM parceiros WHERE tipo = 'administradora' AND nome = 'Itaú'", Boolean.class))
                 .isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM parceiros WHERE tipo = 'administradora'", Integer.class))
                 .isEqualTo(4);

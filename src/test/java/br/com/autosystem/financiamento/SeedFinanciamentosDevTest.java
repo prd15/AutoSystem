@@ -79,7 +79,7 @@ class SeedFinanciamentosDevTest extends IntegracaoTest {
         });
     }
 
-    // V18: cada contrato aponta para um banco parceiro ativo, com nome ficticio.
+    // V18: cada contrato aponta para um banco parceiro ativo, com o nome real do banco.
     @Test
     void cadaContratoTemUmBancoParceiroAtivo() {
         List<Map<String, Object>> bancos = jdbc.queryForList("""
@@ -90,7 +90,7 @@ class SeedFinanciamentosDevTest extends IntegracaoTest {
                 ORDER BY v.placa""");
 
         assertThat(bancos).extracting(b -> b.get("nome"))
-                .containsExactly("Banco Serra Azul", "Banco Aurora", "Banco Horizonte");
+                .containsExactly("Itaú", "Banco do Brasil", "BV Financeira");
         assertThat(bancos).allSatisfy(b -> {
             assertThat(b.get("tipo")).isEqualTo("banco");
             assertThat(b.get("ativo")).isEqualTo(true);

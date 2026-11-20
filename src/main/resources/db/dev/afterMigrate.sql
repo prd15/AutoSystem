@@ -217,16 +217,17 @@ BEGIN
 
     END IF;
 
-    -- Bancos parceiros (V18), com nomes ficticios: quem financia e o banco, e o contrato aponta para ele.
-    IF NOT EXISTS (SELECT 1 FROM parceiros WHERE tipo = 'banco') THEN
-
-        INSERT INTO parceiros (nome, tipo, cnpj, ativo) VALUES
-            ('Banco Horizonte',  'banco', '11222333000181', TRUE),
-            ('Banco Aurora',     'banco', NULL,             TRUE),
-            ('Banco Serra Azul', 'banco', NULL,             TRUE),
-            ('Banco Antigo',     'banco', NULL,             FALSE);
-
-    END IF;
+    -- Bancos parceiros (V18), com os nomes reais dos bancos com que a loja trabalha (ajuste combinado com a
+    -- equipe), sem CNPJ: quem financia e o banco, e o contrato aponta para ele. O Banco Antigo segue inativo.
+    -- Roda a cada subida: so insere o banco que ainda nao existe; nao altera nem inativa o que ja existe.
+    INSERT INTO parceiros (nome, tipo, cnpj, ativo)
+    SELECT d.nome, 'banco', NULL, d.ativo
+      FROM (VALUES ('BV Financeira',   TRUE),
+                   ('Banco do Brasil', TRUE),
+                   ('Itaú',            TRUE),
+                   ('Banco Antigo',    FALSE)) AS d(nome, ativo)
+     WHERE NOT EXISTS (SELECT 1 FROM parceiros p
+                        WHERE p.tipo = 'banco' AND lower(p.nome) = lower(d.nome));
 
     -- Financiamentos (card C3): os 3 contratos do seed do front (store.ts), com parcela e total
     -- calculados pela Tabela Price como o servidor faz (parcela com 2 casas; total = parcela × n).
@@ -245,12 +246,12 @@ BEGIN
                CASE WHEN d.paga_em IS NULL THEN cfg.desconto_primeira_parcela_financiamento ELSE 0 END,
                CASE WHEN d.paga_em IS NULL THEN NULL ELSE 0 END
         FROM (VALUES
-            ('52998224725', 'SDF4J77', 'Patrícia Gomes', 'Banco Horizonte',  109500.00, 25000.00, 48, 0.0189,
+            ('52998224725', 'SDF4J77', 'Patrícia Gomes', 'BV Financeira',    109500.00, 25000.00, 48, 0.0189,
              CURRENT_DATE + 20, 'aguardando_primeira_parcela', NULL::date),
-            ('12345678909', 'HJK2Q45', 'Beatriz Ramos',  'Banco Aurora',     101900.00, 30000.00, 36, 0.0175,
+            ('12345678909', 'HJK2Q45', 'Beatriz Ramos',  'Banco do Brasil',  101900.00, 30000.00, 36, 0.0175,
              (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 9, 'primeira_parcela_paga',
              (date_trunc('month', CURRENT_DATE) - interval '3 months')::date + 7),
-            ('16899535009', 'GTR3E18', 'Alan Ferreira',  'Banco Serra Azul',  51000.00, 11000.00, 24, 0.0210,
+            ('16899535009', 'GTR3E18', 'Alan Ferreira',  'Itaú',              51000.00, 11000.00, 24, 0.0210,
              CURRENT_DATE - 5, 'aguardando_primeira_parcela', NULL::date)
         ) AS d(cpf, placa, vendedor, banco, valor, entrada, parcelas, taxa, inicio, status, paga_em)
         CROSS JOIN LATERAL (
@@ -274,13 +275,13 @@ BEGIN
 
     -- Administradoras parceiras (V18): os proprios bancos parceiros ativos tambem administram o consorcio
     -- (ajuste combinado com a equipe em 19/11/2026), cadastrados de novo como administradora, com o mesmo
-    -- nome e sem CNPJ (o CNPJ e unico entre os parceiros e fica no cadastro do banco). Grupos 01 e 02 com o
-    -- Banco Aurora, 03 com o Banco Serra Azul, 04 e 05 com o Banco Horizonte. Roda a cada subida: so insere a
+    -- nome e sem CNPJ. Grupos 01 e 02 com o Banco do Brasil, 03 com o Itau, 04 e 05 com a BV Financeira.
+    -- Roda a cada subida: so insere a
     -- administradora que ainda nao existe e so vincula grupo sem administradora; nao altera, inativa nem
     -- revincula parceiro ou grupo que ja existe.
     INSERT INTO parceiros (nome, tipo, cnpj, ativo)
     SELECT d.nome, 'administradora', NULL, TRUE
-      FROM (VALUES ('Banco Aurora'), ('Banco Horizonte'), ('Banco Serra Azul')) AS d(nome)
+      FROM (VALUES ('Banco do Brasil'), ('BV Financeira'), ('Itaú')) AS d(nome)
      WHERE NOT EXISTS (SELECT 1 FROM parceiros p
                         WHERE p.tipo = 'administradora' AND lower(p.nome) = lower(d.nome));
 
@@ -289,9 +290,9 @@ BEGIN
       FROM parceiros p
      WHERE g.administradora_id IS NULL
        AND p.tipo = 'administradora'
-       AND p.nome = CASE WHEN g.codigo IN ('GRP-2026-01', 'GRP-2026-02') THEN 'Banco Aurora'
-                         WHEN g.codigo = 'GRP-2026-03'                   THEN 'Banco Serra Azul'
-                         WHEN g.codigo IN ('GRP-2026-04', 'GRP-2026-05') THEN 'Banco Horizonte' END;
+       AND p.nome = CASE WHEN g.codigo IN ('GRP-2026-01', 'GRP-2026-02') THEN 'Banco do Brasil'
+                         WHEN g.codigo = 'GRP-2026-03'                   THEN 'Itaú'
+                         WHEN g.codigo IN ('GRP-2026-04', 'GRP-2026-05') THEN 'BV Financeira' END;
 
     -- Consorcios (card C4): as 2 cotas do seed do front (store.ts) e uma aguardando a 1a parcela (V18). No
     -- front o codigo do grupo esta deslocado (carta de 120 mil no GRP-2026-01, cujo limite e 80 mil, com a
