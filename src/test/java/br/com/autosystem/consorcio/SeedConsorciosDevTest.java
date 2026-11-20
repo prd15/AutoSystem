@@ -83,22 +83,65 @@ class SeedConsorciosDevTest extends IntegracaoTest {
                 .containsExactly(BigDecimal.ZERO, new BigDecimal("5"), BigDecimal.ZERO);
     }
 
-    // V18: os grupos pertencem a administradoras parceiras ficticias e cada cota a administradora do grupo.
+    // V18: os grupos pertencem aos proprios bancos parceiros, cadastrados tambem como administradora (ajuste
+    // combinado com a equipe em 19/11/2026), e cada cota a administradora do grupo.
     @Test
     void gruposECotasComAdministradoraParceira() {
         assertThat(jdbc.queryForList("""
                 SELECT g.codigo || ':' || p.nome FROM consorcio_grupos g JOIN parceiros p ON p.id = g.administradora_id
                 ORDER BY g.codigo""", String.class))
-                .containsExactly("GRP-2026-01:Consórcio Aurora", "GRP-2026-02:Consórcio Aurora",
-                        "GRP-2026-03:Consórcio Aurora", "GRP-2026-04:Rota Consórcios", "GRP-2026-05:Rota Consórcios");
+                .containsExactly("GRP-2026-01:Banco Aurora", "GRP-2026-02:Banco Aurora",
+                        "GRP-2026-03:Banco Serra Azul", "GRP-2026-04:Banco Horizonte", "GRP-2026-05:Banco Horizonte");
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM consorcios c JOIN consorcio_grupos g ON g.codigo = c.grupo
                  WHERE c.administradora_id <> g.administradora_id""", Integer.class)).isZero();
+    }
+
+    // O consorcio oferece os mesmos bancos ativos do financiamento, sem CNPJ repetido e sem as administradoras
+    // separadas de antes.
+    @Test
+    void administradorasSaoOsBancosAtivosDoFinanciamento() {
+        List<String> bancos = jdbc.queryForList(
+                "SELECT nome FROM parceiros WHERE tipo = 'banco' AND ativo ORDER BY nome", String.class);
+        assertThat(jdbc.queryForList(
+                "SELECT nome FROM parceiros WHERE tipo = 'administradora' AND ativo ORDER BY nome", String.class))
+                .isEqualTo(bancos)
+                .containsExactly("Banco Aurora", "Banco Horizonte", "Banco Serra Azul");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM parceiros WHERE tipo = 'administradora' AND cnpj IS NOT NULL", Integer.class))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM parceiros WHERE nome LIKE 'Cons%' OR nome LIKE 'Rota%'", Integer.class))
+                .isZero();
     }
 
     @Test
     void podeExecutarOSeedNovamenteSemDuplicarCotas() {
         jdbc.execute(seedSql);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM consorcios", Integer.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM parceiros", Integer.class)).isEqualTo(7);
+    }
+
+    // Base que ja tem dados: o seed nao altera, inativa nem revincula o que existe; so completa o que falta.
+    @Test
+    void naoMexeEmParceiroNemGrupoQueJaExistem() {
+        jdbc.execute("UPDATE consorcio_grupos SET administradora_id = NULL WHERE codigo = 'GRP-2026-05'");
+        Long existente = jdbc.queryForObject("""
+                INSERT INTO parceiros (nome, tipo, ativo) VALUES ('Administradora Existente', 'administradora', TRUE)
+                RETURNING id""", Long.class);
+        jdbc.update("UPDATE consorcio_grupos SET administradora_id = ? WHERE codigo = 'GRP-2026-01'", existente);
+        jdbc.execute("UPDATE parceiros SET ativo = FALSE WHERE tipo = 'administradora' AND nome = 'Banco Serra Azul'");
+
+        jdbc.execute(seedSql);
+
+        assertThat(jdbc.queryForList("""
+                SELECT g.codigo || ':' || p.nome FROM consorcio_grupos g JOIN parceiros p ON p.id = g.administradora_id
+                 WHERE g.codigo IN ('GRP-2026-01', 'GRP-2026-05') ORDER BY g.codigo""", String.class))
+                .containsExactly("GRP-2026-01:Administradora Existente", "GRP-2026-05:Banco Horizonte");
+        assertThat(jdbc.queryForObject(
+                "SELECT ativo FROM parceiros WHERE tipo = 'administradora' AND nome = 'Banco Serra Azul'", Boolean.class))
+                .isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM parceiros WHERE tipo = 'administradora'", Integer.class))
+                .isEqualTo(4);
     }
 }
