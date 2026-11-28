@@ -1,287 +1,179 @@
 # AutoSystem
 
-Sistema web de gestão para concessionárias de veículos, desenvolvido para centralizar operações comerciais, estoque, clientes, equipe, consórcios, financiamentos, gestão financeira e relatórios em uma única aplicação.
+O AutoSystem é um sistema web para concessionárias. A equipe pode cadastrar veículos e clientes, reservar veículos, registrar vendas e acompanhar financiamentos, consórcios, caixa e comissões.
 
-É um **monólito**: o front-end (React) é servido pelo próprio back-end (Java + Spring Boot), que expõe a API em `/api` e grava em PostgreSQL. Um único JAR sobe a tela e a API.
+[Baixar uma versão](https://github.com/prd15/AutoSystem/releases) · [Rodar pelo código-fonte](#rodar-pelo-código-fonte) · [Publicar em produção](#produção) · [Documentação do projeto](#documentação-do-projeto)
+
+## Experimentar com o JAR
+
+Você precisa de **Java 21** e de um **PostgreSQL 16**. O exemplo abaixo usa Docker para subir um banco local de demonstração. O JAR já inclui a interface React e a API, então basta baixar o arquivo para rodar a aplicação.
+
+1. Baixe o arquivo `autosystem-0.1.0.jar` na [release v0.1.0](https://github.com/prd15/AutoSystem/releases/tag/v0.1.0).
+2. Com o Docker ligado e a porta `5432` livre, crie o banco de demonstração.
+
+   ```sh
+   docker run -d --rm --name autosystem-demo-db -p 127.0.0.1:5432:5432 -e POSTGRES_DB=autosystem -e POSTGRES_USER=autosystem -e POSTGRES_PASSWORD=autosystem postgres:16
+   docker exec autosystem-demo-db pg_isready -h 127.0.0.1 -U autosystem -d autosystem
+   ```
+
+   Se o banco ainda estiver iniciando, repita o segundo comando até aparecer `accepting connections`.
+
+3. Na pasta em que baixou o arquivo, inicie a aplicação.
+
+   ```sh
+   java -jar autosystem-0.1.0.jar --spring.profiles.active=dev --spring.docker.compose.enabled=false --server.address=127.0.0.1
+   ```
+
+4. Abra [localhost:8080](http://localhost:8080) e entre com uma das [contas de demonstração](#contas-de-demonstração).
+
+Para encerrar a demonstração, pressione **Ctrl+C** no terminal do Java e execute `docker stop autosystem-demo-db`. Esse banco é temporário e os dados da demonstração são descartados ao parar o contêiner. O ambiente persistente está descrito em [Produção](#produção).
+
+## Rodar pelo código-fonte
+
+Instale **Git**, **JDK 21** e **Docker com Compose v2**. Confira se `java -version` mostra a versão 21, se `docker info` consegue acessar o Docker e se a porta `5432` está livre. Se usou o banco de demonstração do JAR, pare-o antes de continuar.
+
+```sh
+git clone https://github.com/prd15/AutoSystem.git
+cd AutoSystem
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+No PowerShell, o último comando fica assim:
+
+```powershell
+.\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=dev'
+```
+
+Rode os comandos na raiz do repositório. O Maven baixa o Node usado no build e gera a interface. O Spring Boot sobe o PostgreSQL do [compose de desenvolvimento](compose.yaml), aplica as migrações do Flyway e carrega os dados de exemplo. Na primeira execução, aguarde o download das dependências e da imagem do banco.
+
+A aplicação abre em [localhost:8080](http://localhost:8080). Para usar a porta 8081, acrescente `-Dspring-boot.run.arguments=--server.port=8081` ao comando do Maven. No PowerShell, coloque esse argumento entre aspas simples. Com o JAR, acrescente `--server.port=8081` ao comando do Java.
+
+### Contas de demonstração
+
+As contas abaixo são criadas pelo perfil `dev` e usam a senha `123456`.
+
+| Perfil | E-mail |
+| --- | --- |
+| Administrador | `admin@autosystem.com.br` |
+| Gerente | `gerente@autosystem.com.br` |
+| Vendedor | `patricia@autosystem.com.br`, `alan@autosystem.com.br`, `beatriz@autosystem.com.br`, `caio@autosystem.com.br` |
+
+Para explorar o sistema, entre como administrador e abra **Estoque** para consultar os veículos de exemplo. Em **Vendas**, consulte o histórico. Entre com uma conta de vendedor para ver os indicadores e as operações daquele vendedor.
+
+### Desenvolver a interface
+
+Use **Node.js 24** para rodar o Vite com recarga automática. No primeiro terminal, inicie a API na raiz do projeto:
+
+```sh
+./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+No segundo terminal:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Abra [localhost:5174](http://localhost:5174). O Vite encaminha as chamadas de `/api` para `http://localhost:8080`. Se a API estiver em outra porta, defina `VITE_API_URL` com o endereço dela antes de iniciar o Vite. No PowerShell, use `.\mvnw.cmd` com o argumento `'-Dspring-boot.run.profiles=dev'`. Se a política de execução bloquear o npm, use `npm.cmd`.
+
+## Testar e empacotar
+
+Com o Docker ligado, execute na raiz:
+
+```sh
+./mvnw verify
+```
+
+No PowerShell, use `.\mvnw.cmd verify`. O comando executa os testes do back-end, incluindo os de integração com PostgreSQL via Testcontainers, compila o front e gera o JAR executável em `target/`. Na configuração atual do Maven, o arquivo local se chama `autosystem-0.0.1-SNAPSHOT.jar`. Na [release v0.1.0](https://github.com/prd15/AutoSystem/releases/tag/v0.1.0), o nome do download identifica a tag.
+
+Para testar só o back-end, use `./mvnw -Pskip-frontend verify`. Esse perfil gera um JAR somente com a API. Para validar o front separadamente, execute em `frontend/`:
+
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+O [CI](.github/workflows/ci.yml) roda o build e os testes do back-end, os testes e o lint do front e uma verificação do ambiente Docker de produção por HTTPS.
+
+## Produção
+
+O [compose de produção](compose.prod.yaml) sobe a aplicação, o PostgreSQL e o Caddy, que recebe o tráfego HTTPS. O banco grava os dados em um volume persistente.
+
+1. Na raiz do código da versão que quer implantar, copie `.env.example` para `.env`. Use `cp .env.example .env` no Linux ou macOS, ou `Copy-Item .env.example .env` no PowerShell.
+2. Preencha `DB_PASS`, `ADMIN_EMAIL` e `ADMIN_SENHA`. Para acesso por um domínio público, configure também `DOMINIO` com o endereço que aponta para a máquina.
+3. Suba os serviços e confira o estado deles.
+
+   ```sh
+   docker compose -f compose.prod.yaml up -d --build
+   docker compose -f compose.prod.yaml ps
+   ```
+
+4. Abra `https://localhost` ou o domínio configurado e entre com a conta administrativa criada na primeira inicialização.
+
+O perfil `prod` começa com um banco sem dados de demonstração. Em `localhost`, o Caddy usa um certificado da sua autoridade interna. O [guia de produção](docs/15-operacao-em-producao.md) explica como confiar nesse certificado e como configurar as variáveis, consultar logs, fazer backup, atualizar e voltar para uma versão anterior.
+
+## Funcionalidades
+
+| Área | O que dá para fazer |
+| --- | --- |
+| Visão geral | Acompanhar estoque disponível e reservado, últimas vendas, faturamento e ticket médio. |
+| Estoque e reservas | Cadastrar veículos, pesquisar, filtrar, alternar entre tabela e quadro e gerenciar reservas com sinal e validade. |
+| Vendas e clientes | Cadastrar clientes, registrar vendas à vista, financiadas ou por consórcio, aplicar descontos e consultar o histórico. A venda atualiza estoque e financeiro. |
+| Funcionários | Cadastrar a equipe, definir comissão por vendedor e gerenciar o acesso ao sistema conforme o perfil. |
+| Financiamentos | Simular pela Tabela Price, registrar contratos com bancos parceiros e acompanhar a primeira parcela e o saldo. |
+| Consórcios | Acompanhar propostas, grupos, cartas de crédito, lances, contemplações e confirmação da primeira parcela. |
+| Gestão financeira e comissões | Registrar entradas e saídas, acompanhar contas pagas e pendentes e consultar comissões por vendedor. |
+| Relatórios | Consultar faturamento, ticket médio, formas de pagamento e ranking de vendedores por período. |
+| Configurações | Administrar dados da concessionária e parâmetros comerciais. Cada usuário pode trocar a própria senha e escolher o tema. |
+
+### Perfis de acesso
+
+| Perfil | Acesso |
+| --- | --- |
+| Administrador | Acesso global à operação, ao gerenciamento de usuários e às configurações da concessionária. |
+| Gerente | Visão global da operação, com acesso a estoque, financeiro, relatórios e funções permitidas de gestão de funcionários. |
+| Vendedor | Consulta ao estoque e acesso às próprias vendas, operações e indicadores. |
+
+O back-end aplica as permissões por perfil e por operação. Consulte a [matriz de acesso do projeto](docs/04-contrato-de-api.md) para ver os detalhes por rota.
+
+## Arquitetura e API
+
+O AutoSystem é um monólito web. O Spring Boot serve a interface React e a API sob `/api` no mesmo processo. O PostgreSQL guarda os dados e o Flyway aplica as migrações na inicialização.
+
+| Parte | Tecnologias e código |
+| --- | --- |
+| Interface | React 19, TypeScript, Vite, Tailwind CSS 4 e shadcn/ui em [frontend/](frontend/README.md). |
+| Back-end | Java 21, Spring Boot 3.5, Spring Security e Spring Data JPA em [src/main/java/](src/main/java/). |
+| Banco | PostgreSQL 16 e [migrações Flyway](src/main/resources/db/migration/). |
+| Testes | JUnit, MockMvc e Testcontainers no [back-end](src/test/), Node Test Runner no [front-end](frontend/tests/). |
+| Build e distribuição | [Maven Wrapper e empacotamento do front](pom.xml), [Docker](Dockerfile) e [GitHub Actions](.github/workflows/ci.yml). |
+
+A API usa JSON com chaves em `snake_case`, datas no formato `yyyy-mm-dd` e valores monetários como números. A autenticação usa sessão com cookie `HttpOnly` e proteção CSRF. Em desenvolvimento, [Swagger UI](http://localhost:8080/swagger-ui.html) e [OpenAPI](http://localhost:8080/v3/api-docs) exigem uma sessão autenticada na aplicação. O caminho [`/actuator/health`](http://localhost:8080/actuator/health) verifica a saúde da aplicação.
+
+## Documentação do projeto
+
+| Para consultar | Documento |
+| --- | --- |
+| Rotas, permissões e formatos da API | [Contrato da API](docs/04-contrato-de-api.md) |
+| Modelo de dados, regras e fórmulas | [Modelo de dados](docs/02-modelo-de-dados.md) · [Regras e cálculos](docs/03-regras-e-calculos.md) |
+| Arquitetura e diagramas | [Stack e arquitetura](docs/06-stack-e-arquitetura.md) · [Diagramas](docs/16-diagramas.md) |
+| Implantação, configurações, atualização e backup | [Operação em produção](docs/15-operacao-em-producao.md) |
+| Desenvolvimento da interface | [README do front-end](frontend/README.md) |
+| Histórico, escopo e demais documentos | [Índice da documentação](docs/README.md) · [Escopo da primeira entrega](docs/autosystem-escopo-primeira-entrega.md) |
+| Branches, commits e pull requests | [Guia de contribuição](CONTRIBUTING.md) |
 
 ## Equipe
 
 | Integrante | Papel |
-|---|---|
-| Pedro | Product Owner (P.O.) |
+| --- | --- |
+| Pedro | Product Owner (PO) |
 | Newton | Scrum Master |
 | Fernando | UX |
 | Gustavo | Quality Assurance (QA) |
 | Lucas | Back-end |
 | Thai | Front-end |
-
-## Como rodar
-
-Pré-requisitos: **JDK 21** e **Docker** ligado. Para rodar não é preciso ter Node.js instalado (o Maven baixa o que usa); Node.js 24 só é necessário para desenvolver o front.
-
-### Tudo de uma vez
-
-```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
-```
-
-Abre em `http://localhost:8080`. O comando gera o front, sobe o PostgreSQL do `compose.yaml`, cria as tabelas e carrega os dados de exemplo (15 veículos, 5 clientes, 5 funcionários, 4 vendas, lançamentos, financiamentos e consórcios). A primeira execução demora mais, porque baixa o Node e as dependências.
-
-No Windows, use `mvnw.cmd` no lugar de `./mvnw`. Se a porta 8080 estiver ocupada, acrescente `-Dspring-boot.run.arguments=--server.port=8081`.
-
-### Desenvolvendo o front
-
-Em dois terminais: a API num, o servidor de desenvolvimento do Vite no outro.
-
-```bash
-./mvnw -Pskip-frontend spring-boot:run -Dspring-boot.run.profiles=dev
-```
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-A tela abre em `http://localhost:5174` e recarrega a cada alteração. O Vite encaminha `/api` para a API em `http://localhost:8080` (para outro endereço, defina `VITE_API_URL`). O perfil `skip-frontend` evita que o Maven gere o front a cada subida do back.
-
-### Usuários de exemplo
-
-Existem só no perfil `dev`. A senha de todos é `123456`.
-
-| Perfil | E-mail |
-|---|---|
-| Administrador | `admin@autosystem.com.br` |
-| Gerente | `gerente@autosystem.com.br` |
-| Vendedor | `patricia@autosystem.com.br`, `alan@autosystem.com.br`, `beatriz@autosystem.com.br`, `caio@autosystem.com.br` |
-
-### Testes
-
-```bash
-./mvnw verify
-```
-
-Roda os testes do back (com PostgreSQL de verdade, via Testcontainers, por isso exige Docker ligado) e o build do front. É o mesmo comando do CI. Para rodar só o back, `./mvnw -Pskip-frontend verify`.
-
-### Produção
-
-Numa máquina que só tem o Docker, a aplicação e o banco sobem com:
-
-```bash
-cp .env.example .env        # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA
-docker compose -f compose.prod.yaml up -d --build
-```
-
-Atualização, volta para a versão anterior, perfil `prod`, variáveis de ambiente, administrador inicial e política de backup estão em [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md). Em produção não há dados de exemplo nem senha padrão.
-
-## Funcionalidades
-
-### Visão Geral
-
-Dashboard gerencial com indicadores da concessionária:
-
-- veículos disponíveis e reservados;
-- valor do estoque;
-- vendas e faturamento;
-- ticket médio;
-- evolução do faturamento;
-- distribuição do estoque;
-- últimas vendas;
-- indicadores adaptados ao perfil do usuário.
-
-Vendedores visualizam seus próprios resultados comerciais, enquanto gerentes e administradores possuem visão global da operação.
-
-### Estoque
-
-Gerenciamento dos veículos da concessionária:
-
-- cadastro, edição e exclusão de veículos;
-- visualização de detalhes;
-- pesquisa, filtros e ordenação;
-- visualização em tabela e quadro;
-- controle de status;
-- integração com vendas.
-
-Vendedores possuem acesso somente para consulta e registro de vendas; alterações no estoque são restritas aos perfis autorizados.
-
-### Vendas
-
-Registro e acompanhamento das vendas realizadas:
-
-- venda à vista, por financiamento e por consórcio;
-- seleção de cliente, veículo e vendedor;
-- cálculo de comissão;
-- controle de descontos;
-- histórico de vendas, com filtros por período;
-- visualização detalhada da venda;
-- integração automática com estoque e gestão financeira.
-
-O sistema impede que vendedores registrem operações em nome de outro vendedor.
-
-### Clientes
-
-Cadastro e consulta de clientes utilizados nas operações comerciais:
-
-- cadastro e pesquisa de clientes;
-- CPF e telefone formatados;
-- cadastro rápido durante vendas, consórcios e financiamentos.
-
-### Funcionários
-
-Gerenciamento da equipe da concessionária:
-
-- cadastro de funcionários, com cargo, status e data de admissão;
-- percentual individual de comissão;
-- criação opcional de acesso ao AutoSystem;
-- definição do perfil de acesso.
-
-O sistema diferencia o cargo do funcionário do perfil de autorização utilizado na aplicação.
-
-### Consórcios
-
-Gerenciamento de propostas e cotas de consórcio:
-
-- cliente e vendedor responsável;
-- administradora e grupo;
-- carta de crédito, taxas administrativas e fundo de reserva;
-- quantidade e valor das parcelas;
-- lance, contemplação e status da cota;
-- vínculo com veículo;
-- visualização detalhada.
-
-Os custos do plano são calculados a partir da carta de crédito, das taxas e do prazo configurados.
-
-### Financiamentos
-
-Gerenciamento e simulação de financiamentos:
-
-- cliente, veículo e vendedor responsável;
-- banco, valor do veículo, entrada e valor financiado;
-- taxa mensal e quantidade de parcelas;
-- cálculo de prestação e custo total;
-- parcelas pagas e saldo restante;
-- status do contrato.
-
-As simulações utilizam o sistema de amortização da **Tabela Price**.
-
-### Gestão Financeira
-
-Área financeira integrada às operações do sistema, com quatro áreas: fluxo de caixa, comissões, financiamentos e consórcios.
-
-O fluxo de caixa permite:
-
-- entradas e saídas;
-- lançamentos manuais;
-- categorias financeiras;
-- contas pagas e pendentes;
-- filtros por período;
-- acompanhamento do saldo;
-- visualização de despesas por categoria.
-
-As vendas geram reflexos financeiros automaticamente conforme a forma de pagamento utilizada.
-
-### Comissões
-
-As comissões são vinculadas ao percentual configurado individualmente no cadastro de cada vendedor. A área financeira permite acompanhar:
-
-- comissão gerada;
-- comissão paga;
-- valores pendentes;
-- desempenho por vendedor.
-
-### Relatórios
-
-Área consolidada para análise da operação:
-
-- faturamento e ticket médio;
-- estoque disponível;
-- forma de pagamento mais utilizada;
-- ranking de vendedores;
-- distribuição das formas de pagamento;
-- filtros por período.
-
-### Configurações
-
-Configurações do AutoSystem divididas conforme o nível de acesso. O administrador altera os dados da concessionária, as preferências comerciais e os parâmetros financeiros. Todos os perfis têm a própria conta, a troca de senha e o tema da interface.
-
-## Perfis de acesso
-
-O AutoSystem possui três perfis: **Administrador**, **Gerente** e **Vendedor**. Cada um tem permissões específicas de telas, dados e ações.
-
-| Recurso | Administrador | Gerente | Vendedor |
-|---|:---:|:---:|:---:|
-| Visão Geral | ✓ | ✓ | ✓ |
-| Estoque | Completo | Completo | Consulta |
-| Vendas | Todas | Todas | Próprias |
-| Clientes | ✓ | ✓ | ✓ |
-| Funcionários | Completo | Limitado | — |
-| Consórcios | Todos | Todos | Próprios |
-| Financiamentos | Todos | Todos | Próprios |
-| Gestão Financeira | ✓ | ✓ | — |
-| Relatórios | ✓ | ✓ | — |
-| Configurações administrativas | ✓ | — | — |
-| Minha conta | ✓ | ✓ | ✓ |
-
-As permissões valem no back-end: a API recusa a operação mesmo que a tela seja contornada. O login é por sessão (cookie `HttpOnly`), com proteção CSRF, e as senhas são gravadas com BCrypt. A matriz completa por rota está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md).
-
-## Tecnologias
-
-| Camada | Tecnologias |
-|---|---|
-| Front-end | React 19, TypeScript, Vite, Tailwind CSS v4, shadcn/ui, Radix UI, Lucide React, Recharts, Sonner |
-| Back-end | Java 21, Spring Boot 3.5 (Web, Security, Data JPA, Validation, Actuator), Flyway, springdoc |
-| Banco de dados | PostgreSQL 16 |
-| Testes | JUnit 5, Mockito, MockMvc e Testcontainers (PostgreSQL de verdade) |
-| Build e CI | Maven (wrapper), `frontend-maven-plugin` e GitHub Actions |
-
-## Estrutura
-
-```text
-AutoSystem/
-├── pom.xml, mvnw     build do monólito (Maven)
-├── src/              back-end: API, regras de negócio e migrations do banco
-├── frontend/         front-end: React + TypeScript + Vite
-├── docs/             documentação técnica e decisões do projeto
-├── compose.yaml      PostgreSQL de desenvolvimento
-├── compose.prod.yaml aplicação e PostgreSQL em produção (com o Dockerfile)
-├── README.md
-└── CONTRIBUTING.md   como trabalhar no repositório
-```
-
-## Convenções da API
-
-- JSON em `snake_case`;
-- valores monetários como número com duas casas (`129900.00`), calculados no back com precisão decimal;
-- datas no formato `yyyy-mm-dd`;
-- erros no formato `{ "erro": "...", "campos": { ... } }`, com mensagens em linguagem natural;
-- validações críticas sempre no back-end; o front valida de novo só para dar resposta rápida na tela.
-
-O contrato completo está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md).
-
-## Estado atual do projeto
-
-- **Back-end:** a API do plano [`docs/12`](docs/12-plano-implementacao-backend.md) está implementada e coberta por mais de 400 testes automatizados, que rodam no CI a cada Pull Request.
-- **Front-end:** a migração do plano [`docs/13`](docs/13-plano-implementacao-frontend.md) está concluída: autenticação e dados de negócio usam a API, sem o store de exemplo em memória. Tema/aparência continua como preferência local.
-
-## Documentação
-
-| Documento | Conteúdo |
-|---|---|
-| [`docs/01-inventario-funcional.md`](docs/01-inventario-funcional.md) | Inventário funcional do sistema |
-| [`docs/02-modelo-de-dados.md`](docs/02-modelo-de-dados.md) | Modelo de dados |
-| [`docs/03-regras-e-calculos.md`](docs/03-regras-e-calculos.md) | Regras de negócio e cálculos |
-| [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md) | Contrato entre front-end e back-end |
-| [`docs/05-requisitos-nao-funcionais.md`](docs/05-requisitos-nao-funcionais.md) | Requisitos não funcionais do projeto |
-| [`docs/06-stack-e-arquitetura.md`](docs/06-stack-e-arquitetura.md) | Stack tecnológica e arquitetura |
-| [`docs/07-decisoes-arquiteturais.md`](docs/07-decisoes-arquiteturais.md) | Decisões arquiteturais |
-| [`docs/08-decisao-stack-back-end.md`](docs/08-decisao-stack-back-end.md) | Decisão da stack utilizada no back-end |
-| [`docs/09-modelo-conceitual-mer.md`](docs/09-modelo-conceitual-mer.md) | Modelo conceitual e MER |
-| [`docs/10-evolucao-funcional-frontend.md`](docs/10-evolucao-funcional-frontend.md) | Evolução funcional implementada no front-end |
-| [`docs/11-auditoria-2026-09-17.md`](docs/11-auditoria-2026-09-17.md) | Auditoria de 17/09/2026: achados, evidências e como reproduzir |
-| [`docs/12-plano-implementacao-backend.md`](docs/12-plano-implementacao-backend.md) | Plano de implementação do back-end |
-| [`docs/13-plano-implementacao-frontend.md`](docs/13-plano-implementacao-frontend.md) | Plano de implementação do front-end |
-| [`docs/14-adr-usuarios-funcionarios-perfis.md`](docs/14-adr-usuarios-funcionarios-perfis.md) | Usuários, funcionários e perfis de acesso |
-| [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md) | Operação em produção: Docker, perfil `prod`, variáveis, backup |
-| [`docs/autosystem-escopo-primeira-entrega.md`](docs/autosystem-escopo-primeira-entrega.md) | Escopo original da primeira entrega |
-| [`frontend/README.md`](frontend/README.md) | Informações específicas do front-end |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Fluxo de contribuição e padrões do repositório |
