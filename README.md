@@ -145,6 +145,19 @@ O back-end aplica as permissões por perfil e por operação. Consulte a [matriz
 
 O AutoSystem é um monólito web. O Spring Boot serve a interface React e a API sob `/api` no mesmo processo. O PostgreSQL guarda os dados e o Flyway aplica as migrações na inicialização.
 
+### Fluxo em produção
+
+```mermaid
+flowchart TD
+    accTitle: Arquitetura do AutoSystem em produção
+    accDescr: O navegador acessa o Caddy por HTTPS. O Caddy encaminha as requisições ao monólito Spring Boot, que serve o React e a API e se conecta ao PostgreSQL.
+    navegador["Navegador"] -->|HTTPS| caddy["Caddy · proxy reverso"]
+    caddy -->|HTTP na rede interna| app["AutoSystem · Spring Boot<br/>Interface React e API REST (/api)"]
+    app -->|JPA e migrações Flyway| banco[("PostgreSQL")]
+```
+
+### Tecnologias e contrato
+
 | Parte | Tecnologias e código |
 | --- | --- |
 | Interface | React 19, TypeScript, Vite, Tailwind CSS 4 e shadcn/ui em [frontend/](frontend/README.md). |
@@ -169,11 +182,19 @@ A API usa JSON com chaves em `snake_case`, datas no formato `yyyy-mm-dd` e valor
 
 ## Equipe
 
-| Integrante | Papel |
-| --- | --- |
-| Pedro | Product Owner (PO) |
-| Newton | Scrum Master |
-| Fernando | UX |
-| Gustavo | Quality Assurance (QA) |
-| Lucas | Back-end |
-| Thai | Front-end |
+```mermaid
+flowchart LR
+    accTitle: Equipe AutoSystem
+    accDescr: Pedro é Product Owner, Newton é Scrum Master, Fernando atua em UX, Gustavo em QA, Lucas no back-end e Thai no front-end.
+    subgraph coluna1[" "]
+        direction TB
+        pedro["Pedro<br/>Product Owner (PO)"] ~~~ fernando["Fernando<br/>UX"] ~~~ lucas["Lucas<br/>Back-end"]
+    end
+    subgraph coluna2[" "]
+        direction TB
+        newton["Newton<br/>Scrum Master"] ~~~ gustavo["Gustavo<br/>Quality Assurance (QA)"] ~~~ thai["Thai<br/>Front-end"]
+    end
+    coluna1 ~~~ coluna2
+    style coluna1 fill:transparent,stroke:transparent
+    style coluna2 fill:transparent,stroke:transparent
+```
