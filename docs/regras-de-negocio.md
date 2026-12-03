@@ -147,7 +147,8 @@ Implementação: `parceiro/ParceiroService.java`, `FinanciamentoService`, `Conso
 `commons/DescontoPrimeiraParcela.java` e `commons/AtrasoPrimeiraParcela.java`.
 
 O banco paga o veículo à loja e recebe as parcelas do cliente; no consórcio, as parcelas vão para a
-administradora. A loja intermedia e acompanha o contrato ou a cota **só até a 1ª parcela**.
+administradora. A loja intermedia e acompanha o contrato ou a cota **só até a 1ª parcela**
+([ADR 0003](adr/0003-financiamento-e-consorcio-ate-a-primeira-parcela.md)).
 
 ```
 Financiamento: em_analise → aprovado → aguardando_primeira_parcela → primeira_parcela_paga (final)

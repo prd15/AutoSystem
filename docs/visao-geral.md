@@ -39,7 +39,7 @@ O comportamento detalhado de cada módulo está em [Regras de negócio](regras-d
 ## O que o sistema não faz
 
 - Acompanhar as parcelas do financiamento e do consórcio depois da 1ª: elas são pagas direto ao banco
-  ou à administradora (decisão tomada com o professor em novembro de 2026).
+  ou à administradora ([ADR 0003](adr/0003-financiamento-e-consorcio-ate-a-primeira-parcela.md)).
 - Emitir nota fiscal, boleto ou cobrança, e integrar com bancos ou administradoras.
 - Oficina, test drive e fotos de veículos.
 - Paginação das listagens, por decisão do P.O.: o volume de uma loja não pede.

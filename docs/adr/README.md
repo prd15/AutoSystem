@@ -8,6 +8,7 @@ grande, leia os ADRs aceitos para não reabrir uma discussão já resolvida sem 
 |---|---|---|
 | [0001](0001-stack-do-back-end.md) | Java 21, Spring Boot 3.5, PostgreSQL e Flyway num monólito que também serve o front | Aceito |
 | [0002](0002-usuarios-funcionarios-e-perfis.md) | Pessoa funcionária separada da credencial de acesso; perfis admin, gerente e vendedor | Aceito |
+| [0003](0003-financiamento-e-consorcio-ate-a-primeira-parcela.md) | Bancos e administradoras parceiros; financiamento e consórcio acompanhados só até a 1ª parcela | Aceito |
 
 ## Como registrar uma decisão nova
 
