@@ -48,7 +48,7 @@ export function errosLimitesVenda(data: string, valor: number | null, preco: num
   return erros
 }
 
-/** Mesmas regras e frases do POST /api/reservas (docs/04): validade opcional, entre hoje e hoje + prazo. */
+/** Mesmas regras e frases do POST /api/reservas (docs/contrato-de-api.md): validade opcional, entre hoje e hoje + prazo. */
 export function erroValidadeReserva(data: string, hoje: string, prazo: number) {
   if (!data) return
   if (data < hoje) return "A validade da reserva não pode estar no passado."
@@ -68,7 +68,7 @@ export function erroCnpjParceiro(valor: string) {
   if (limpo && !/^[0-9A-Z]{12}[0-9]{2}$/.test(limpo)) return "CNPJ inválido: informe os 14 caracteres (ex.: 12.345.678/0001-90)."
 }
 
-/** Desconto da 1ª parcela digitado com vírgula: de 0 a 10%, até duas casas (docs/04, Configurações). */
+/** Desconto da 1ª parcela digitado com vírgula: de 0 a 10%, até duas casas (docs/contrato-de-api.md, Configurações). */
 export function erroDescontoPrimeiraParcela(valor: string, produto: "financiamento" | "consórcio") {
   if (!/^\d{1,3}(?:,\d{1,2})?$/.test(valor) || Number(valor.replace(",", ".")) > 10) return `O desconto da 1ª parcela do ${produto} deve ficar entre 0% e 10%.`
 }

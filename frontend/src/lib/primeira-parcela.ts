@@ -1,6 +1,6 @@
 import type { StatusFinanciamento } from "@/api/tipos"
 
-/** Quem recebe as parcelas depois da 1ª: o banco ou a administradora (docs/03). */
+/** Quem recebe as parcelas depois da 1ª: o banco ou a administradora (docs/regras-de-negocio.md). */
 export type Instituicao = "banco" | "administradora"
 
 export const AVISO_DEMAIS_PARCELAS: Record<Instituicao, string> = {

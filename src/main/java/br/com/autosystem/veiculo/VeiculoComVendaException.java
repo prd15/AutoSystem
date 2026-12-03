@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
 // Exclusao bloqueada: o veiculo tem uma venda registrada. Carrega os dados da venda para o
-// GlobalExceptionHandler devolver no corpo do 409 (contrato docs/04), que o front usa para
+// GlobalExceptionHandler devolver no corpo do 409 (docs/contrato-de-api.md), que o front usa para
 // montar o dialogo de bloqueio.
 public class VeiculoComVendaException extends BusinessException {
 

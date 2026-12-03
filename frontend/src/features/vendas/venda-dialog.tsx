@@ -134,7 +134,7 @@ function FormularioVenda({ aberto, onOpenChange, veiculoInicialId }: { aberto: b
   const vendedorSel = usuarioVendedor ? vendedorAutenticado : vendedoresAtivos.find(f => f.id === vendedorId)
   const veiculo = vendaveis.find(v => v.id === veiculoId)
   const clienteSel = clientes.find(c => c.id === clienteId)
-  // Veículo reservado: só o cliente da reserva compra (docs/04). O vendedor recebe só as próprias
+  // Veículo reservado: só o cliente da reserva compra (docs/contrato-de-api.md). O vendedor recebe só as próprias
   // reservas; sem dado, a reserva é de outro vendedor e a API responde 409 para outro cliente.
   const veiculoReservado = veiculo?.status === "reservado"
   const carregarReserva = useCallback((signal: AbortSignal) => reservasApi.listar({ status: "ativa", veiculo_id: veiculoId ?? undefined }, signal), [veiculoId])

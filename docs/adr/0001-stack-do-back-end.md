@@ -1,7 +1,7 @@
-# 08 — Decisão de stack do back-end
+# ADR 0001 — Stack do back-end
 
 **Status:** Decidido · **Responsável:** Lucas (back-end) · **Data:** 2026-09-09
-**Base:** [06](06-stack-e-arquitetura.md), [07](07-decisoes-arquiteturais.md), o escopo aprovado e o
+**Base:** o escopo aprovado e o
 protótipo `design-system-03`.
 
 Este documento fecha o rumo que o `07` deixou em aberto, na parte que cabe ao responsável pelo
@@ -27,7 +27,7 @@ back-end. As decisões de **produto/time** (ver o fim) seguem pendentes.
 | Front no monólito | **SPA servido pelo Spring** via `frontend-maven-plugin` → `resources/static`; mesma origem, **sem CORS**, hash routing (sem fallback de 404) |
 | Auditoria | `@CreatedDate/@LastModifiedDate` + `@EnableJpaAuditing`; `criado_por/atualizado_por` já criados nulos |
 
-## Decisão — convenções de API (ajusta o [04](04-contrato-de-api.md))
+## Decisão — convenções de API (ajusta o [contrato da API](../contrato-de-api.md))
 
 - **JSON em `snake_case`** (`spring.jackson.property-naming-strategy=SNAKE_CASE`) — o `store.ts` do
   front já é snake_case; manter evita reescrever os tipos do protótipo.

@@ -1,4 +1,4 @@
-# 04 — Contrato de API
+# Contrato da API
 Contrato da API do AutoSystem, organizado por recursos e operações HTTP. As referências de implementação
 
 apontam para os controllers e services do back-end Java; o antigo armazenamento local do protótipo não é a fonte de verdade.
@@ -127,7 +127,7 @@ controllers. Swagger (`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `he
 
 No perfil `prod` o Swagger fica desligado (`404`) e o actuator expõe só o `health`, com o detalhe
 
-por componente apenas para administrador ([15 — Operação em produção](15-operacao-em-producao.md)).
+por componente apenas para administrador ([Operação em produção](operacao.md)).
 
 > O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
 > `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.
@@ -392,7 +392,7 @@ login responde `403` "Este usuário está inativo.". **Reativar o funcionário n
 
 acesso o reativa depois, por `PUT /api/funcionarios/{id}/acesso` (decisão registrada no
 
-[ADR 14](14-adr-usuarios-funcionarios-perfis.md)). Quem edita não inativa o próprio funcionário (`409`
+[ADR 0002](adr/0002-usuarios-funcionarios-e-perfis.md)). Quem edita não inativa o próprio funcionário (`409`
 
 `campos.status` "Você não pode inativar o próprio funcionário: isso bloquearia o seu acesso."), e gerente não inativa
 

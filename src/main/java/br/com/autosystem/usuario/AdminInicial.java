@@ -76,6 +76,6 @@ public class AdminInicial implements ApplicationRunner {
     private static ConfiguracaoDeProducaoException falha(String descricao) {
         return new ConfiguracaoDeProducaoException(descricao,
                 "Defina ADMIN_EMAIL e ADMIN_SENHA (6 a 72 caracteres) para criar o administrador inicial na "
-                        + "primeira subida. Guia: docs/15-operacao-em-producao.md.");
+                        + "primeira subida. Guia: docs/operacao.md.");
     }
 }

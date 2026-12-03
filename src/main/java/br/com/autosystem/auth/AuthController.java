@@ -34,7 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Locale;
 
 // Autenticacao por sessao (card B3). O login cria a sessao e grava o SecurityContext; as demais
-// rotas exigem sessao valida (ver SegurancaConfig). Mensagens em linguagem natural (docs/04).
+// rotas exigem sessao valida (ver SegurancaConfig). Mensagens em linguagem natural (docs/contrato-de-api.md).
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {

@@ -34,7 +34,7 @@ function nota(v: Veiculo, reserva: ReservaDTO | undefined): { texto: string; tom
       tom: "warning",
     }
 
-  // A reserva vale até valida_ate (docs/04): o aviso olha o vencimento, não os dias em estoque.
+  // A reserva vale até valida_ate (docs/contrato-de-api.md): o aviso olha o vencimento, não os dias em estoque.
   if (v.status === "reservado" && reserva && reservaPertoDeVencer(reserva))
     return {
       texto: `Reserva ${textoVencimento(reserva.dias_restantes)}. Confirmar com o cliente.`,

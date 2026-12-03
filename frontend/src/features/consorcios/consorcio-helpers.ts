@@ -15,7 +15,7 @@ export const PARCELAS = [36, 48, 60, 72, 80, 100, 120]
 export const ORIENTACAO_VENDEDOR = "Antes de mudar o status ou cancelar esta cota, edite-a e selecione um vendedor real."
 export const ORIENTACAO_EDICAO_OBSOLETA = "Os dados desta cota foram atualizados. Feche e reabra a edição com os dados atuais antes de salvar."
 
-/** Com a 1ª parcela confirmada a cota é da administradora: só passa a contemplada e não se exclui (docs/04). */
+/** Com a 1ª parcela confirmada a cota é da administradora: só passa a contemplada e não se exclui (docs/contrato-de-api.md). */
 export const primeiraParcelaConfirmada = (status: StatusConsorcio) => status === "ativo" || status === "contemplado" || status === "encerrado"
 export const podeExcluirCota = (cota: Pick<ConsorcioDTO, "status">) => !primeiraParcelaConfirmada(cota.status)
 

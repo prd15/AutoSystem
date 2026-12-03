@@ -48,7 +48,7 @@ public class FuncionarioService {
     }
 
     // Conta de administrador e "conta administrativa protegida" para quem nao e admin: o e-mail de
-    // login vem nulo (perfil e situacao continuam), como a tela ja espera (docs/13).
+    // login vem nulo (perfil e situacao continuam), como a tela ja espera.
     @Transactional(readOnly = true)
     public List<FuncionarioResponse> listar(UsuarioPrincipal principal) {
         List<Funcionario> funcionarios = repository.findAllByOrderByNomeAsc();
@@ -114,7 +114,7 @@ public class FuncionarioService {
         }
         aplicar(req, funcionario, cpf);
         // Inativar o funcionario bloqueia o login dele (FUN-04). Reativar NAO reativa o acesso: quem
-        // decide e quem gerencia o acesso (docs/14).
+        // decide e quem gerencia o acesso (docs/adr/0002-usuarios-funcionarios-e-perfis.md).
         if (funcionario.getStatus() == StatusFuncionario.INATIVO && conta != null && Boolean.TRUE.equals(conta.getAtivo())) {
             bloquearAcesso(conta, principal);
         }

@@ -11,7 +11,7 @@ export type EstadoConfirmacao = {
 
 export type ResultadoVerificacao<T> = { situacao: "confirmada"; item: T } | { situacao: "nao_registrada" }
 
-/** POST de confirmação só aceita quem aguarda a 1ª parcela; nos demais status a API devolve 409 (docs/04). */
+/** POST de confirmação só aceita quem aguarda a 1ª parcela; nos demais status a API devolve 409 (docs/contrato-de-api.md). */
 export function podeConfirmarPrimeiraParcela(item: Pick<ItemConfirmavel, "status">) {
   return item.status === "aguardando_primeira_parcela"
 }

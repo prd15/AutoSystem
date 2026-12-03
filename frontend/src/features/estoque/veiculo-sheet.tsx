@@ -225,7 +225,7 @@ export function VeiculoSheet({
   onSalvo: () => void | Promise<void>
 }) {
   const editando = veiculo !== null
-  // Reservado só vem de uma reserva (docs/04): o formulário não oferece o status,
+  // Reservado só vem de uma reserva (docs/contrato-de-api.md): o formulário não oferece o status,
   // e um veículo já reservado mantém o status até a reserva ser cancelada.
   const reservado = veiculo?.status === "reservado"
 

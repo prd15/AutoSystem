@@ -187,7 +187,7 @@ JAR, que o Spring serve na raiz. Consequências práticas:
 **O CI tem um segundo job, de produção.** Ele constrói a imagem do `Dockerfile`, sobe o
 `compose.prod.yaml` do zero e confere, pelo HTTPS do proxy, tela, API, login e os cookies `Secure`.
 Mudança no `Dockerfile`, no compose, no `Caddyfile`, no perfil `prod` ou no build do front é verificada
-ali. Para repetir na sua máquina, ver [`docs/15-operacao-em-producao.md`](docs/15-operacao-em-producao.md).
+ali. Para repetir na sua máquina, ver [Operação em produção](operacao.md).
 
 **Descrição do PR** (o template em `.github/pull_request_template.md` já traz as seções):
 
@@ -214,13 +214,15 @@ mesclada **não é apagada**: fica no repositório como histórico do card.
 
 ## Contrato da API
 
-O contrato entre front e back está em [`docs/04-contrato-de-api.md`](docs/04-contrato-de-api.md),
-e o front espelha as assinaturas em [`frontend/src/api`](frontend/src/api). **Mudou um endpoint,
-um campo ou uma mensagem de erro? Atualize o `docs/04` no mesmo PR** e avise quem trabalha do
+O contrato entre front e back está em [`docs/contrato-de-api.md`](contrato-de-api.md),
+e o front espelha as assinaturas em [`frontend/src/api`](../frontend/src/api). **Mudou um endpoint,
+um campo ou uma mensagem de erro? Atualize o `docs/contrato-de-api.md` no mesmo PR** e avise quem trabalha do
 outro lado no card do Trello.
 
-Os planos da sprint atual estão em [`docs/12-plano-implementacao-backend.md`](docs/12-plano-implementacao-backend.md)
-e [`docs/13-plano-implementacao-frontend.md`](docs/13-plano-implementacao-frontend.md).
+## Documentação
+
+Mudou uma regra, uma tabela, uma tela ou uma decisão? Atualize o documento correspondente em
+[`docs/`](README.md) no mesmo PR. O [índice da documentação](README.md) diz o que fica em cada arquivo.
 
 ## Segredos
 
@@ -248,8 +250,8 @@ apareceria como "arquivo inteiro alterado" para quem usa Linux ou macOS.
 | Pasta | Conteúdo |
 |---|---|
 | raiz (`pom.xml`, `src/`, `mvnw`) | Back-end: Java 21, Spring Boot 3.5, PostgreSQL, Flyway |
-| `frontend/` | Front-end: React, TypeScript, Vite. Ver [`frontend/README.md`](frontend/README.md) |
-| `docs/` | Escopo, modelo de dados, regras, contrato de API, auditoria e planos da sprint |
-| `Dockerfile`, `compose.prod.yaml`, `Caddyfile`, `.env.example` | Imagem, compose e proxy HTTPS de produção. Ver [`docs/15`](docs/15-operacao-em-producao.md) |
+| `frontend/` | Front-end: React, TypeScript, Vite. Ver [Front-end](frontend.md) |
+| `docs/` | Documentação do projeto. Ver o [índice](README.md) |
+| `Dockerfile`, `compose.prod.yaml`, `Caddyfile`, `.env.example` | Imagem, compose e proxy HTTPS de produção. Ver [Operação em produção](operacao.md) |
 | `compose.yaml` | Postgres de desenvolvimento, que o Spring Boot sobe sozinho no perfil `dev` |
 | `.github/` | CI (`workflows/ci.yml`) e template de Pull Request |

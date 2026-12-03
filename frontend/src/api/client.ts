@@ -4,7 +4,7 @@
  * - Base: `/api` (o Vite faz proxy para VITE_API_URL em dev; em produção o
  *   Spring Boot serve o SPA e a API na mesma origem).
  * - JSON de ida e volta, datas em `yyyy-mm-dd` e dinheiro como número.
- * - Erros seguem o formato de `docs/04-contrato-de-api.md`:
+ * - Erros seguem o formato de `docs/contrato-de-api.md`:
  *   `{ "erro": "mensagem pronta para exibir", "campos": { "placa": "..." } }`
  */
 

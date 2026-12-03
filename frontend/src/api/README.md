@@ -1,6 +1,6 @@
 # `src/api` — camada de acesso ao back-end
 
-Funções tipadas, uma por endpoint, seguindo `docs/04-contrato-de-api.md`.
+Funções tipadas, uma por endpoint, seguindo `docs/contrato-de-api.md`.
 
 Todos os dados de negócio, inclusive os contadores e a paleta, vêm desta camada.
 O store do protótipo foi removido. Opções estáticas ficam em `src/lib/opcoes.ts`.

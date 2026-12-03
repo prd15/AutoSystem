@@ -1,9 +1,7 @@
-# 15 — Operação em produção
+# Operação em produção
 
 Como subir o AutoSystem fora do ambiente de desenvolvimento: o compose de produção, o HTTPS, o perfil
 `prod`, as variáveis de ambiente, a primeira subida, o que aparece no log e a política de backup.
-Cards E2 e E3 do [plano do back-end](12-plano-implementacao-backend.md) e o card do HTTPS com cookie
-de sessão `Secure`.
 
 ## Subir com Docker
 
@@ -173,7 +171,7 @@ Perfil prod: faltam variáveis de ambiente obrigatórias: DB_HOST, DB_PASS.
 
 Action:
 
-Defina as variáveis do banco (DB_HOST, DB_NAME, DB_USER, DB_PASS) antes de subir. Guia: docs/15-operacao-em-producao.md.
+Defina as variáveis do banco (DB_HOST, DB_NAME, DB_USER, DB_PASS) antes de subir. Guia: docs/operacao.md.
 ```
 
 Isso existe porque o Spring Boot não reclama sozinho de variável ausente no YAML: ele deixaria o texto
@@ -289,6 +287,6 @@ e a aplicação sobe com `DB_NAME=autosystem_restaurado`. A restauração está 
   levar os arquivos para fora dela é de quem opera a instalação.
 - **Métricas e alertas**: só o `health` está exposto.
 - **Bloqueio de login por tentativas** (5 senhas erradas em 15 minutos bloqueiam o e-mail por 15
-  minutos, ver `docs/04`) vive na memória da aplicação: vale para uma instância só, que é o deploy
+  minutos, ver [Segurança](seguranca.md)) vive na memória da aplicação: vale para uma instância só, que é o deploy
   descrito aqui, e zera ao reiniciar. Com mais de uma instância atrás de um balanceador, cada uma
   contaria as próprias tentativas.

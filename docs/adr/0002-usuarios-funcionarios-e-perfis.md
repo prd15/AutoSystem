@@ -1,8 +1,8 @@
-# 14 — ADR: usuários, funcionários e perfis
+# ADR 0002 — Usuários, funcionários e perfis
 
 **Status:** Aceito · **Data:** 2026-09-21  
-**Referências:** [modelo de dados](02-modelo-de-dados.md) e
-[matriz de acesso por rota](04-contrato-de-api.md#autenticação-e-controle-de-acesso)
+**Referências:** [modelo de dados](../modelo-de-dados.md) e
+[matriz de acesso por rota](../contrato-de-api.md#autenticação-e-controle-de-acesso)
 
 ## Contexto
 
@@ -29,7 +29,7 @@ auditoria.
 5. `vendas.vendedor_id` e `lancamentos.vendedor_id` referenciam `funcionarios`, não `usuarios`.
 6. Os perfis de acesso são `admin`, `gerente` e `vendedor`.
 7. A matriz de permissões por rota permanece como fonte única no
-   [contrato da API](04-contrato-de-api.md#autenticação-e-controle-de-acesso). Ela não é duplicada neste
+   [contrato da API](../contrato-de-api.md#autenticação-e-controle-de-acesso). Ela não é duplicada neste
    ADR.
 8. `criado_por` e `atualizado_por` registram o identificador da credencial autenticada. As colunas
    continuam sem chave estrangeira nesta etapa para não impedir exclusões e recriações usadas nos

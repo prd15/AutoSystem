@@ -1,4 +1,4 @@
-# 16 — Diagramas: casos de uso, classes e banco
+# Diagramas: casos de uso, classes e banco
 
 Três visões do AutoSystem como ele está na `main` (migrations até a V16): quem usa o sistema e para
 quê, como o domínio está modelado em Java e como os dados ficam no PostgreSQL.
@@ -9,12 +9,9 @@ para usar na apresentação. Cada um saiu do próprio código:
 
 | Diagrama | Fonte |
 |---|---|
-| Casos de uso | Regras de acesso do `SegurancaConfig` e controllers da API (perfis do [docs/14](14-adr-usuarios-funcionarios-perfis.md)) |
+| Casos de uso | Regras de acesso do `SegurancaConfig` e controllers da API (perfis do [ADR 0002](adr/0002-usuarios-funcionarios-e-perfis.md)) |
 | Classes | Entidades JPA de `src/main/java` (atributos, relações e enumerações) |
 | Banco | Catálogo do PostgreSQL com as 16 migrations aplicadas: tabelas, colunas, chaves e índices únicos |
-
-O modelo conceitual da primeira entrega (três entidades) está em [docs/09](09-modelo-conceitual-mer.md);
-este documento mostra o sistema inteiro.
 
 ## 1. Casos de uso
 
@@ -291,7 +288,7 @@ Observações:
   com chave natural (`codigo`).
 - **Referência por id (linhas tracejadas).** `Lancamento` e `Usuario` guardam o id da venda, do veículo
   e do funcionário em vez de uma associação JPA: o lançamento é lido sozinho, sem carregar a venda, e
-  o usuário (a credencial) fica separado da pessoa funcionária ([docs/14](14-adr-usuarios-funcionarios-perfis.md)).
+  o usuário (a credencial) fica separado da pessoa funcionária ([ADR 0002](adr/0002-usuarios-funcionarios-e-perfis.md)).
   No banco, essas colunas têm chave estrangeira do mesmo jeito.
 - **Uma venda por veículo, por financiamento e por consórcio**: daí o `0..1` do lado da venda nessas
   três associações.

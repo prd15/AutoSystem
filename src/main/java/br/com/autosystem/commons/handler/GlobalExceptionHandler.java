@@ -42,7 +42,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 // Tratamento de erro global. Devolve ProblemDetail (RFC 9457) com as propriedades
-// estendidas { erro, campos } que o front espera (docs/04). Regra de seguranca do
+// estendidas { erro, campos } que o front espera (docs/contrato-de-api.md). Regra de seguranca do
 // professor: mensagem em linguagem natural ao cliente; detalhe tecnico so no log.
 @RestControllerAdvice
 public class GlobalExceptionHandler {

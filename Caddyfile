@@ -1,9 +1,9 @@
-# Proxy HTTPS na frente da aplicacao, usado pelo compose.prod.yaml. Guia: docs/15-operacao-em-producao.md
+# Proxy HTTPS na frente da aplicacao, usado pelo compose.prod.yaml. Guia: docs/operacao.md
 #
 # DOMINIO com um nome publico (ex.: loja.exemplo.com.br) apontando para esta maquina, com as portas 80
 # e 443 abertas: o Caddy tira e renova sozinho o certificado no Let's Encrypt.
 # DOMINIO localhost (padrao) ou o IP da maquina na rede da loja: certificado de uma autoridade interna
-# do proprio Caddy (o navegador avisa ate a raiz dela ser instalada, ver docs/15).
+# do proprio Caddy (o navegador avisa ate a raiz dela ser instalada, ver docs/operacao.md).
 #
 # Nos dois casos o HTTP (porta 80) e redirecionado para o HTTPS, e a aplicacao recebe os cabecalhos
 # X-Forwarded-* (o perfil prod confia neles e trata a requisicao como HTTPS). A compressao fica com a
