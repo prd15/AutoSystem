@@ -1,304 +1,265 @@
-# 02 — Modelo de dados
+# Modelo de dados
 
-Este documento descreve o modelo de dados do back-end, implementado pelas migrations `V1` a `V16`.
-As migrations são a referência para o DDL executável; as tabelas e observações abaixo
-resumem o esquema documentado.
+O banco é PostgreSQL 16, versionado pelo Flyway. As migrations em
+[`src/main/resources/db/migration`](../src/main/resources/db/migration) são a fonte do esquema; este
+documento explica cada tabela e as regras que o banco garante. O desenho completo, tirado do catálogo
+do PostgreSQL, está em [Diagramas](diagramas.md#3-modelagem-do-banco).
+
+Esquema atual: **V1 a V18**.
 
 ## Visão geral
 
-```
-clientes ──< vendas >── veiculos
-                │           │
-                │           └──< lancamentos
-                │
-funcionarios ───┴──< vendas
-      │
-      └──0..1 usuarios
-
-configuracoes (registro único da concessionária)
-
-clientes ──< financiamentos >── veiculos
-```
-
-Cardinalidade real hoje: uma venda por veículo (a regra impede vender duas vezes), vários
-lançamentos por venda, vários financiamentos por cliente.
-
-## `veiculos`
-Referência: migrations `V1` e `V3`
-
-| Campo | Tipo no protótipo | Tipo no banco | Regras |
-|---|---|---|---|
-| `id` | number | `BIGSERIAL PK` | |
-| `marca` | string | `VARCHAR(50) NOT NULL` | obrigatório, até 50 |
-| `modelo` | string | `VARCHAR(50) NOT NULL` | obrigatório, até 50 |
-| `ano` | number | `SMALLINT NOT NULL` | inteiro entre 1950 e ano atual + 1 |
-| `cor` | string | `VARCHAR(30) NOT NULL` | obrigatório, até 30 |
-| `quilometragem` | number | `INTEGER NOT NULL` | inteiro ≥ 0 |
-| `preco` | number | `NUMERIC(12,2) NOT NULL` | > 0 |
-| `placa` | string | `VARCHAR(7)` | opcional; quando preenchida, única e no padrão Mercosul/antigo |
-| `status` | enum | `veiculo_status NOT NULL` | `disponivel` \| `reservado` \| `vendido`, padrão `disponivel` |
-| `versao` | string \| null | `VARCHAR(50)` | opcional |
-| `combustivel` | enum \| null | `VARCHAR(10)` | gasolina, etanol, flex, diesel, híbrido ou elétrico |
-| `cambio` | enum \| null | `VARCHAR(12)` | manual, automático, automatizado ou CVT |
-| `criado_em` | string yyyy-mm-dd | `TIMESTAMPTZ NOT NULL` | usado para "dias em estoque" |
-| `atualizado_em` | — | `TIMESTAMPTZ NOT NULL` | atualização técnica |
-| `criado_por` | — | `BIGINT NULL` | usuário que criou; nulo no seed |
-| `atualizado_por` | — | `BIGINT NULL` | usuário que alterou; nulo no seed |
-
-Observações:
-
-- A placa é guardada **sem máscara**, só letras e números maiúsculos (`veiculo-sheet.tsx:158`).
-  A formatação com hífen é só de exibição.
-- O escopo previa `placa VARCHAR(8)`; o protótipo normaliza para 7 caracteres.
-- `criado_em` deixou de ser um carimbo técnico e virou dado de negócio: alimenta "dias em
-  estoque", o alerta de veículo parado e a ordenação padrão da listagem.
-
-## `clientes`
-
-Referência: migration `V1`
-
-| Campo | Tipo no protótipo | Tipo no banco | Regras |
-|---|---|---|---|
-| `id` | number | `BIGSERIAL PK` | |
-| `nome` | string | `VARCHAR(100) NOT NULL` | obrigatório, até 100 |
-| `cpf` | string | `VARCHAR(14) NOT NULL UNIQUE` | com máscara no protótipo; validado com dígito verificador |
-| `telefone` | string | `VARCHAR(20) NOT NULL` | mínimo 10 dígitos (com DDD) |
-| `email` | string | `VARCHAR(100)` | opcional; formato validado quando preenchido |
-| `criado_em` | string yyyy-mm-dd | `TIMESTAMPTZ NOT NULL` | exibido como "cliente desde" |
-| `atualizado_em` | — | `TIMESTAMPTZ NOT NULL` | atualização técnica |
-| `criado_por` | — | `BIGINT NULL` | usuário que criou; nulo no seed |
-| `atualizado_por` | — | `BIGINT NULL` | usuário que alterou; nulo no seed |
-
-**Decisão pendente:** o protótipo guarda o CPF formatado (`482.113.900-27`) e compara
-ignorando pontuação. No banco, guardar só os 11 dígitos e formatar na
-exibição evita duplicata mascarada. Recomendado: `CHAR(11)`.
-
-## `vendas`
-
-Referência: migrations `V1` e `V11`
-
-| Campo | Tipo no protótipo | Tipo no banco | Regras |
-|---|---|---|---|
-| `id` | number | `BIGSERIAL PK` | |
-| `veiculo_id` | number | `BIGINT NOT NULL REFERENCES veiculos` | obrigatório |
-| `cliente_id` | number | `BIGINT NOT NULL REFERENCES clientes` | obrigatório |
-| `vendedor_id` | `vendedor` (nome) | `BIGINT NOT NULL REFERENCES funcionarios` | vínculo usado para escopo, autorização e comissão; a API devolve o nome |
-| `valor_venda` | number | `NUMERIC(12,2) NOT NULL` | > 0; pode diferir do preço |
-| `data_venda` | string yyyy-mm-dd | `DATE NOT NULL` | não pode ser futura |
-| `forma_pagamento` | `avista` \| `financiamento` \| `consorcio` | `VARCHAR(13) NOT NULL` + `CHECK` | |
-| `financiamento_id` | number \| null | `BIGINT UNIQUE REFERENCES financiamentos` | só quando a forma é financiamento |
-| `consorcio_id` | number \| null | `BIGINT UNIQUE REFERENCES consorcios` | só quando a forma é consórcio |
-| `criado_em` | — | `TIMESTAMPTZ NOT NULL` | data técnica da inclusão |
-
-`vendedor_id` aponta para `funcionarios`, não para `usuarios`. O funcionário é a entidade de
-negócio; a conta em `usuarios` é uma credencial opcional. A antiga coluna textual `vendedor` saiu
-na V11, depois de migrar o dado para `vendedor_id` pelo nome. A constraint `venda_forma_coerente`
-garante que a forma e os vínculos batem (à vista sem nenhum, financiamento só com contrato,
-consórcio só com cota).
-
-## `funcionarios`
-
-Implementada na migration `V5`.
-
-| Campo | Tipo no banco | Regras |
-|---|---|---|
-| `id` | `BIGSERIAL PK` | |
-| `nome` | `VARCHAR(100) NOT NULL` | obrigatório |
-| `cpf` | `VARCHAR(11) NOT NULL UNIQUE` | somente dígitos |
-| `telefone` | `VARCHAR(20) NOT NULL` | obrigatório |
-| `email` | `VARCHAR(150)` | opcional |
-| `cargo` | `VARCHAR(20) NOT NULL` | gerente, vendedor, financeiro, administrativo ou mecânico |
-| `comissao` | `NUMERIC(5,2) NOT NULL` | percentual maior ou igual a zero |
-| `status` | `VARCHAR(10) NOT NULL` | ativo ou inativo |
-| `data_admissao` | `DATE NOT NULL` | |
-| `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
-| `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
-
-## `usuarios`
-
-`usuarios` guarda a credencial e o perfil de acesso. Um funcionário pode ter no máximo uma
-conta; um usuário pode não estar ligado a funcionário, como o administrador do sistema.
-
-| Campo | Tipo no banco | Regras |
-|---|---|---|
-| `id` | `BIGSERIAL PK` | |
-| `nome` | `VARCHAR(100) NOT NULL` | nome exibido na sessão |
-| `email` | `VARCHAR(150) NOT NULL UNIQUE` | login sem diferenciar maiúsculas |
-| `senha` | `VARCHAR(100) NOT NULL` | hash BCrypt; nunca sai na API |
-| `perfil` | `VARCHAR(20) NOT NULL` | ADMIN, GERENTE ou VENDEDOR |
-| `ativo` | `BOOLEAN NOT NULL` | conta inativa não autentica |
-| `funcionario_id` | `BIGINT UNIQUE REFERENCES funcionarios` | opcional; relação 0..1 ↔ 0..1 |
-| `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
-| `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
-
-## `configuracoes`
-
-Registro único com as configurações da concessionária, criado na migration `V4`.
-
-| Campo | Tipo no banco | Regras |
-|---|---|---|
-| `id` | `BIGSERIAL PK` | existe um único registro |
-| `nome` | `VARCHAR(120) NOT NULL` | nome da concessionária |
-| `cnpj`, `telefone`, `email`, `cidade`, `uf` | texto | dados opcionais da loja |
-| `comissao_padrao` | `NUMERIC(5,2) NOT NULL` | padrão 1,50% |
-| `limite_desconto` | `NUMERIC(5,2) NOT NULL` | padrão 10% |
-| `dia_pagamento_comissao` | `INTEGER NOT NULL` | dia em que vence a comissão da venda (padrão 31 = último dia do mês) |
-| `prazo_primeira_parcela` | `INTEGER NOT NULL` | prazo em dias; a primeira parcela do financiamento fica depois de hoje e até este prazo |
-| `comissao_maxima` | `NUMERIC(5,2) NOT NULL` | `V13`: teto da comissão do vendedor, padrão 10% |
-| `venda_dias_retroativos` | `INTEGER NOT NULL` | `V13`: dias atrás que a data da venda pode estar, padrão 30 (0 a 365) |
-| `venda_acrescimo_maximo` | `NUMERIC(5,2) NOT NULL` | `V13`: % que o valor da venda pode passar do preço do veículo, padrão 20% |
-| `lance_fixo_minimo` / `lance_fixo_maximo` | `NUMERIC(5,2) NOT NULL` | `V13`: faixa do lance fixo sobre a carta, padrão 20% a 30%; mínimo ≤ máximo |
-| `lance_embutido_maximo` | `NUMERIC(5,2) NOT NULL` | `V13`: teto do lance embutido sobre a carta, padrão 30% |
-| `criado_em` / `atualizado_em` | `TIMESTAMPTZ NOT NULL` | auditoria de data |
-| `criado_por` / `atualizado_por` | `BIGINT NULL` | auditoria de usuário; nulo no seed |
-
-## `lancamentos`
-
-Referência: migration `V8`
-
-| Campo | Tipo no protótipo | Tipo no banco | Regras |
-|---|---|---|---|
-| `id` | number | `BIGSERIAL PK` | |
-| `tipo` | enum | `lancamento_tipo NOT NULL` | `entrada` \| `saida` |
-| `categoria` | enum | `lancamento_categoria NOT NULL` | 9 valores (abaixo) |
-| `descricao` | string | `VARCHAR(200) NOT NULL` | obrigatório |
-| `valor` | number | `NUMERIC(12,2) NOT NULL` | > 0 (o sinal vem do `tipo`) |
-| `data` | string yyyy-mm-dd | `DATE NOT NULL` | competência quando pendente, pagamento quando pago |
-| `status` | enum | `lancamento_status NOT NULL` | `pago` \| `pendente` |
-| `forma` | enum \| null | `forma_pagamento` | obrigatória quando `status = pago` |
-| `venda_id` | number \| null | `BIGINT REFERENCES vendas` | quando preenchido, o lançamento é derivado e imutável |
-| `veiculo_id` | number \| null | `BIGINT REFERENCES veiculos` | vincula custo de aquisição, oficina etc. |
-| `vendedor` | string \| null | derivado de `vendedor_id` | nome devolvido pela API nas comissões |
-| `vendedor_id` | number \| null | `BIGINT REFERENCES funcionarios` | vendedor da comissão |
-| `criado_em` / `atualizado_em` | — | `TIMESTAMPTZ NOT NULL` | auditoria de data |
-| `criado_por` / `atualizado_por` | — | `BIGINT NULL` | auditoria de usuário; nulo no seed |
-
-O campo `data` acumula dois significados (vencimento e data de pagamento). Funciona no
-protótipo, mas no banco convém separar: `vencimento DATE NOT NULL` + `pago_em DATE NULL`.
-"Atrasado" deixa de ser derivado de um campo ambíguo.
-
-## `financiamentos`
-
-Referência: migration `V9`
-
-| Campo | Tipo no protótipo | Tipo no banco | Regras |
-|---|---|---|---|
-| `id` | number | `BIGSERIAL PK` | |
-| `cliente_id` | number | `BIGINT NOT NULL REFERENCES clientes` | |
-| `veiculo_id` | number | `BIGINT NOT NULL REFERENCES veiculos` | |
-| `banco` | string | `VARCHAR(60) NOT NULL` | lista fixa de 6 no protótipo |
-| `valor_financiado` | number | `NUMERIC(12,2) NOT NULL` | valor − entrada |
-| `entrada` | number | `NUMERIC(12,2) NOT NULL` | ≥ 0 e menor que o valor |
-| `parcelas` | number | `SMALLINT NOT NULL` | 12, 24, 36, 48 ou 60 |
-| `taxa_mensal` | number | `NUMERIC(6,5) NOT NULL` | fração: 0,0189 = 1,89 % a.m. |
-| `valor_parcela` | number | `NUMERIC(12,2) NOT NULL` | calculado pela Tabela Price |
-| `inicio` | string yyyy-mm-dd | `DATE NOT NULL` | primeira parcela |
-| `parcelas_pagas` | number | `SMALLINT NOT NULL` | contador, começa em 0 |
-
-`parcelas_pagas` como contador é a simplificação mais frágil do modelo: não guarda quando
-cada parcela foi paga, nem permite atraso parcial ou pagamento fora de ordem. Se
-financiamento entrar no produto real, vira tabela `parcelas` (uma linha por parcela, com
-vencimento, valor, pago_em). O contador serve só para o protótipo.
-
-## Enumerações
-
-| Enum | Valores | Onde |
-|---|---|---|
-| `veiculo_status` | `disponivel`, `reservado`, `vendido` | `V1__criar_tabelas.sql` |
-| `lancamento_tipo` | `entrada`, `saida` | `V8__lancamentos.sql` |
-| `lancamento_status` | `pago`, `pendente` | `V8__lancamentos.sql` |
-| `lancamento_categoria` | `venda`, `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`, `marketing`, `impostos`, `financiamento`, `outros` | `V8__lancamentos.sql` |
-| `forma_pagamento` | `pix`, `transferencia`, `boleto`, `cartao`, `dinheiro`, `financiamento` | `V8__lancamentos.sql` |
-
-Categorias válidas dependem do tipo (`lancamento-dialog.tsx:60`):
-
-- **entrada**: venda, oficina, financiamento, outros
-- **saída**: compra_veiculo, comissao, despesa_fixa, oficina, marketing, impostos, outros
-
-Essa restrição hoje só existe na tela. No banco vira `CHECK` ou fica na camada de serviço.
-
-## Dinheiro: o ponto que não pode passar batido
-
-O protótipo guarda valores como `number` — ponto flutuante IEEE 754. Isso é aceitável para
-uma tela, mas em banco de dados produz erro de centavo em soma e comparação.
-
-No banco: `NUMERIC(12,2)` (ou `DECIMAL(12,2)`). Na aplicação: tipo decimal da linguagem
-(`BigDecimal` em Java, `decimal` em C#, `Decimal`/`bcmath` em PHP, biblioteca decimal em
-Node). Nunca `float`/`double`.
-
-`NUMERIC(12,2)` comporta até R$ 9.999.999.999,99 — folgado para o negócio.
-
-## Índices sugeridos
-
-Derivados dos filtros e ordenações que as telas já usam:
-
-```sql
--- Estoque: filtro por status e ordenação por dias em estoque
-CREATE INDEX idx_veiculos_status      ON veiculos (status);
-CREATE INDEX idx_veiculos_criado_em   ON veiculos (criado_em);
-CREATE INDEX idx_veiculos_marca       ON veiculos (marca);
-CREATE INDEX idx_veiculos_preco       ON veiculos (preco);
-
--- Placa única só quando preenchida
-CREATE UNIQUE INDEX idx_veiculos_placa ON veiculos (placa) WHERE placa IS NOT NULL AND placa <> '';
-
--- Busca por marca/modelo/placa
-CREATE INDEX idx_veiculos_busca ON veiculos
-  USING gin (to_tsvector('portuguese', marca || ' ' || modelo || ' ' || coalesce(placa,'')));
-
--- Vendas: histórico por período e indicadores do mês
-CREATE INDEX idx_vendas_data        ON vendas (data_venda DESC);
-CREATE INDEX idx_vendas_veiculo     ON vendas (veiculo_id);
-CREATE INDEX idx_vendas_cliente     ON vendas (cliente_id);
-CREATE INDEX idx_vendas_vendedor    ON vendas (vendedor_id);
-
--- Clientes
-CREATE UNIQUE INDEX idx_clientes_cpf ON clientes (cpf);
-
--- Financeiro
-CREATE INDEX idx_lancamentos_vencimento ON lancamentos (vencimento);
-CREATE INDEX idx_lancamentos_pago_em    ON lancamentos (pago_em);
-CREATE INDEX idx_lancamentos_status     ON lancamentos (status);
-CREATE INDEX idx_lancamentos_categoria  ON lancamentos (categoria);
+```mermaid
+erDiagram
+    clientes ||--o{ vendas : compra
+    veiculos ||--o| vendas : "vendido em"
+    funcionarios ||--o{ vendas : vende
+    funcionarios |o--o| usuarios : "tem acesso"
+    veiculos ||--o{ reservas : reservado
+    clientes ||--o{ reservas : reserva
+    funcionarios ||--o{ reservas : registra
+    clientes ||--o{ financiamentos : contrata
+    veiculos ||--o{ financiamentos : financiado
+    parceiros ||--o{ financiamentos : banco
+    clientes ||--o{ consorcios : adere
+    consorcio_grupos ||--o{ consorcios : grupo
+    parceiros ||--o{ consorcios : administradora
+    financiamentos |o--o| vendas : paga
+    consorcios |o--o| vendas : paga
+    vendas |o--o{ lancamentos : gera
+    veiculos |o--o{ lancamentos : custo
+    funcionarios |o--o{ lancamentos : comissao
 ```
 
-Com o volume de uma revenda pequena (dezenas a poucas centenas de veículos), quase nada
-disso é gargalo. A lista existe para não esquecer a **unicidade parcial da placa**, que é
-regra de negócio e não otimização.
+`configuracoes` é uma tabela de linha única, sem relações.
 
-## DDL implementado (PostgreSQL)
+## Convenções
 
-As migrations são a fonte única do DDL executável. Esta divisão evita que uma cópia extensa de
-SQL fique desatualizada novamente:
-
-| Migration | Alteração principal |
+| Assunto | Regra |
 |---|---|
-| `V1__criar_tabelas.sql` | veículos, clientes e vendas |
-| `V2__criar_usuarios.sql` | usuários e perfis |
-| `V3__veiculo_versao_combustivel_cambio.sql` | versão, combustível e câmbio do veículo |
-| `V4__configuracoes.sql` | configuração única da concessionária |
-| `V5__funcionarios.sql` | funcionários e `vendas.vendedor_id → funcionarios.id` |
-| `V6__usuarios_funcionario.sql` | `usuarios.funcionario_id`, único e opcional |
-| `V7__auditoria_criado_por.sql` | `criado_por` e `atualizado_por` nas tabelas mutáveis |
-| `V8__lancamentos.sql` | lançamentos financeiros e seus índices |
-| `V9__financiamentos.sql` | contratos de financiamento (Tabela Price) |
-| `V10__consorcios.sql` | grupos e cotas de consórcio |
-| `V11__vendas_completas.sql` | vendas só com `vendedor_id` (texto migrado e removido), `forma_pagamento`, `financiamento_id` e `consorcio_id` |
-| `V12__consorcio_lance_fixo_embutido.sql` | `consorcio_grupos` ganha `lance_fixo_percentual` e `lance_embutido_maximo` (em %); `consorcios.tipo_lance` passa a aceitar `embutido` |
-| `V13__configuracoes_limites_po.sql` | `configuracoes` ganha os limites da decisão do P.O. (comissão máxima, dias retroativos e acréscimo máximo da venda, faixa do lance fixo, teto do lance embutido); recalcula o `valor_lance` das cotas com lance fixo anterior à V12 |
-| `V14__acesso_de_funcionario_inativo.sql` | funcionário inativo fica sem acesso ativo: desativa as contas de quem já estava inativo |
-| `V15__percentual_original_lance_fixo.sql` | `consorcios.percentual_lance` (percentual do lance fixo escolhido na adesão; nulo no histórico) |
-| `V16__dia_pagamento_comissao_fim_do_mes.sql` | `configuracoes.dia_pagamento_comissao` passa a valer (vencimento da comissão) com padrão `31` = último dia do mês; a linha não editada pela tela vai de 30 para 31 |
+| Chave primária | `BIGINT GENERATED BY DEFAULT AS IDENTITY`, exceto `consorcio_grupos`, que usa o código do grupo |
+| Dinheiro | `NUMERIC(12,2)`, `BigDecimal` no Java. Nunca `float` ou `double` |
+| Percentuais | `NUMERIC(5,2)` em pontos percentuais (`1.50` = 1,5%); a taxa mensal do financiamento é fração (`0.018900` = 1,89% a.m.) |
+| Enumerações | `VARCHAR` com `CHECK`, valores em minúsculas (exceto `usuarios.perfil`, em maiúsculas) |
+| Auditoria | `criado_em` e `atualizado_em` (`TIMESTAMPTZ`); `criado_por` e `atualizado_por` guardam o id da credencial, sem chave estrangeira ([ADR 0002](adr/0002-usuarios-funcionarios-e-perfis.md)) |
+| Exclusão | `RESTRICT` onde apagar perderia histórico comercial; `SET NULL` em vínculos opcionais |
 
-Os enums são persistidos como `VARCHAR` com `CHECK`, conforme a decisão de stack do documento
-[08](08-decisao-stack-back-end.md).
+## Tabelas
 
-`venda_unica_por_veiculo` traduz em banco a regra "veículo vendido não pode ser vendido de
-novo". Se a loja precisar registrar recompra e revenda do mesmo carro, essa restrição cai e
-a regra volta para a aplicação — decisão de produto.
+### `veiculos`
 
-## Dados de exemplo (seed)
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `marca`, `modelo` | `VARCHAR(50)` | obrigatórios |
+| `versao` | `VARCHAR(50)` | opcional |
+| `ano` | `INTEGER` | a partir de 1950 |
+| `cor` | `VARCHAR(30)` | obrigatória |
+| `quilometragem` | `INTEGER` | ≥ 0 |
+| `preco` | `NUMERIC(12,2)` | > 0 |
+| `placa` | `VARCHAR(7)` | opcional, sem máscara; única quando preenchida (índice parcial) |
+| `status` | `VARCHAR(20)` | `disponivel`, `reservado` ou `vendido`; padrão `disponivel` |
+| `combustivel` | `VARCHAR(10)` | `gasolina`, `etanol`, `flex`, `diesel`, `hibrido` ou `eletrico` |
+| `cambio` | `VARCHAR(12)` | `manual`, `automatico`, `automatizado` ou `cvt` |
 
-Os dados de exemplo devem ser consultados nos scripts de seed do back-end.
-As quantidades e os registros utilizados no protótipo não representam
-necessariamente o estado atual do banco de dados.
+`criado_em` é dado de negócio: alimenta "dias em estoque" e a ordenação padrão da listagem. Índices em
+`status`, `marca`, `preco` e `criado_em`.
+
+### `clientes`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `nome` | `VARCHAR(100)` | obrigatório |
+| `cpf` | `VARCHAR(11)` | só dígitos, único |
+| `telefone` | `VARCHAR(20)` | obrigatório |
+| `email` | `VARCHAR(100)` | opcional |
+
+### `funcionarios`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `nome` | `VARCHAR(100)` | obrigatório |
+| `cpf` | `VARCHAR(11)` | só dígitos, único |
+| `telefone` | `VARCHAR(20)` | obrigatório |
+| `email` | `VARCHAR(150)` | opcional |
+| `cargo` | `VARCHAR(20)` | `gerente`, `vendedor`, `financeiro`, `administrativo` ou `mecanico` |
+| `comissao` | `NUMERIC(5,2)` | percentual ≥ 0, padrão 0 |
+| `status` | `VARCHAR(10)` | `ativo` ou `inativo` |
+| `data_admissao` | `DATE` | obrigatória |
+
+### `usuarios`
+
+A credencial de acesso, separada da pessoa funcionária ([ADR 0002](adr/0002-usuarios-funcionarios-e-perfis.md)).
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `nome` | `VARCHAR(100)` | nome exibido na sessão |
+| `email` | `VARCHAR(150)` | login, único, sem diferenciar maiúsculas |
+| `senha` | `VARCHAR(100)` | hash BCrypt; nunca sai na API |
+| `perfil` | `VARCHAR(20)` | `ADMIN`, `GERENTE` ou `VENDEDOR` |
+| `ativo` | `BOOLEAN` | conta inativa não entra |
+| `funcionario_id` | `BIGINT` | opcional e único → `funcionarios` |
+
+Um funcionário tem no máximo uma conta, e uma conta (como a do administrador) pode não ter funcionário.
+Funcionário inativo não tem conta ativa (V14).
+
+### `vendas`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `veiculo_id` | `BIGINT` | → `veiculos`, **único**: um veículo só é vendido uma vez |
+| `cliente_id` | `BIGINT` | → `clientes` |
+| `vendedor_id` | `BIGINT` | → `funcionarios`, obrigatório |
+| `valor_venda` | `NUMERIC(12,2)` | > 0; pode diferir do preço |
+| `data_venda` | `DATE` | obrigatória |
+| `forma_pagamento` | `VARCHAR(13)` | `avista`, `financiamento` ou `consorcio` |
+| `financiamento_id` | `BIGINT` | → `financiamentos`, único |
+| `consorcio_id` | `BIGINT` | → `consorcios`, único |
+
+A constraint `venda_forma_coerente` amarra a forma aos vínculos: à vista sem nenhum, financiamento só
+com contrato, consórcio só com cota. Todos os vínculos usam `RESTRICT`. Índices em `data_venda`,
+`cliente_id` e `vendedor_id`.
+
+### `reservas`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `veiculo_id` | `BIGINT` | → `veiculos` (`CASCADE`) |
+| `cliente_id` | `BIGINT` | → `clientes` |
+| `vendedor_id` | `BIGINT` | → `funcionarios` |
+| `valor_sinal` | `NUMERIC(12,2)` | > 0 |
+| `valida_ate` | `DATE` | obrigatória |
+| `status` | `VARCHAR(10)` | `ativa`, `convertida`, `cancelada` ou `expirada` |
+| `motivo_cancelamento` | `VARCHAR(200)` | opcional |
+
+O índice único parcial `idx_reservas_veiculo_ativa` permite só uma reserva `ativa` por veículo.
+
+### `parceiros`
+
+Bancos e administradoras de consórcio com que a loja trabalha.
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `nome` | `VARCHAR(80)` | único por tipo, sem diferenciar maiúsculas |
+| `tipo` | `VARCHAR(14)` | `banco` ou `administradora` |
+| `cnpj` | `VARCHAR(14)` | opcional, único; 12 caracteres alfanuméricos e 2 dígitos |
+| `ativo` | `BOOLEAN` | parceiro inativo não entra em contrato novo |
+
+### `financiamentos`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `cliente_id`, `veiculo_id` | `BIGINT` | obrigatórios (`RESTRICT`) |
+| `vendedor_id` | `BIGINT` | opcional → `funcionarios` |
+| `banco_id` | `BIGINT` | → `parceiros` do tipo banco |
+| `valor_veiculo` | `NUMERIC(12,2)` | > 0 |
+| `entrada` | `NUMERIC(12,2)` | ≥ 0 |
+| `valor_financiado` | `NUMERIC(12,2)` | > 0 |
+| `parcelas` | `INTEGER` | 12, 24, 36, 48, 60 ou 72 |
+| `taxa_mensal` | `NUMERIC(7,6)` | fração ≥ 0 |
+| `valor_parcela`, `valor_total_financiamento` | `NUMERIC` | calculados pela Tabela Price |
+| `inicio` | `DATE` | vencimento da 1ª parcela |
+| `status` | `VARCHAR(30)` | `em_analise`, `aprovado`, `aguardando_primeira_parcela`, `primeira_parcela_paga` ou `cancelado` |
+| `desconto_primeira_parcela` | `NUMERIC(5,2)` | percentual gravado na criação (0 a 100) |
+| `primeira_parcela_paga_em` | `DATE` | data em que a 1ª parcela foi paga |
+| `primeira_parcela_desconto` | `NUMERIC(12,2)` | desconto concedido em R$ |
+| `parcelas_pagas` | `INTEGER` | registro dos contratos anteriores à V18; a API não usa mais |
+
+Um veículo tem no máximo um financiamento não cancelado (índice parcial).
+
+### `consorcio_grupos`
+
+Chave: `codigo` (`VARCHAR(20)`). Guarda `descricao`, `limite_carta`, `taxa_administracao`,
+`fundo_reserva`, `seguro`, `lance_fixo_percentual` e `lance_embutido_maximo` (percentuais), e
+`administradora_id` (opcional → `parceiros`). A V10 cria cinco grupos iniciais.
+
+### `consorcios`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `numero_cota` | `INTEGER` | único, de 10000 a 99999 |
+| `cliente_id` | `BIGINT` | obrigatório |
+| `vendedor_id` | `BIGINT` | opcional |
+| `administradora_id` | `BIGINT` | → `parceiros` do tipo administradora |
+| `grupo` | `VARCHAR(20)` | → `consorcio_grupos` |
+| `valor_carta` | `NUMERIC(12,2)` | > 0 |
+| `taxa_administracao`, `fundo_reserva`, `seguro` | `NUMERIC(5,2)` | copiados do grupo na adesão |
+| `valor_total_plano`, `valor_parcela` | `NUMERIC(12,2)` | calculados |
+| `parcelas` | `INTEGER` | 36, 48, 60, 72, 80, 100 ou 120 |
+| `data_adesao` | `DATE` | obrigatória |
+| `vencimento_primeira_parcela` | `DATE` | obrigatória |
+| `status` | `VARCHAR(30)` | `em_analise`, `aguardando_primeira_parcela`, `ativo`, `contemplado`, `cancelado` ou `encerrado` |
+| `tipo_lance` | `VARCHAR(10)` | `sem_lance`, `livre`, `fixo` ou `embutido` |
+| `valor_lance` | `NUMERIC(12,2)` | nulo só quando `sem_lance` |
+| `percentual_lance` | `NUMERIC(5,2)` | só no lance fixo; nulo nas cotas anteriores à V15 |
+| `veiculo_id` | `BIGINT` | opcional, veículo comprado com a carta |
+| `desconto_primeira_parcela`, `primeira_parcela_paga_em`, `primeira_parcela_desconto` | | como em `financiamentos` |
+
+### `lancamentos`
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `tipo` | `VARCHAR(10)` | `entrada` ou `saida` |
+| `categoria` | `VARCHAR(20)` | `venda`, `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`, `marketing`, `impostos`, `financiamento`, `outros` ou `subsidio` |
+| `descricao` | `VARCHAR(200)` | obrigatória |
+| `valor` | `NUMERIC(12,2)` | > 0; o sinal vem do `tipo` |
+| `vencimento` | `DATE` | obrigatório |
+| `pago_em` | `DATE` | preenchido quando pago |
+| `status` | `VARCHAR(10)` | `pago` ou `pendente` |
+| `forma` | `VARCHAR(20)` | `pix`, `transferencia`, `boleto`, `cartao`, `dinheiro`, `financiamento` ou `consorcio` |
+| `venda_id` | `BIGINT` | lançamento gerado pela venda (`SET NULL`) |
+| `veiculo_id` | `BIGINT` | custo ligado a um veículo (`SET NULL`) |
+| `vendedor_id` | `BIGINT` | vendedor da comissão (`SET NULL`) |
+
+Índices em `status`, `categoria`, `vencimento` e `pago_em`.
+
+### `configuracoes`
+
+Uma linha só, criada pela V4.
+
+| Coluna | Padrão | Faixa |
+|---|---|---|
+| `nome`, `cnpj`, `telefone`, `email`, `cidade`, `uf` | `Concessionária Central` | dados da loja |
+| `comissao_padrao` | 1,50% | |
+| `limite_desconto` | 10% | |
+| `dia_pagamento_comissao` | 31 (último dia do mês) | |
+| `prazo_primeira_parcela` | 30 dias | |
+| `comissao_maxima` | 10% | 0 a 100 |
+| `venda_dias_retroativos` | 30 | 0 a 365 |
+| `venda_acrescimo_maximo` | 20% | 0 a 100 |
+| `lance_fixo_minimo` / `lance_fixo_maximo` | 20% / 30% | mínimo ≤ máximo |
+| `lance_embutido_maximo` | 30% | |
+| `prazo_reserva_dias` | 7 | 1 a 30 |
+| `desconto_primeira_parcela_financiamento` | 5% | 0 a 10 |
+| `desconto_primeira_parcela_consorcio` | 5% | 0 a 10 |
+
+## Histórico das migrations
+
+| Migration | O que muda |
+|---|---|
+| V1 | `veiculos`, `clientes` e `vendas` |
+| V2 | `usuarios` e perfis |
+| V3 | versão, combustível e câmbio do veículo |
+| V4 | `configuracoes` |
+| V5 | `funcionarios` e `vendas.vendedor_id` |
+| V6 | `usuarios.funcionario_id` |
+| V7 | `criado_por` e `atualizado_por` |
+| V8 | `lancamentos` |
+| V9 | `financiamentos` |
+| V10 | `consorcio_grupos` e `consorcios` |
+| V11 | venda só com `vendedor_id`, forma de pagamento e vínculo com contrato ou cota |
+| V12 | lance fixo e embutido nos grupos de consórcio |
+| V13 | limites comerciais nas configurações |
+| V14 | funcionário inativo perde o acesso |
+| V15 | `consorcios.percentual_lance` |
+| V16 | comissão vence no último dia do mês por padrão |
+| V17 | `reservas` e `configuracoes.prazo_reserva_dias` |
+| V18 | `parceiros`, status até a 1ª parcela, desconto e subsídio da 1ª parcela |
+
+Migration já mesclada não se edita: mudança no banco é sempre uma migration nova
+([Contribuição](CONTRIBUTING.md#banco-de-dados-flyway)).
+
+## Dados de exemplo
+
+O perfil `dev` carrega dados de exemplo pelo
+[`db/dev/afterMigrate.sql`](../src/main/resources/db/dev/afterMigrate.sql), que roda depois das
+migrations. O perfil `prod` não carrega esse arquivo.
