@@ -115,7 +115,7 @@ O [compose de produção](compose.prod.yaml) sobe a aplicação, o PostgreSQL e 
 
 4. Abra `https://localhost` ou o domínio configurado e entre com a conta administrativa criada na primeira inicialização.
 
-O perfil `prod` começa com um banco sem dados de demonstração. Em `localhost`, o Caddy usa um certificado da sua autoridade interna. O [guia de produção](docs/15-operacao-em-producao.md) explica como confiar nesse certificado e como configurar as variáveis, consultar logs, fazer backup, atualizar e voltar para uma versão anterior.
+O perfil `prod` começa com um banco sem dados de demonstração. Em `localhost`, o Caddy usa um certificado da sua autoridade interna. O [guia de produção](docs/operacao.md) explica como confiar nesse certificado e como configurar as variáveis, consultar logs, fazer backup, atualizar e voltar para uma versão anterior.
 
 ## Funcionalidades
 
@@ -139,7 +139,7 @@ O perfil `prod` começa com um banco sem dados de demonstração. Em `localhost`
 | Gerente | Visão global da operação, com acesso a estoque, financeiro, relatórios e funções permitidas de gestão de funcionários. |
 | Vendedor | Consulta ao estoque e acesso às próprias vendas, operações e indicadores. |
 
-O back-end aplica as permissões por perfil e por operação. Consulte a [matriz de acesso do projeto](docs/04-contrato-de-api.md) para ver os detalhes por rota.
+O back-end aplica as permissões por perfil e por operação. Consulte a [matriz de acesso](docs/contrato-de-api.md#autenticação-e-controle-de-acesso) para ver os detalhes por rota.
 
 ## Arquitetura e API
 
@@ -160,7 +160,7 @@ flowchart TD
 
 | Parte | Tecnologias e código |
 | --- | --- |
-| Interface | React 19, TypeScript, Vite, Tailwind CSS 4 e shadcn/ui em [frontend/](frontend/README.md). |
+| Interface | React 19, TypeScript, Vite, Tailwind CSS 4 e shadcn/ui em [frontend/](docs/frontend.md). |
 | Back-end | Java 21, Spring Boot 3.5, Spring Security e Spring Data JPA em [src/main/java/](src/main/java/). |
 | Banco | PostgreSQL 16 e [migrações Flyway](src/main/resources/db/migration/). |
 | Testes | JUnit, MockMvc e Testcontainers no [back-end](src/test/), Node Test Runner no [front-end](frontend/tests/). |
@@ -170,15 +170,20 @@ A API usa JSON com chaves em `snake_case`, datas no formato `yyyy-mm-dd` e valor
 
 ## Documentação do projeto
 
+A documentação completa está em [`docs/`](docs/README.md).
+
 | Para consultar | Documento |
 | --- | --- |
-| Rotas, permissões e formatos da API | [Contrato da API](docs/04-contrato-de-api.md) |
-| Modelo de dados, regras e fórmulas | [Modelo de dados](docs/02-modelo-de-dados.md) · [Regras e cálculos](docs/03-regras-e-calculos.md) |
-| Arquitetura e diagramas | [Stack e arquitetura](docs/06-stack-e-arquitetura.md) · [Diagramas](docs/16-diagramas.md) |
-| Implantação, configurações, atualização e backup | [Operação em produção](docs/15-operacao-em-producao.md) |
-| Desenvolvimento da interface | [README do front-end](frontend/README.md) |
-| Histórico, escopo e demais documentos | [Índice da documentação](docs/README.md) · [Escopo da primeira entrega](docs/autosystem-escopo-primeira-entrega.md) |
-| Branches, commits e pull requests | [Guia de contribuição](CONTRIBUTING.md) |
+| O que o sistema faz, perfis e módulos | [Visão geral](docs/visao-geral.md) |
+| Regras, validações e cálculos | [Regras de negócio](docs/regras-de-negocio.md) |
+| Rotas, permissões e formatos da API | [Contrato da API](docs/contrato-de-api.md) |
+| Arquitetura, banco e diagramas | [Arquitetura](docs/arquitetura.md) · [Modelo de dados](docs/modelo-de-dados.md) · [Diagramas](docs/diagramas.md) · [ADRs](docs/adr/README.md) |
+| Ambiente local, testes e front-end | [Desenvolvimento](docs/desenvolvimento.md) · [Testes](docs/testes.md) · [Front-end](docs/frontend.md) |
+| Segurança | [Segurança](docs/seguranca.md) |
+| Implantação, atualização e backup | [Operação em produção](docs/operacao.md) |
+| Branches, commits e pull requests | [Contribuição](docs/CONTRIBUTING.md) |
+| Termos do negócio | [Glossário](docs/glossario.md) |
+| O que mudou em cada versão | [Histórico de versões](docs/changelog.md) |
 
 ## Equipe
 
