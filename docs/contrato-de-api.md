@@ -1,21 +1,19 @@
 # Contrato da API
-Contrato da API do AutoSystem, organizado por recursos e operações HTTP. As referências de implementação
 
-apontam para os controllers e services do back-end Java; o antigo armazenamento local do protótipo não é a fonte de verdade.
+Rotas da API do AutoSystem, organizadas por recurso, com permissões, formatos e erros. Este documento
+é a fonte de verdade do contrato entre front e back: quem muda uma rota, um campo ou uma mensagem de
+erro atualiza este arquivo no mesmo PR. As referências de implementação apontam para os controllers e
+services de `src/main/java/br/com/autosystem`.
 
-Convenções: JSON em todas as respostas, datas em ISO `yyyy-mm-dd`, dinheiro como número
-
-no JSON (`129900.00`) — `BigDecimal` no Java, `NUMERIC(12,2)` no Postgres, serializado como número.
-
-A precisão é garantida no back: todo cálculo monetário usa `BigDecimal`, nunca `double`.
+Convenções: JSON com chaves em `snake_case`, datas em `yyyy-mm-dd` e dinheiro como número
+(`129900.00`), que é `BigDecimal` no Java e `NUMERIC(12,2)` no PostgreSQL. Todo cálculo monetário usa
+`BigDecimal`, nunca `double`. Em desenvolvimento, a mesma API aparece no
+[Swagger UI](http://localhost:8080/swagger-ui.html), depois do login.
 
 ## Autenticação e controle de acesso
 Login por **sessão** (cookie `JSESSIONID` `HttpOnly`), não JWT. **CSRF ligado**: o servidor
-
 manda o cookie `XSRF-TOKEN` (não-`HttpOnly`) e o front reenvia o valor no header `X-XSRF-TOKEN`
-
 em toda escrita (`POST`/`PUT`/`PATCH`/`DELETE`). O `POST /api/auth/login` é isento de CSRF
-
 (é a primeira chamada, ainda sem cookie).
 
 | Rota | Acesso | Notas |
@@ -37,11 +35,9 @@ Usuário logado (retorno de `login` e `eu`):
 ```
 
 `funcionario` (quando a conta é de um funcionário) traz `{id, nome, cargo, comissao}`. `perfil`
-
 em minúsculo (`admin` \| `gerente` \| `vendedor`).
 
 **Matriz de acesso** — todas as rotas `/api/**` exigem login, exceto `/api/auth/login` e
-
 `/actuator/health`. Restrições por perfil:
 
 | Recurso | admin | gerente | vendedor |
@@ -99,9 +95,7 @@ em minúsculo (`admin` \| `gerente` \| `vendedor`).
   (`campos.senha` ou `campos.nova_senha`).
 
 **A sessão acompanha a conta.** A cada requisição o servidor confere a sessão com o cadastro do
-
 usuário, então o que se muda em [gerenciar o acesso](#gerenciar-o-acesso-put-apifuncionariosidacesso)
-
 vale na hora, sem esperar a sessão expirar:
 
 | O que mudou na conta | Efeito na sessão já aberta |
@@ -114,64 +108,46 @@ vale na hora, sem esperar a sessão expirar:
 O front trata esse `401` como qualquer sessão expirada (volta para o login).
 
 Sem sessão em rota protegida → `401 { "erro": "Autenticação necessária." }`. Logado sem
-
 permissão → `403 { "erro": "Você não tem permissão para acessar este recurso." }`. Escrita com o
-
 token CSRF ausente ou vencido → `403 { "erro": "Não foi possível validar a sua sessão. Recarregue a
-
 página e tente novamente." }`. Os três saem no mesmo `ProblemDetail` (`application/problem+json`)
-
 dos demais erros da API (ver [Padrão de erro](#padrão-de-erro)), embora sejam barrados antes dos
-
 controllers. Swagger (`/swagger-ui`, `/v3/api-docs`) e `/actuator/**` (menos `health`) exigem login.
 
 No perfil `prod` o Swagger fica desligado (`404`) e o actuator expõe só o `health`, com o detalhe
-
-por componente apenas para administrador ([Operação em produção](operacao.md)).
+por componente apenas para administrador ([Operação](operacao.md)).
 
 > O cadastro público de usuários (`POST /api/usuarios`) foi **removido**: contas nascem por
 > `POST /api/funcionarios/{id}/acesso` (card B2). `GET /api/usuarios` é só admin.
 
 **Filtra-vendedor:** quando o logado é `vendedor`, `GET /api/vendas` traz só as vendas dele e os
-
 indicadores (`vendas_no_mes`, `faturamento_mes`, mês anterior e a série mensal) contam só as
-
 dele — o **estoque continua da loja inteira**. Admin e gerente veem tudo. A venda guarda o
-
 vendedor só por id (`vendas.vendedor_id`, V11); a API devolve o id e o nome do funcionário
-
 (`vendedor_id`, `vendedor`).
 
 **Auditoria:** as tabelas mutáveis (veículos, clientes, funcionários, usuários, configurações, reservas, parceiros)
-
 gravam `criado_por`/`atualizado_por` (id do usuário logado, via `@CreatedBy`/`@LastModifiedBy`);
 
 nulos quando a operação não tem sessão (seed).
 
 **Valores de enum** (`status`, `combustivel`, `cambio`, `forma_pagamento`): valor fora da lista
-
 devolve `422` com `campos.\<campo>` = "Valor inválido. Valores aceitos: a, b, c." — igual a
-
 qualquer outra validação de campo. **Tipo errado no corpo** também é erro de campo (`422`):
 
 data fora do formato → "Informe uma data no formato AAAA-MM-DD."; texto num campo numérico →
 
 "Informe um número."; booleano → "Informe true ou false.". JSON realmente malformado (ou com o
-
 tipo errado na raiz, sem campo para apontar) continua `400`.
 
 **Parâmetro de query/path com tipo errado** → `400`, dizendo qual parâmetro e o que ele espera:
 
 `GET /api/veiculos/abc` → "O parâmetro 'id' deve ser um número."; `?de=31/12/2026` → "O
-
 parâmetro 'de' deve ser uma data no formato AAAA-MM-DD.".
 
 **Filtros de período** (`de`/`ate` em vendas, relatórios, lançamentos, comissões e no painel
-
 financeiro): opcionais e inclusivos. Data inicial depois da final → `422` com `erro` e
-
 `campos.ate` = "A data final não pode ser anterior à data inicial." (antes devolvia lista vazia,
-
 que passava por "não houve movimento").
 
 ## Veículos
@@ -221,11 +197,9 @@ Resposta:
 ```
 
 `dias_em_estoque` pode vir calculado do servidor ou do cliente. Vindo do servidor, o valor
-
 não muda se a máquina do usuário estiver com a data errada — preferível.
 
 O bloco `resumo` evita uma segunda chamada: a tela precisa da contagem por status **antes**
-
 de aplicar o filtro de status (`estoque-page.tsx:266`).
 
 ### `GET /api/veiculos/{id}`
@@ -233,9 +207,7 @@ Devolve o veículo ou 404.
 
 ### `POST /api/veiculos`
 Corpo: marca, modelo, ano, cor, quilometragem, preco, placa, status e (opcionais)
-
 `versao` (até 50 caracteres), `combustivel` (`gasolina` \| `etanol` \| `flex` \| `diesel` \| `hibrido` \| `eletrico`)
-
 e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`).
 
 `preco` aceita no máximo 2 casas decimais (o servidor arredonda o que grava para 2 casas; formato inválido → `422`).
@@ -243,13 +215,10 @@ e `cambio` (`manual` \| `automatico` \| `automatizado` \| `cvt`).
 `cor` só com letras (com acento), espaço e hífen: "Prata", "Cinza chumbo", "Azul-marinho" passam; "Preto 2" ou "123" →
 
 `422` `campos.cor` "A cor deve ter apenas letras e espaços". `marca` e `modelo` precisam de ao menos uma letra
-
 (o modelo pode ter números: "320i", "Onix 1.0" passam; "1234" → `422` `campos.modelo` "O modelo deve ter pelo menos uma
-
 letra", e o mesmo para `campos.marca`).
 
 `quilometragem` vai de `0` a `9.999.999`: acima disso → `422` `campos.quilometragem` "A quilometragem deve ser de
-
 no máximo 9.999.999 km" (protege de erro de digitação; vale também no `PUT`).
 
 `status` não aceita `vendido` nem `reservado` no cadastro: o primeiro vem da venda e o segundo da
@@ -274,17 +243,14 @@ Mesmos campos. `200` · `404` · `422` · `409`.
 sem venda → `422` com `campos.status` "Um veículo só pode ficar vendido pelo registro de uma venda."
 
 e nada é gravado. Veículo com venda e `status` ≠ `vendido` → `409` "Este veículo possui uma venda
-
 registrada e não pode voltar ao estoque.".
 
 `status` `reservado` também não se põe à mão: veículo que não está reservado e recebe `reservado` →
 
 `422` `campos.status` "Um veículo só pode ficar reservado pelo registro de uma reserva." (a reserva
-
 vem de `POST /api/reservas`). Manter o `reservado` de um carro reservado vale (editar preço ou cor);
 
 tirar do `reservado` com a reserva valendo → `409` "Este veículo tem uma reserva ativa. Cancele a reserva
-
 antes de mudar o status.".
 
 ### `DELETE /api/veiculos/{id}`
@@ -301,15 +267,10 @@ antes de mudar o status.".
 A tela usa esses dados para montar o diálogo de bloqueio, então vale devolvê-los.
 
 Veículo com **contrato de financiamento** (de qualquer situação, inclusive cancelado) também não é
-
 excluído: `409` "Este veículo tem contrato de financiamento registrado e não pode ser excluído.". Com
-
 reserva ativa → `409` "Este veículo tem uma reserva ativa. Cancele a reserva antes de excluir."; as
-
 reservas encerradas (canceladas, expiradas) saem junto com o veículo. A
-
 exclusão e a edição (`PUT`) travam a linha do veículo como o registro de venda faz, então uma venda
-
 simultânea não é desfeita por uma edição que leu o carro antes dela.
 
 ### `GET /api/veiculos/marcas`
@@ -328,7 +289,6 @@ Pode ser `GET /api/veiculos?vendavel=true` — decisão de estilo.
 | `POST` | `/api/clientes` | Aceita CPF com ou sem máscara (`@CPF` valida o dígito; guarda só dígitos). `telefone` exige DDD e 10 ou 11 dígitos (máscara é aceita). `nome` é [nome de pessoa](#nome-de-pessoa): com número ou símbolo → `422` `campos.nome` "O nome não pode conter números nem símbolos" (vale no `PUT` e no cliente embutido da venda, em `campos["cliente.nome"]`). `409` com `campos.cpf` "Já existe um cliente com este CPF." quando o CPF já existe; `422` com erros por campo |
 
 Toda resposta de cliente (listagem, `GET /{id}`, `POST`, `PUT`) traz os campos derivados
-
 (`clientes-page.tsx:29`):
 
 ```json
@@ -345,7 +305,6 @@ Cliente sem compra vem com `compras: 0`, `total_gasto: 0.00` e `ultima_compra: n
 
 ## Funcionários
 Implementação: `FuncionarioController.java` e `FuncionarioService.java`; interface em `funcionarios-page.tsx`. **Não há DELETE** — desligar é
-
 mudar o `status` para `inativo`.
 
 | Método | Rota | Quem | Notas |
@@ -363,15 +322,11 @@ Corpo de `POST`/`PUT`: `{nome, cpf, telefone, email, cargo, comissao, status, da
 `cargo` ∈ (`gerente` \| `vendedor` \| `financeiro` \| `administrativo` \| `mecanico`);
 
 `status` ∈ (`ativo` \| `inativo`), padrão `ativo`. `nome`, `cpf`, `telefone`, `cargo` e
-
 `data_admissao` são obrigatórios; `cpf` aceita máscara e é guardado só com os 11 dígitos
-
 (unicidade comparada pelos dígitos); se `cargo ≠ vendedor`, a `comissao` é gravada como `0`.
 
 `409` com `campos.cpf` "Já existe um funcionário cadastrado com este CPF." (no `PUT`, "…outro
-
 funcionário…"). `409` `campos.email` "Este e-mail já é o acesso de outra pessoa." quando o `email` cadastral é o
-
 e-mail de login de outra conta (o do próprio funcionário pode repetir o e-mail cadastral). Valor de `cargo`/`status` fora da lista → `422` (ver "Valores de enum" acima).
 
 Validações por campo (todas `422`, com a mensagem em `campos.\<campo>`):
@@ -385,34 +340,24 @@ Validações por campo (todas `422`, com a mensagem em `campos.\<campo>`):
 | `data_admissao` | De 01/01/1950 até hoje (fuso da aplicação) | "A data de admissão deve ser a partir de 01/01/1950." · "A data de admissão não pode ser futura" |
 
 **Inativar o funcionário bloqueia o login dele.** No `PUT`, `status: inativo` desativa também a conta de login do
-
 funcionário (`acesso.ativo` passa a `false` na resposta): a sessão aberta cai na próxima chamada (`401`) e um novo
-
 login responde `403` "Este usuário está inativo.". **Reativar o funcionário não reativa o acesso**: quem gerencia o
-
 acesso o reativa depois, por `PUT /api/funcionarios/{id}/acesso` (decisão registrada no
 
 [ADR 0002](adr/0002-usuarios-funcionarios-e-perfis.md)). Quem edita não inativa o próprio funcionário (`409`
-
 `campos.status` "Você não pode inativar o próprio funcionário: isso bloquearia o seu acesso."), e gerente não inativa
-
 funcionário com acesso de administrador (`403` "Somente administradores podem inativar funcionários com acesso de
 
 Administrador."). Conta de quem já estava inativo antes desta regra foi desativada pela migration V14.
 
 No `PUT`, a comissão que já estava gravada continua aceita mesmo acima do teto, se o admin baixou o
-
 teto depois (o cadastro não fica preso); só um valor **novo** acima do teto recebe o `422`. O dígito
-
 verificador do CPF só é conferido **quando o CPF muda**: funcionário cadastrado
-
 antes desta regra, com CPF inválido gravado, continua podendo ser editado e inativado (a tela reenvia
-
 o CPF que já estava lá). Trocar para outro CPF inválido é recusado.
 
 #### Nome de pessoa
 Regra única para o `nome` de cliente e de funcionário: começa por letra e só tem letras (com
-
 acento), espaço, apóstrofo, hífen e ponto. Passam "João D'Ávila", "Ana-Maria" e "José Silva Jr.";
 
 não passam "Vendedor 2", "Ana_Souza" nem "Ana@Souza". Um nome só (sem sobrenome) é aceito.
@@ -430,47 +375,35 @@ não passam "Vendedor 2", "Ana_Souza" nem "Ana@Souza". Um nome só (sem sobrenom
 ```
 
 `acesso` descreve a conta de login do funcionário (`{email, perfil, ativo}`) ou `null` quando
-
 ele ainda não tem acesso. `perfil` sai em minúsculo (`admin` \| `gerente` \| `vendedor`).
 
 **Conta administrativa protegida.** Para quem não é administrador, a conta de login com perfil
-
 `admin` vem com `"email": null` (perfil e situação continuam), e o cadastro do funcionário dono
-
 dessa conta não é alterado: `PUT /api/funcionarios/{id}` → `403` "Somente administradores podem
-
 alterar o cadastro de funcionários com acesso de Administrador.". O administrador vê e altera tudo.
 
 ### `POST /api/funcionarios/{id}/acesso`
 Cria a conta de login do funcionário (card B2). O nome da conta é o nome do funcionário e a
-
 senha é guardada como **hash BCrypt** (nunca texto puro). Corpo `{email, senha, perfil, ativo}`
 
 — `perfil` (padrão `vendedor`) e `ativo` (padrão `true`) são opcionais. `201` com
-
 `{email, perfil, ativo}`. Gerentes podem atribuir os perfis `gerente` e `vendedor`; o perfil
-
 `admin` só pode ser atribuído por um usuário autenticado como administrador.
 
 Erros: `404` "Funcionário não encontrado." · `409` "Este funcionário já possui acesso ao
-
 sistema." · `409` `campos.email` "Este e-mail é o e-mail cadastral de outro funcionário." · `409` `campos.ativo`
 
 "Este funcionário está inativo. Reative o funcionário antes de ativar o acesso." (para funcionário inativo só se cria
-
 a conta com `ativo: false`) · `409` `campos.email` "Este e-mail já está sendo utilizado por outro usuário." ·
 
 `422` `campos.email` "Informe o e-mail de acesso." · `422` `campos.senha` "A senha inicial deve
-
 ter pelo menos 6 caracteres." · `403` "Somente administradores podem criar contas com perfil de
 
 Administrador." quando um gerente tenta atribuir o perfil `admin`.
 
 ### Gerenciar o acesso: `PUT /api/funcionarios/{id}/acesso`
 Edita a conta de login que o funcionário **já tem**. Corpo `{email, perfil, ativo}`, os três
-
 obrigatórios (o `PUT` substitui tudo o que é editável; a senha tem rota própria, abaixo). `200`
-
 com `{email, perfil, ativo}`. O e-mail é gravado em minúsculas.
 
 ```json
@@ -480,9 +413,7 @@ com `{email, perfil, ativo}`. O e-mail é gravado em minúsculas.
 ```
 
 `ativo: false` desativa o acesso sem apagar a conta nem o funcionário (o histórico de vendas e
-
 comissões continua ligado a ele); `ativo: true` reativa. O efeito sobre quem está logado com a
-
 conta está em [A sessão acompanha a conta](#autenticação-e-controle-de-acesso).
 
 Quem pode o quê:
@@ -502,34 +433,23 @@ Quem pode o quê:
   alterar o próprio perfil."). Trocar o próprio e-mail por esta rota é permitido.
 
 Demais erros: `404` "Funcionário não encontrado." · `404` "Este funcionário ainda não possui
-
 acesso ao sistema." (use o `POST` para criar) · `409` `campos.email` "Este e-mail já está sendo
-
 utilizado por outro usuário." · `409` `campos.email` "Este e-mail é o e-mail cadastral de outro funcionário." (o e-mail
-
 cadastral do próprio funcionário pode ser o de acesso) · `409` `campos.ativo` "Este funcionário está inativo. Reative o
-
 funcionário antes de ativar o acesso." · `422` `campos.email` "Informe o e-mail de acesso." / "E-mail em
-
 formato inválido" · `422` `campos.perfil` "Informe o perfil de acesso." (ou valor fora da lista,
-
 ver "Valores de enum") · `422` `campos.ativo` "Informe se o acesso está ativo.".
 
 ### Redefinir a senha: `PUT /api/funcionarios/{id}/acesso/senha`
 Para quando o funcionário esqueceu a senha: admin ou gerente define uma nova, sem precisar da
-
 atual. Corpo `{nova_senha}` (6 a 72 caracteres). `204` sem corpo; a senha é guardada como hash
 
 BCrypt e as sessões abertas com a senha antiga são encerradas.
 
 Erros: `404` (funcionário inexistente ou sem acesso, mesmas mensagens acima) · `403` em conta de
-
 administrador quando quem pede é gerente · `422` `campos.nova_senha` "A nova senha deve ter pelo
-
 menos 6 caracteres." · `409` "Para trocar a própria senha, use a opção de alterar senha da sua
-
 conta." quando o alvo é a conta de quem está logado (a própria senha se troca em
-
 `PUT /api/auth/senha`, que confere a senha atual).
 
 ## Vendas
@@ -543,17 +463,12 @@ Ordem: mais recente primeiro, desempate por id decrescente (`VendaService.java`,
 **Escopo por perfil:** vendedor logado recebe só as próprias vendas; admin e gerente recebem todas.
 
 O vínculo usado é `vendas.vendedor_id` (FK para `funcionarios`), nunca o nome: homônimos são pessoas
-
 diferentes e renomear um funcionário não muda o que ele enxerga. Toda venda
-
 tem `vendedor_id` (NOT NULL desde a V11). Conta de vendedor sem funcionário
-
 vinculado recebe `403` no detalhe **antes de qualquer consulta**, para que id existente e id
-
 inexistente respondam igual e não dê para descobrir quais vendas existem.
 
 Cada item precisa trazer veículo e cliente embutidos — a tela mostra marca, modelo, ano,
-
 placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 
 ```json
@@ -571,22 +486,17 @@ placa, preço de tabela e nome do cliente (`vendas-page.tsx:181`):
 ```
 
 `vendedor_id` e `vendedor` são o id e o nome do funcionário vinculado (renomear o funcionário
-
 reflete nas vendas dele). É o id que identifica a pessoa: dois vendedores podem ter o mesmo nome.
 
 `diferenca` = `valor_venda` − `preco` de tabela: **negativo é desconto**, positivo é ágio e zero é
-
 venda no preço de tabela. A tela de Vendas usa o sinal para rotular "Desconto" ou "Acima da tabela".
 
 ### `GET /api/vendas/{id}`
 Devolve a venda ou `404`, com os campos do item da listagem e mais `financiamento` (objeto no
-
 formato do `GET /api/financiamentos`) e `consorcio` (formato do `GET /api/consorcios`), `null`
-
 quando a forma de pagamento não os usa — é o que o `venda-detalhes-sheet` exibe.
 
 **O mesmo escopo da listagem vale aqui:** vendedor pedindo a venda de
-
 outro recebe `403` (e não `404`, que mentiria sobre a venda não existir):
 
 ```json
@@ -599,7 +509,6 @@ Admin e gerente leem qualquer venda.
 
 ### `POST /api/vendas` — endpoint transacional
 Implementação: `VendaService.java`, método `registrar`. Todos os perfis; o vendedor logado registra sempre
-
 em nome próprio. Corpo:
 
 ```json
@@ -689,15 +598,11 @@ Regras e erros, na ordem do front (a primeira que falhar é a devolvida):
 | Consórcio + financiamento | `422` `campos.financiamento_id` "Uma venda por consórcio não pode usar financiamento ao mesmo tempo." |
 
 Com cliente novo, qualquer financiamento ou cota existente é "de outro cliente". `valor_venda` > 0
-
 com no máximo 2 casas (o servidor arredonda para 2 casas antes de validar e gravar) e `data_venda`
-
 não futura são validados com os demais campos (`422`). "Futura" é em relação ao dia de hoje no fuso
-
 da aplicação (`America/Sao_Paulo`), qualquer que seja o fuso do servidor.
 
 **Limites da venda** (decisão do P.O., lidos das [Configurações](#configurações) a cada venda; valem
-
 também em `POST /api/vendas/com-financiamento`), logo depois da regra de desconto:
 
 | Regra | Configuração (inicial) | Erro |
@@ -706,11 +611,8 @@ também em `POST /api/vendas/com-financiamento`), logo depois da regra de descon
 | Data da venda de no máximo N dias **atrás** | `comercial.venda_dias_retroativos` (**30**) | `422` `campos.data_venda` "A data da venda pode ser de no máximo 30 dias atrás (a partir de dd/MM/aaaa)." |
 
 **Quem fica como vendedor da venda:** se o usuário logado for **vendedor**, a venda sai sempre no
-
 nome dele e o vendedor do corpo é ignorado (não precisa mandar) — senão daria para registrar no nome
-
 de outra pessoa e transferir a comissão; se ele foi desligado, recebe o `422` de vendedor. Admin e
-
 gerente escolhem o vendedor pelo corpo:
 
 - **`vendedor_id`** (recomendado): o `id` de `GET /api/funcionarios/vendedores-ativos`. Identifica a
@@ -730,9 +632,7 @@ gerente escolhem o vendedor pelo corpo:
 - Nenhum dos dois → `422` `campos.vendedor` "O vendedor é obrigatório".
 
 Vale igual no `POST /api/vendas/com-financiamento`, no `POST /api/financiamentos` e no
-
 `POST`/`PUT /api/consorcios`. Conta de vendedor sem funcionário vinculado recebe `403` antes de
-
 qualquer consulta:
 
 ```json
@@ -742,7 +642,6 @@ qualquer consulta:
 ```
 
 **Regras de desconto** (`desconto = (preço de tabela − valor_venda) / preço`; venda acima da
-
 tabela — ágio — é sempre livre):
 
 - desconto só é permitido em venda **à vista** → senão `422` `campos.valor_venda`
@@ -760,18 +659,14 @@ tabela — ágio — é sempre livre):
 > A validação de desconto é aplicada no servidor por `VendaService.java` (`validarDesconto`); o front apenas antecipa a validação para orientar o usuário.*
 
 **Concorrência:** a venda trava a linha do veículo (e do contrato ou da cota usados) até o fim da
-
 transação; duas vendas simultâneas do mesmo carro passam uma de cada vez e a segunda recebe o
-
 `409`. As constraints `venda_unica_por_veiculo`, `venda_unica_por_financiamento`,
-
 `venda_unica_por_consorcio` e `venda_forma_coerente` seguram o banco mesmo fora da API.
 
 **Este é o endpoint que define a exigência de banco transacional.**
 
 ### `POST /api/vendas/com-financiamento`
 Implementação: `VendaService.java`, método `registrarComFinanciamento`. Venda criando o financiamento
-
 na hora. Todos os perfis; vendedor logado registra em nome próprio. Corpo:
 
 ```json
@@ -787,13 +682,10 @@ na hora. Todos os perfis; vendedor logado registra em nome próprio. Corpo:
 ```
 
 `cliente_id` ou `cliente`, como no `POST /api/vendas`. Cria o contrato com status `aguardando_primeira_parcela`
-
 (`valor_financiado = valor_veiculo − entrada`; parcela pela Tabela Price, 2 casas; total = parcela ×
 
 n) e a venda com `forma_pagamento = financiamento`; depois grava igual ao `POST /api/vendas`
-
 (veículo vendido, entrada com forma `financiamento` e comissão). Tudo numa transação; resposta
-
 `201 { venda, indicadores }`.
 
 Regras extras (na ordem do front; erros de campo em `campos["financiamento.\<campo>"]`):
@@ -801,26 +693,19 @@ Regras extras (na ordem do front; erros de campo em `campos["financiamento.\<cam
 venda financiada não aceita desconto (`422` `campos.valor_venda`) · "Cliente não encontrado." (`404`)
 
 · "Selecione o banco parceiro." / banco inexistente, de outro tipo ou inativo (ver [Instituições parceiras](#instituições-parceiras)), em `campos["financiamento.banco_id"]` · "Informe um valor de veículo válido." · "O valor do veículo
-
 no financiamento deve ser igual ao valor negociado na venda." (tolerância R$ 0,01) · "A entrada deve
-
 ser menor que o valor do veículo." · "Selecione uma quantidade de parcelas válida." (12, 24, 36, 48,
 
 60 ou 72) · "A taxa mensal não pode ser negativa." · "Informe a data da primeira parcela." · a
-
 primeira parcela segue a [regra do contrato](#financiamentos), em `campos["financiamento.inicio"]` · `409`
 
 "Este veículo já possui um financiamento ativo.".
 
 ## Reservas
 Reserva de veículo (decisões do P.O. de 05/11/2026, migration `V17`): o cliente segura o carro por
-
 alguns dias com um sinal; enquanto a reserva vale, só ele pode comprar. Todos os perfis logados
-
 acessam; **vendedor** reserva sempre em nome próprio (o vendedor do corpo é ignorado, como na venda) e
-
 só vê e cancela as próprias reservas (a de outro → `403`); **gerente e admin**, todas. Conta de vendedor
-
 sem funcionário vinculado não reserva (`403`) e lista vazio.
 
 | Método | Rota | Notas |
@@ -831,9 +716,7 @@ sem funcionário vinculado não reserva (`403`) e lista vazio.
 | `GET` | `/api/veiculos/{id}/reserva` | Reserva ativa do veículo |
 
 **Situações** (`status`): `ativa` (segura o veículo), `convertida` (virou venda), `cancelada` e
-
 `expirada` (passou de `valida_ate`). Só a ativa muda; as outras são finais. No máximo uma ativa por
-
 veículo (índice único parcial no banco).
 
 ```json
@@ -849,14 +732,11 @@ veículo (índice único parcial no banco).
 ```
 
 `valida_ate` é o último dia em que a reserva vale (inclusive). `dias_restantes` só vem na ativa
-
 (`0` = vence hoje; nas demais é `null`).
 
 ### `POST /api/reservas`
 Corpo: `veiculo_id`, `cliente_id`, `valor_sinal`, `vendedor_id` (ou `vendedor`, o nome; regras do
-
 vendedor iguais às da venda) e `valida_ate` opcional (ausente = hoje + `comercial.prazo_reserva_dias`,
-
 inicial **7**). Regras, na ordem:
 
 | Regra | Resposta |
@@ -875,41 +755,30 @@ inicial **7**). Regras, na ordem:
 | `valida_ate` além do prazo | `422` `campos.valida_ate` "A reserva pode valer no máximo 7 dias (até dd/MM/aaaa)." |
 
 O veículo fica travado durante a reserva, como no registro de venda: duas reservas (ou uma reserva e
-
 uma venda) do mesmo carro passam uma de cada vez.
 
 ### `GET /api/reservas`
 Mais recentes primeiro. `status` filtra pela situação (`ativa` \| `convertida` \| `cancelada` \|
 
 `expirada`; outro valor → `400`), `vendedor_id` pelo vendedor (para o vendedor logado é ignorado: ele
-
 vê só as próprias) e `veiculo_id` pelo veículo.
 
 ### `POST /api/reservas/{id}/cancelar`
 Só a ativa: `200` com a reserva `cancelada` (e o `motivo_cancelamento`, até 200 caracteres; mais que
-
 isso → `422` `campos.motivo`). Já encerrada → `409` "Esta reserva já foi cancelada." / "Esta reserva já
-
 virou venda e não pode ser cancelada." / "Esta reserva já expirou.". Inexistente → `404` "Reserva não
-
 encontrada.". Vendedor cancelando a de outro → `403`.
 
 ### `GET /api/veiculos/{id}/reserva`
 `200` com a reserva ativa do veículo. `404` "Veículo não encontrado." ou "Este veículo não tem reserva
-
 ativa.". Reserva de outro vendedor, para o vendedor logado → `403`.
 
 ### Expiração
 Reserva com `valida_ate` no passado expira sozinha (fica `expirada` e o veículo volta para
-
 `disponivel`): por uma rotina diária às 00h05 de Brasília (que também roda quando a aplicação sobe) e
-
 pela conferência na leitura, em `GET /api/reservas`, `GET /api/veiculos/{id}/reserva`, nas leituras de
-
 veículo (`GET /api/veiculos`, `GET /api/veiculos/{id}`, `GET /api/veiculos/vendaveis`), em
-
 `GET /api/indicadores` e em toda operação que confere a reserva do veículo (nova reserva, venda,
-
 edição e exclusão do veículo). Assim nenhuma tela mostra como `reservado` um carro de reserva vencida.
 
 ### O que a reserva muda em outras rotas
@@ -924,7 +793,6 @@ edição e exclusão do veículo). Assim nenhuma tela mostra como `reservado` um
 - Legado: a `V17` devolveu para `disponivel` os veículos que estavam `reservado` sem dados de reserva.
 
 O sinal **não** entra no caixa (`lancamentos`): o caixa recebe o valor inteiro da venda quando ela é
-
 registrada.
 
 ## Indicadores e séries
@@ -953,9 +821,7 @@ Meses sem movimento precisam aparecer na série com zero, não sumir.
 ## Relatórios
 ### `GET /api/relatorios?de=&ate=`
 Admin e gerente (vendedor → `403`). Origem: `relatorios-page.tsx:150-330`. `de` e `ate` são
-
 opcionais, inclusivos e no formato `yyyy-mm-dd` (fora do formato → `400`); sem os dois, todo o
-
 período. O período filtra `data_venda` das vendas; o estoque é sempre o atual.
 
 - `ticket_medio` = `faturamento / vendas` em 2 casas; `0` sem venda no período.
@@ -1004,7 +870,6 @@ período. O período filtra `data_venda` das vendas; o estoque é sempre o atual
 
 ## Configurações
 Registro **único** da concessionária (dados cadastrais + parâmetros comerciais/financeiros),
-
 agrupado como a tela consome (`configuracoes-page.tsx`):
 
 | Método | Rota | Notas |
@@ -1032,7 +897,6 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 ```
 
 `comissao_padrao`/`limite_desconto` em % (número, 2 casas). `limite_desconto` é o teto usado pelo
-
 `POST /api/vendas` (card D1). Semente inicial com esses valores. O que cada um faz:
 
 - `comercial.comissao_padrao`: comissão com que um vendedor nasce quando o cadastro do funcionário
@@ -1064,18 +928,13 @@ agrupado como a tela consome (`configuracoes-page.tsx`):
 | `consorcio.desconto_primeira_parcela` (%, 0–10) | 5,00 | O mesmo para a 1ª parcela da cota de consórcio |
 
 A admissão mínima (01/01/1950) e a quilometragem máxima (9.999.999 km) continuam fixas no código: são
-
 proteção contra erro de digitação, não regra de negócio, e não foram para as Configurações.
 
 ## Financeiro (Gestão Financeira)
 Card C1 (implementado). Todas as rotas exigem **admin ou gerente** (matriz do B3). `data` é
-
 derivada: **`pago_em` quando pago, senão `vencimento`** (o back guarda os dois separados). Ao
-
 criar/editar, `data` vira `vencimento` (pendente) ou `pago_em` (pago). Cada lançamento traz o
-
 vendedor por id e por nome (`vendedor_id`, `vendedor`), nulos quando não há vendedor (lançamento
-
 manual).
 
 ### Lançamentos
@@ -1090,20 +949,15 @@ manual).
 Item: `{id, tipo, categoria, descricao, valor, data, status, forma, venda_id, veiculo_id, vendedor_id, vendedor}`.
 
 `tipo` ∈ (`entrada`\|`saida`); `categoria` compatível com o tipo (entrada: `venda`, `oficina`,
-
 `financiamento`, `outros`; saída: `compra_veiculo`, `comissao`, `despesa_fixa`, `oficina`,
-
 `marketing`, `impostos`, `outros`, `subsidio`) — senão `422` `campos.categoria`. `subsidio` ("Subsídio da 1ª
 parcela") é a saída que a loja lança ao confirmar a 1ª parcela com desconto (ver [Financiamentos](#financiamentos)). `forma` obrigatória quando
-
 pago (`422` `campos.forma` "Informe como foi pago.") e gravada nula quando pendente.
 
 `422`: `campos.descricao` "Descreva o lançamento." / "A descrição deve ter pelo menos uma letra" (não aceita só números ou
-
 símbolos; "IPVA 2026" passa) · `campos.valor` "Informe o valor." /
 
 "O valor deve ser maior que zero." · `campos.data` "Informe a data.". `status=atrasado` é
-
 derivado: pendente com `data` (= vencimento) anterior a hoje.
 
 ### Resumo e séries
@@ -1115,7 +969,6 @@ derivado: pendente com `data` (= vencimento) anterior a hoje.
 
 ### Comissões
 Card C2 (implementado). **Admin e gerente** (matriz do B3). Lê os lançamentos de categoria
-
 `comissao` — gerados por venda, com `vendedor_id`/`venda_id` — sem tabela própria.
 
 | Método | Rota | Notas |
@@ -1124,20 +977,15 @@ Card C2 (implementado). **Admin e gerente** (matriz do B3). Lê os lançamentos 
 | `POST` | `/api/comissoes/pagar` | Corpo `{ "vendedor_id": 2, "forma": "pix" }`. Numa transação, **todas** as comissões pendentes daquele vendedor (qualquer período) viram pagas com a forma e `pago_em` = hoje. `200 { "total_pago": 1800.00 }` — `0.00` se não havia pendente. O nome (`"vendedor": "Alan Ferreira"`) ainda é aceito no lugar do id quando é de um vendedor só; com homônimos → `422` `campos.vendedor` "Há mais de um vendedor com este nome. Informe o vendedor_id de quem vai receber.", e nada é pago. `422` `campos.vendedor` "Informe o vendedor." (sem id nem nome) · `campos.forma` "Informe como foi pago." (ou forma fora da lista) |
 
 `vendas` = quantidade de lançamentos de comissão; `faturamento` = soma do `valor_venda` das vendas
-
 ligadas; `gerada` = soma de todos; `paga`/`pendente` por status; `itens` no formato do
-
 `GET /api/lancamentos` (ordem `data` desc). O pagamento trava as linhas (`FOR UPDATE`): duas
-
 chamadas simultâneas não pagam nem somam a mesma comissão duas vezes.
 
 ### Instituições parceiras
 Card das instituições parceiras (revisão com o professor, nov/2026; migration `V18`). Quem financia é o
 
 **banco** e quem administra o consórcio é a **administradora**; a loja intermedia e acompanha o contrato
-
 ou a cota **só até a 1ª parcela**. Parceiro não se exclui: quem deixa de trabalhar com a loja fica
-
 inativo e não entra em contrato nem cota nova.
 
 | Método | Rota | Quem | Notas |
@@ -1158,7 +1006,6 @@ Regras: `nome` obrigatório (até 80) e único por tipo, sem diferenciar maiúsc
 "Já existe um banco parceiro com este nome." / "Já existe uma administradora parceira com este nome.";
 
 `tipo` obrigatório (`422`); `cnpj` opcional, com ou sem máscara, gravado só com os 14 caracteres (12
-
 letras ou números e 2 dígitos: aceita o CNPJ alfanumérico da Receita) → fora disso `422` `campos.cnpj`
 
 "CNPJ inválido: informe os 14 caracteres (ex.: 12.345.678/0001-90)."; repetido → `409` `campos.cnpj`
@@ -1168,20 +1015,15 @@ letras ou números e 2 dígitos: aceita o CNPJ alfanumérico da Receita) → for
 **Parceiro em contrato ou cota novos** (financiamento, venda com financiamento, cota de consórcio):
 
 precisa existir, ser do tipo certo e estar ativo → `422` no campo de quem usa ("Selecione o banco
-
 parceiro." · "Selecione um banco parceiro cadastrado." · "O banco X está inativo e não pode ser usado
-
 em contratos novos." · "A administradora X está inativa e não pode ser usada em cotas novas.").
 
 ### Financiamentos
 Card C3, revisto pelo card das instituições parceiras (`V18`). Contrato de financiamento de um **banco
-
 parceiro**, pela **Tabela Price**: `valor_parcela` e `valor_total_financiamento` são **sempre calculados
-
 no servidor** (nunca aceitos do cliente) — parcela = P·i / (1 − (1+i)^−n) (taxa 0 → P/n) com 2 casas;
 
 total = parcela × n. A loja acompanha o contrato **só até a 1ª parcela**: depois dela a dívida é entre o
-
 cliente e o banco. Não há mais pagamento parcela a parcela nem status `quitado`.
 
 **Situações** (`status`): `em_analise` → `aprovado` → `aguardando_primeira_parcela` →
@@ -1199,59 +1041,42 @@ cliente e o banco. Não há mais pagamento parcela a parcela nem status `quitado
 `PATCH /api/financiamentos/{id}/parcela` **saiu** (`V18`).
 
 Corpo do `POST`: `{cliente_id, veiculo_id, vendedor, banco_id, valor_veiculo, entrada, valor_financiado,
-
 parcelas, taxa_mensal, inicio, status}`. `banco_id` é um banco parceiro ativo (`GET
 
 /api/parceiros?tipo=banco&ativo=true`): ausente → `422` `campos.banco_id` "Selecione o banco parceiro.";
 
 inexistente ou administradora → "Selecione um banco parceiro cadastrado."; inativo → "O banco X está
-
 inativo e não pode ser usado em contratos novos.". `taxa_mensal` é **fração mensal** (`0.0189` = 1,89% a.m.).
 
 `vendedor_id` ou `vendedor` (nome) escolhe o vendedor (admin/gerente, mesmas regras da venda), ou
-
 nenhum dos dois para contrato sem vendedor. O vendedor logado registra sempre em nome próprio e
-
 precisa ser **vendedor ativo**: conta de vendedor ligada a funcionário de outro cargo (ou inativo) →
 
 `403` "Sua conta não é de um vendedor ativo, então não é possível registrar financiamentos em seu
-
 nome.".
 
 `status` inicial ∈ (`em_analise`\|`aprovado`\|`aguardando_primeira_parcela`), padrão `em_analise`; outro →
 
 `422` "A situação inicial deve ser em análise, aprovado ou aguardando a 1ª parcela.". Regras (`422` no campo,
-
 mensagens do front): "Informe um valor de veículo válido." · "A entrada deve ser menor que o valor
-
 do veículo." · "O valor financiado deve ser maior que zero." · "O valor financiado deve corresponder
-
 ao valor do veículo menos a entrada." (tolerância 0,01) · "Selecione uma quantidade de parcelas
-
 válida." (12, 24, 36, 48, 60, 72) · "A taxa mensal não pode ser negativa." · "A taxa mensal deve ser
-
 de no máximo 10% (0.10). Informe em fração: 1,89% a.m. = 0.0189." (teto contra digitar `1.89` querendo
-
 dizer 1,89%; vale também na simulação e no contrato criado com a venda) · "O valor financiado é baixo
-
 demais para esse número de parcelas." (a parcela arredondaria para R$ 0,00). `404` cliente/veículo ·
 
 `409` "Este veículo já foi vendido." · `409` "Este veículo já possui um financiamento ativo." (existe
-
 contrato não cancelado do veículo).
 
 **Primeira parcela** (`inicio` = vencimento da 1ª parcela): depois de hoje e até o prazo das
 
 [Configurações](#configurações) (`financeiro.prazo_primeira_parcela`, inicial **30 dias**), no `POST` do
-
 contrato e no contrato criado com a venda → `422` `campos.inicio` "A data da primeira parcela deve ser
-
 depois de hoje." ou "A primeira parcela deve ser em até 30 dias (até dd/MM/aaaa).".
 
 **Desconto na 1ª parcela** (custeado pela loja): o percentual de `financeiro.desconto_primeira_parcela`
-
 das Configurações (inicial **5%**) é gravado no contrato na criação e não muda se as Configurações
-
 mudarem depois. Na confirmação, paga **até o vencimento** (inclusive) → vale o desconto (parcela ×
 
 percentual, 2 casas) e a loja lança no caixa uma saída **pendente** "Subsídio da 1ª parcela · Financiamento
@@ -1261,7 +1086,6 @@ percentual, 2 casas) e a loja lança no caixa uma saída **pendente** "Subsídio
 acertar com o banco); paga **depois** do vencimento → sem desconto e sem lançamento.
 
 **Atraso:** contrato `aguardando_primeira_parcela` com o vencimento (`inicio`) já passado vem com
-
 `em_atraso: true` e `dias_em_atraso` (no próprio dia do vencimento ainda não há atraso).
 
 ```json
@@ -1289,40 +1113,30 @@ acertar com o banco); paga **depois** do vencimento → sem desconto e sem lanç
 ```
 
 A resposta traz os campos do contrato conforme o contrato da API **e** `veiculo`/`cliente` embutidos
-
 (formato do `FinanciamentoDTO` de `frontend/src/api/tipos.ts`). `vendedor_id` e `vendedor` são o id e o
-
 nome do vendedor do contrato, ou `null` quando não há. Depois da confirmação, `primeira_parcela_paga_em`,
-
 `primeira_parcela_desconto` (zero se pagou atrasado) e `primeira_parcela_valor_pago` dizem o que valeu.
 
 Contratos convertidos do histórico pela `V18` não têm a data nem o desconto registrados (`null`); a
-
 coluna antiga `parcelas_pagas` fica no banco como registro e não sai mais na API.
 
 Simulação — corpo `{valor_veiculo, entrada, parcelas, taxa_mensal}`, mesmas validações (menos a do
-
 financiado, que é derivado). Resposta no formato do `SimulacaoDTO` do front:
 
 `{financiado, parcela, total, juros, cet_anual, desconto_primeira_parcela, primeira_parcela_com_desconto,
-
 tabela: [{n, parcela, juros, amortizacao, saldo}]}` com **todas** as parcelas (a tela mostra as 5
-
 primeiras); `cet_anual` ≈ (1+i)^12 − 1, em fração. `parcela` e `total` são os mesmos que o `POST
 
 /api/financiamentos` grava em `valor_parcela` e `valor_total_financiamento` (parcela com 2 casas; total =
 
 parcela × n); `juros` = total − financiado, nunca negativo. `desconto_primeira_parcela` é o percentual
-
 atual das Configurações e `primeira_parcela_com_desconto` a 1ª parcela com ele.
 
 ### Consórcios
 Card C4, revisto pelo card das instituições parceiras (`V18`). Cotas de consórcio em **grupos** (dado de
 referência), cada grupo de uma **administradora parceira**; a loja acompanha a cota **só até a 1ª parcela**
 (depois dela a cota segue com a administradora). Taxas, total e
-
 parcela **não vêm do cliente**: as taxas são as do grupo (copiadas para a cota na adesão) e
-
 `valor_total_plano` = carta + carta×adm% + carta×fundo% + carta×seguro%; `valor_parcela` =
 
 total / parcelas (2 casas) — `calcularPlanoConsorcio` do front.
@@ -1338,15 +1152,10 @@ total / parcelas (2 casas) — `calcularPlanoConsorcio` do front.
 | `DELETE` | `/api/consorcios/{id}` | admin, gerente | `204` · `404` "Consórcio não encontrado." · `409` "Consórcios com a 1ª parcela confirmada não podem ser excluídos." (ativa, contemplada ou encerrada) |
 
 Corpo: `{cliente_id, vendedor, grupo, valor_carta, parcelas, data_adesao, vencimento_primeira_parcela,
-
 status, tipo_lance, valor_lance, percentual_lance}`. A **administradora** não vem mais no corpo (`V18`): é
-
 a do grupo, que precisa estar vinculada e ativa na adesão ou quando a cota muda de grupo (`422`
-
 `campos.grupo` "Este grupo ainda não tem administradora parceira. Peça ao administrador para vincular
-
 uma." / "A administradora X está inativa e não pode ser usada em cotas novas."); na edição sem trocar de
-
 grupo, a cota segue com a administradora com que foi feita.
 
 **Situações** (`status`): `em_analise` → `aguardando_primeira_parcela` → `ativo` (1ª parcela confirmada) →
@@ -1354,25 +1163,19 @@ grupo, a cota segue com a administradora com que foi feita.
 `contemplado` (informado pela administradora; continua liberando a venda por consórcio), ou `cancelado`;
 
 `encerrado` é a cota usada numa venda (não se escolhe). Inicial ∈ (`em_analise`\|`aguardando_primeira_parcela`),
-
 padrão `em_analise`. No `PUT`, antes da confirmação a cota circula entre `em_analise`,
-
 `aguardando_primeira_parcela` e `cancelado` (`ativo` → `422` "A cota fica ativa pela confirmação da 1ª
 
 parcela."; `contemplado` → `422` "Só a cota ativa, com a 1ª parcela confirmada, pode ser contemplada.");
 
 depois dela a única mudança é `ativo` → `contemplado` (outra → `409` "Depois de confirmada a 1ª parcela, a
-
 cota só muda de situação para contemplada.").
 
 **Vencimento da 1ª parcela** (`vencimento_primeira_parcela`): opcional; ausente no cadastro = a data de
-
 adesão; na edição fica o que estava (acompanhando a adesão, com a mesma distância em dias, se ela mudar).
 
 Não pode ser anterior à adesão nem passar do prazo `financeiro.prazo_primeira_parcela` depois dela (`422`
-
 `campos.vencimento_primeira_parcela`). Desconto, subsídio e atraso seguem as regras do financiamento, com
-
 `consorcio.desconto_primeira_parcela` (inicial **5%**) e o vencimento da cota; o lançamento sai como
 
 "Subsídio da 1ª parcela · Consórcio cota N · administradora · cliente".
@@ -1382,15 +1185,10 @@ Não pode ser anterior à adesão nem passar do prazo `financeiro.prazo_primeira
 (`sem_lance`\|`livre`\|`fixo`\|`embutido`), padrão `sem_lance`. `parcelas` ∈ 36, 48, 60, 72, 80, 100, 120.
 
 `vendedor_id` ou `vendedor` (nome): um vendedor ativo (admin/gerente; obrigatório, mesmas regras da
-
 venda) — na edição, o vendedor já ligado à cota continua valendo mesmo se foi desligado. O vendedor
-
 logado é sempre ele mesmo e precisa ser **vendedor ativo** (`403` "Sua conta não é de um vendedor
-
 ativo, então não é possível registrar consórcios em seu nome."). Regras (`422` no campo, mensagens da tela): "Selecione um cliente." · "Selecione um
-
 vendedor." · "Selecione um grupo de consórcio." · "Informe o valor da
-
 carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a quantidade de parcelas." ·
 
 "Informe a data de adesão." · "Informe o valor do lance.". `404` cliente.
@@ -1398,17 +1196,13 @@ carta." · "O valor da carta ultrapassa o limite deste grupo." · "Informe a qua
 **Adesão.** No cadastro (`POST`), `data_adesao` não pode ser anterior a hoje (fuso da aplicação) →
 
 `422` `campos.data_adesao` "A data de adesão não pode ser anterior a hoje.". Na edição (`PUT`) a regra
-
 não vale: cota antiga continua editável.
 
 **Lance.** O percentual do lance fixo e o teto do lance embutido são regras **do grupo**
-
 (`lance_fixo_percentual` e `lance_embutido_maximo`), como as taxas, **ajustadas pelas
 
 [Configurações](#configurações)** (decisão do P.O.): o percentual do grupo vale dentro da faixa
-
 `consorcio.lance_fixo_minimo`–`lance_fixo_maximo` (inicial **20% a 30%**; fora dela, a faixa limita), e o
-
 teto do embutido é o **menor** entre o do grupo e `consorcio.lance_embutido_maximo` (inicial **30%**).
 
 `GET /api/consorcios/grupos` já devolve os dois percentuais ajustados, que são os que o servidor aplica:
@@ -1421,33 +1215,25 @@ teto do embutido é o **menor** entre o do grupo e `consorcio.lance_embutido_max
 | `embutido` | Obrigatório, maior que zero e no máximo `valor_carta` × `lance_embutido_maximo` (menor teto entre grupo e Configurações). Acima disso → `422` `campos.valor_lance` "O lance embutido deste grupo é de no máximo 30,00% da carta (R$ 36.000,00)." | `valor_carta` − `valor_lance` |
 
 **Card #130 — carta mínima e histórico (V15).** Criação ou alteração efetiva de `valor_carta`
-
 exige pelo menos R$ 10.000,00; abaixo → `422 campos.valor_carta`: "O valor mínimo da carta é
 
 R$ 10.000,00 para novas cotas ou alteração do valor." Comparação monetária, não de escala:
 
 8000 e 8000.00 são o mesmo valor. Cotas históricas abaixo do mínimo podem manter a carta
-
 em edição, status e cancelamento, sujeitas às demais regras existentes.
 
 `percentual_lance` da resposta lê a coluna persistida, nunca a divisão do lance arredondado
-
 pela carta. `null` em fixo significa **original desconhecido**, não zero nem padrão do grupo.
 
 V15 adiciona coluna nullable sem backfill. No histórico fixo com percentual ausente no PUT,
-
 mesma carta, mesmo grupo e lance ausente ou igual ao registrado preservam o valor monetário.
 
 Alterar carta/grupo/lance nesse fluxo sem informar percentual retorna `422 campos.percentual_lance`
-
 com orientação contextual. Informar explicitamente percentual válido autoriza recalcular o lance
-
 e persiste esse percentual. Sair da modalidade fixa limpa o percentual. Nenhum histórico é
-
-ajustado automaticamente. Consulte `docs/migration-v15-percentual-lance.md`.
+ajustado automaticamente.
 
 PUT com carta, grupo e quantidade de parcelas inalterados preserva taxas, `valor_total_plano`
-
 e `valor_parcela` persistidos. Status/cancelamento não reaplicam taxas atuais sobre o histórico.
 
 Alterar carta/grupo/parcelas continua recalculando o plano no servidor.
@@ -1455,11 +1241,9 @@ Alterar carta/grupo/parcelas continua recalculando o plano no servidor.
 O lance embutido sai da própria carta, então reduz o crédito que sobra para a compra:
 
 `credito_liquido` é o valor que a venda por consórcio confere contra o valor do veículo. Total e
-
 parcela do plano continuam calculados sobre a carta cheia. Exemplo (grupo com fixo de 25% e teto de
 
 30%, carta de R$ 120.000): lance fixo = R$ 30.000; lance embutido de até R$ 36.000; com R$ 30.000
-
 embutidos, `credito_liquido` = R$ 90.000.
 
 ```json
@@ -1491,25 +1275,13 @@ embutidos, `credito_liquido` = R$ 90.000.
 `vendedor_id` e `vendedor` são o id e o nome do vendedor da cota, mesmo que ele tenha sido desligado.
 
 Com homônimos, é pelo id que a tela de edição sabe quem está na cota: devolver o mesmo `vendedor_id`
-
 no `PUT` mantém o vendedor.
 
-## Paginação — decisão pendente
-O protótipo renderiza a lista inteira, sem paginação. Com 15 veículos funciona; com 300 a
+## Paginação
 
-tabela fica pesada e a resposta grande.
-
-Três opções:
-
-| Opção | Quando faz sentido |
-|---|---|
-| Sem paginação | Estoque real da loja fica abaixo de \~200 veículos e o time aceita a listagem completa |
-| Paginação clássica (`pagina`, `tamanho`, `total`) | Escolha segura, casa com tabela e com o rodapé de contagem que já existe |
-| Rolagem infinita (cursor) | Melhor no quadro/kanban, mais trabalho no front |
-
-Recomendado: paginação clássica com `tamanho` padrão de 50, e o front pedindo tudo enquanto
-
-o volume for pequeno. Definir isso **antes** de escrever os endpoints evita retrabalho.
+As listagens devolvem todos os registros, sem paginação, por decisão do P.O.: o volume de uma loja
+(dezenas a poucas centenas de veículos) não pesa. Parâmetros como `pagina` e `tamanho` são ignorados.
+Se o volume crescer, a opção indicada é a paginação clássica (`pagina`, `tamanho`, `total`).
 
 ## Padrão de erro
 Um formato só, para o front tratar de forma uniforme:
@@ -1527,9 +1299,7 @@ Um formato só, para o front tratar de forma uniforme:
 ```
 
 Requisito do escopo: "mensagens de erro claras e em linguagem natural, nunca códigos
-
 técnicos expostos ao usuário". O `erro` vai para o toast; `campos` vai para os campos do
-
 formulário, que já sabem exibir mensagem com `role="alert"`.
 
 | Código | Uso |
@@ -1542,13 +1312,8 @@ formulário, que já sabem exibir mensagem com `role="alert"`.
 | `500` | Erro inesperado — mensagem genérica para o usuário, detalhe no log |
 
 Quando duas requisições ao mesmo tempo passam pela conferência da regra e o banco recusa a segunda,
-
 a resposta é a mesma mensagem da regra (e não "registro duplicado"): placa, CPF de cliente e de
-
 funcionário, e-mail de login, funcionário que já tem acesso, veículo já vendido, financiamento ou
-
 cota já usados em outra venda, veículo com financiamento ativo. Sem regra própria, chave estrangeira
-
 violada responde "Este registro está ligado a outros dados e não pode ser removido ou alterado." e
-
 unicidade, "Já existe um registro com esses dados.".
