@@ -604,7 +604,7 @@ conforme `V17__reservas_de_veiculo.sql` e a entidade `Reserva`.
 Vendedor, gerente e administrador podem criar, consultar e cancelar reservas pelas rotas
 `GET /api/reservas`, `POST /api/reservas`, `POST /api/reservas/{id}/cancelar` e
 `GET /api/veiculos/{id}/reserva`. O vendedor acessa somente as próprias reservas.
-O fluxo está disponível na API; a interface de reserva fica para uma entrega posterior.
+A tela de estoque cria e cancela reservas, e a venda de um veículo reservado só aceita o cliente da reserva.
 
 ```mermaid
 classDiagram
@@ -656,7 +656,65 @@ reserva `ativa` por veículo, sem limitar o histórico. `valor_sinal` é positiv
 `status` aceita `ativa`, `convertida`, `cancelada` e `expirada`.
 `configuracoes.prazo_reserva_dias` é obrigatório, tem padrão 7 e aceita de 1 a 30 dias.
 
-## 5. Como manter
+## 5. Complemento V18: instituições parceiras e 1ª parcela
+
+A V18 (`V18__parceiros_e_primeira_parcela.sql`) troca o texto livre de banco e administradora por
+um cadastro de instituições parceiras e passa a acompanhar financiamento e consórcio só até a 1ª
+parcela (regras em [Regras de negócio](regras-de-negocio.md#financiamento-e-consórcio-até-a-1ª-parcela)).
+
+```mermaid
+classDiagram
+    BaseEntity <|-- Parceiro
+    Parceiro "1" <-- "0..*" Financiamento : banco
+    Parceiro "1" <-- "0..*" Consorcio : administradora
+    Parceiro "0..1" <-- "0..*" GrupoConsorcio : administradora
+    class Parceiro {
+        Long id
+        String nome
+        TipoParceiro tipo
+        String cnpj
+        boolean ativo
+    }
+    class TipoParceiro {
+        <<enumeration>>
+        BANCO
+        ADMINISTRADORA
+    }
+    Parceiro --> TipoParceiro
+```
+
+```mermaid
+erDiagram
+    parceiros ||--o{ financiamentos : banco_id
+    parceiros ||--o{ consorcios : administradora_id
+    parceiros |o--o{ consorcio_grupos : administradora_id
+    parceiros {
+        BIGINT id PK
+        VARCHAR nome
+        VARCHAR tipo "banco ou administradora"
+        VARCHAR cnpj "opcional, unico"
+        BOOLEAN ativo
+        TIMESTAMPTZ criado_em
+        TIMESTAMPTZ atualizado_em
+        BIGINT criado_por "opcional, sem FK"
+        BIGINT atualizado_por "opcional, sem FK"
+    }
+```
+
+O nome é único por tipo, sem diferenciar maiúsculas. Contratos e cotas guardam também a data em
+que a 1ª parcela foi paga (`primeira_parcela_paga_em`), o percentual de desconto gravado na criação
+(`desconto_primeira_parcela`) e o desconto concedido (`primeira_parcela_desconto`); a cota guarda o
+vencimento da 1ª parcela (`vencimento_primeira_parcela`). Os status passam a ser:
+
+| Tabela | Status |
+|---|---|
+| `financiamentos` | `em_analise`, `aprovado`, `aguardando_primeira_parcela`, `primeira_parcela_paga`, `cancelado` |
+| `consorcios` | `em_analise`, `aguardando_primeira_parcela`, `ativo`, `contemplado`, `cancelado`, `encerrado` |
+
+`lancamentos.categoria` ganha `subsidio`, e `configuracoes` ganha
+`desconto_primeira_parcela_financiamento` e `desconto_primeira_parcela_consorcio` (0 a 10%, padrão 5%).
+
+## 6. Como manter
 
 Mudou uma entidade, uma rota ou uma migration? Atualize o diagrama correspondente no mesmo PR. O do
 banco foi tirado do catálogo, não escrito à mão: aplicar as migrations num PostgreSQL descartável e
