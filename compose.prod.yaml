@@ -1,4 +1,4 @@
-# Producao (card E3): aplicacao + PostgreSQL + proxy HTTPS (Caddy). Guia: docs/15-operacao-em-producao.md
+# Producao (card E3): aplicacao + PostgreSQL + proxy HTTPS (Caddy). Guia: docs/operacao.md
 #
 #   cp .env.example .env    # preencher DB_PASS, ADMIN_EMAIL e ADMIN_SENHA (e DOMINIO, fora da maquina local)
 #   docker compose -f compose.prod.yaml up -d --build

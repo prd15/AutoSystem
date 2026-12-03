@@ -114,6 +114,6 @@ class AdminInicialTest {
                 () -> runner("dono@loja.com.br", "curta").run(null));
 
         assertThat(falha.getMessage() + falha.getAcao()).doesNotContain("curta");
-        assertThat(falha.getAcao()).contains("ADMIN_EMAIL", "ADMIN_SENHA", "docs/15-operacao-em-producao.md");
+        assertThat(falha.getAcao()).contains("ADMIN_EMAIL", "ADMIN_SENHA", "docs/operacao.md");
     }
 }

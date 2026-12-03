@@ -510,7 +510,7 @@ export function EstoquePage() {
       setCarregando(true)
       setErroCarregamento(null)
 
-      // Reservas antes dos veículos, em sequência: as duas leituras expiram as vencidas (docs/04,
+      // Reservas antes dos veículos, em sequência: as duas leituras expiram as vencidas (docs/contrato-de-api.md,
       // Expiração), cada uma com o "hoje" do momento em que roda. Lendo os veículos depois, um carro
       // nunca vem reservado sem a reserva na lista, nem na virada do dia. Em paralelo, os veículos
       // podiam ser lidos antes da meia-noite e as reservas depois: o carro apareceria reservado sem

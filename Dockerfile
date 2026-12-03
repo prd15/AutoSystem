@@ -1,6 +1,6 @@
 # Imagem de producao do AutoSystem (card E3): um JAR com a tela e a API, rodando so com a JRE.
 # Tres estagios: front (Node), JAR (JDK + Maven) e a imagem final (JRE, usuario sem privilegio).
-# Uso normal: docker compose -f compose.prod.yaml up -d --build (docs/15-operacao-em-producao.md).
+# Uso normal: docker compose -f compose.prod.yaml up -d --build (docs/operacao.md).
 
 # 1) Front: gera o dist/. Mesma versao de Node do pom.xml (node.version).
 FROM node:24.21.0-bookworm-slim AS front

@@ -28,7 +28,7 @@ public class VariaveisDeProducao implements EnvironmentPostProcessor {
             throw new ConfiguracaoDeProducaoException(
                     "Perfil prod: faltam variáveis de ambiente obrigatórias: " + String.join(", ", ausentes) + ".",
                     "Defina as variáveis do banco (DB_HOST, DB_NAME, DB_USER, DB_PASS) antes de subir. "
-                            + "Guia: docs/15-operacao-em-producao.md.");
+                            + "Guia: docs/operacao.md.");
         }
     }
 }

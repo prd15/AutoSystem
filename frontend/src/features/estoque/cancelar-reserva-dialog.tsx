@@ -16,7 +16,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { dataBR, moeda } from "@/lib/format"
 
-/** Limite do POST /api/reservas/{id}/cancelar (docs/04). */
+/** Limite do POST /api/reservas/{id}/cancelar (docs/contrato-de-api.md). */
 export const LIMITE_MOTIVO = 200
 
 export function CancelarReservaDialog({

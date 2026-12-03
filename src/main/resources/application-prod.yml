@@ -1,4 +1,4 @@
-# Perfil de producao (card E2). Ligar com SPRING_PROFILES_ACTIVE=prod. Guia: docs/15-operacao-em-producao.md
+# Perfil de producao (card E2). Ligar com SPRING_PROFILES_ACTIVE=prod. Guia: docs/operacao.md
 #
 # Nenhum segredo neste arquivo: banco e administrador inicial vem de variavel de ambiente, e as do
 # banco nao tem valor padrao. Faltou uma, a aplicacao nao sobe (melhor do que subir apontando para o

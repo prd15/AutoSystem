@@ -217,7 +217,7 @@ public class VeiculoService {
         repository.findByPlaca(placa)
                 .filter(existente -> idAtual == null || !existente.getId().equals(idAtual))
                 .ifPresent(existente -> {
-                    // Mesma mensagem do contrato (docs/04) e no campo placa.
+                    // Mesma mensagem do contrato (docs/contrato-de-api.md) e no campo placa.
                     String msg = "Já existe um veículo cadastrado com esta placa.";
                     throw new BusinessException(msg, "placa", msg);
                 });

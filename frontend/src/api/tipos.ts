@@ -1,5 +1,5 @@
 /**
- * Tipos do contrato HTTP (`docs/04-contrato-de-api.md`).
+ * Tipos do contrato HTTP (`docs/contrato-de-api.md`).
  *
  * São o formato de transporte usado entre o front e a API.
  * Dinheiro trafega como número no JSON e datas em formato ISO.
@@ -626,7 +626,7 @@ export type SimulacaoDTO = {
 };
 
 /* ----------------------------------------------------------------------------
- * Reservas (docs/04, seção Reservas)
+ * Reservas (docs/contrato-de-api.md, seção Reservas)
  * -------------------------------------------------------------------------- */
 
 export type StatusReserva = "ativa" | "convertida" | "cancelada" | "expirada";
@@ -664,7 +664,7 @@ export type FiltroReservas = {
 };
 
 /* ----------------------------------------------------------------------------
- * Instituições parceiras (docs/04, seção Instituições parceiras)
+ * Instituições parceiras (docs/contrato-de-api.md, seção Instituições parceiras)
  * -------------------------------------------------------------------------- */
 
 export type TipoParceiro = "banco" | "administradora";

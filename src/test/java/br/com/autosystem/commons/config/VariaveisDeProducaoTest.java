@@ -44,7 +44,7 @@ class VariaveisDeProducaoTest {
         ConfiguracaoDeProducaoException falha = falhaAoSubir(ambiente);
 
         assertThat(falha).hasMessage("Perfil prod: faltam variáveis de ambiente obrigatórias: " + variavel + ".");
-        assertThat(falha.getAcao()).contains("docs/15-operacao-em-producao.md");
+        assertThat(falha.getAcao()).contains("docs/operacao.md");
     }
 
     @Test
