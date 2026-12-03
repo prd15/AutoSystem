@@ -1,64 +1,61 @@
 # ADR 0001 — Stack do back-end
 
-**Status:** Decidido · **Responsável:** Lucas (back-end) · **Data:** 2026-09-09
-**Base:** o escopo aprovado e o
-protótipo `design-system-03`.
+**Status:** Aceito · **Data:** 2026-09-09 · **Responsável:** Lucas (back-end)
 
-Este documento fecha o rumo que o `07` deixou em aberto, na parte que cabe ao responsável pelo
-back-end. As decisões de **produto/time** (ver o fim) seguem pendentes.
+## Contexto
 
-## Decisão — plataforma e persistência
+O AutoSystem nasceu como um protótipo em React com dados em memória. Para virar um sistema de
+verdade, o time precisava de um back-end com banco relacional, autenticação e regras de negócio no
+servidor. As opções avaliadas foram Node.js e Java com Spring Boot. No porte do projeto (dezenas a
+centenas de registros, uso interno de uma loja), as duas atendem em desempenho; a escolha pesa em
+manutenção, estrutura e domínio do time.
+
+## Decisão
+
+### Plataforma e persistência
 
 | Item | Escolha |
 |---|---|
-| Linguagem | **Java 21** (LTS), virtual threads ligadas |
-| Framework | **Spring Boot 3.5.16** (última 3.5.x — menos atrito de tutorial que o 4.1) |
-| Build | **Maven** + Maven Wrapper (`mvnw`) |
-| Banco | **PostgreSQL**, `NUMERIC(12,2)` para dinheiro |
-| Persistência | **Spring Data JPA** no CRUD + **`JdbcClient`** nas agregações/séries (`generate_series`) |
-| Migrations | **Flyway** (`flyway-core` + `flyway-database-postgresql`), `ddl-auto=validate` |
-| Filtros | **JPA Specifications** (WHERE dinâmico combinável) |
-| Mapeamento DTO | **`record` + manual** (sem ModelMapper) |
-| Validação | **Bean Validation**; o back é a **fonte única** (front valida por UX) |
-| Erros | **ProblemDetail (RFC 9457)** com propriedades estendidas `erro` e `campos` |
-| Doc / tipos | **springdoc** (2.x para Boot 3.5) → **OpenAPI → TypeScript** para o front |
-| Testes | **Testcontainers** (Postgres real: migrations/repositórios) + **H2** (unitário/slice rápido) |
-| Organização | **Monólito**, package-by-feature, pacote raiz `br.com.autosystem` |
-| Front no monólito | **SPA servido pelo Spring** via `frontend-maven-plugin` → `resources/static`; mesma origem, **sem CORS**, hash routing (sem fallback de 404) |
-| Auditoria | `@CreatedDate/@LastModifiedDate` + `@EnableJpaAuditing`; `criado_por/atualizado_por` já criados nulos |
+| Linguagem | **Java 21** (LTS), com virtual threads ligadas |
+| Framework | **Spring Boot 3.5** |
+| Build | **Maven** com Maven Wrapper (`mvnw`) |
+| Banco | **PostgreSQL 16**, `NUMERIC(12,2)` para dinheiro |
+| Persistência | **Spring Data JPA** nos cadastros e **`JdbcClient`** nas agregações e séries (`generate_series`) |
+| Migrations | **Flyway**, com `ddl-auto=validate` (o Hibernate só confere o esquema) |
+| Filtros | **JPA Specifications** para combinar filtros da listagem de veículos |
+| DTOs | **`record`** com mapeamento manual, sem ModelMapper |
+| Validação | **Bean Validation** no servidor, que é a fonte da verdade; o front valida só para dar retorno rápido |
+| Erros | **ProblemDetail (RFC 9457)** com as propriedades `erro` e `campos` |
+| Documentação da API | **springdoc 2.x** (Swagger UI e OpenAPI em desenvolvimento) |
+| Testes | **JUnit 5**, **MockMvc** e **Testcontainers** com PostgreSQL real |
+| Organização | **Monólito**, pacotes por funcionalidade a partir de `br.com.autosystem` |
+| Front no monólito | O `frontend-maven-plugin` gera o React e o empacota no JAR; o Spring serve a tela e a API na mesma origem, sem CORS. A navegação é por hash, então não precisa de fallback de rota |
+| Auditoria | `@CreatedDate` e `@LastModifiedDate` com `@EnableJpaAuditing`; `criado_por` e `atualizado_por` guardam o id da credencial |
 
-## Decisão — convenções de API (ajusta o [contrato da API](../contrato-de-api.md))
+### Convenções da API
 
-- **JSON em `snake_case`** (`spring.jackson.property-naming-strategy=SNAKE_CASE`) — o `store.ts` do
-  front já é snake_case; manter evita reescrever os tipos do protótipo.
-- **Dinheiro como número** no JSON (o front tipa `number`; valores < R$ 10 mi são seguros); `BigDecimal(12,2)` no back.
-- **Datas** `yyyy-mm-dd` (`LocalDate`) + `spring.jackson.time-zone=America/Sao_Paulo`; "hoje" vem de um `Clock` injetado (regra do mês/atraso testável).
-- **HTTP:** `201/200/204` · `404` · **`409`** conflito (placa/CPF duplicado, veículo já vendido, exclusão bloqueada) · **`422`** validação · `500` genérico.
-- **Corpo de erro:** `{ erro, campos }` (via ProblemDetail estendido).
-- **Listagem de veículos:** envelope `{ itens, total, resumo }` com `Pageable` interno.
-- **Enums:** `@Enumerated(STRING)` + `VARCHAR` + `CHECK` (não o ENUM nativo do `02`).
-- **CPF** `CHAR(11)` (só dígitos) · **placa** `VARCHAR(7)` normalizada.
-
-## Por quê (resumo do trade-off)
-
-Node e Spring Boot atendem. No porte deste projeto **performance empata** (I/O-bound, dezenas a
-centenas de registros). A decisão pende para os critérios que de fato pesam:
-
-- **Manutenção/refatoração** e **força do responsável** favorecem Java/Spring (tooling, estrutura
-  opinativa, padrões já provados em projeto anterior, melhor caminho para a autenticação futura).
-- A única vantagem real do Node (uma linguagem só, validação compartilhada) **encolhe** num time
-  com back-end dedicado, e é **neutralizada** por: **OpenAPI → TS** (contrato sempre sincronizado),
-  **JSON snake_case** (front intocado) e **validação única no back**.
+- JSON com chaves em **`snake_case`**.
+- **Dinheiro como número** no JSON (`129900.00`) e `BigDecimal` no Java. Nenhum cálculo monetário usa `double`.
+- **Datas** em `yyyy-mm-dd` (`LocalDate`), fuso `America/Sao_Paulo`. "Hoje" vem de um `Clock` injetado, o que deixa as regras de data testáveis.
+- **Status HTTP:** `200`, `201` e `204` para sucesso; `404` para recurso inexistente; `409` para conflito
+  (placa ou CPF duplicado, veículo já vendido, exclusão bloqueada); `422` para validação.
+- **Enums** gravados como `VARCHAR` com `CHECK`, em vez do `ENUM` nativo do PostgreSQL.
+- **CPF** só com os 11 dígitos; **placa** com 7 caracteres, sem máscara.
 
 ## Consequências
 
-- Verbosidade do Java e JVM na máquina de quem for mexer no back (aceitável).
-- springdoc **2.x** (porque é Boot 3.5, não 4).
-- Front permanece **sem alterações** de contrato (snake_case + dinheiro número).
+- Java é mais verboso e exige JDK 21 na máquina de quem mexe no back-end.
+- springdoc fica na linha 2.x enquanto o projeto estiver no Spring Boot 3.
+- Os tipos TypeScript do front são escritos à mão em `frontend/src/api/tipos.ts`, seguindo o
+  [contrato da API](../contrato-de-api.md). A geração automática a partir do OpenAPI foi considerada,
+  mas não adotada.
+- Os testes de integração precisam de Docker, por causa do Testcontainers.
 
-## Em aberto — decisão de time/professor
+## Desdobramentos
 
-1. **Módulo Financeiro entra na 1ª entrega?** Define 3 vs 5 tabelas e 2 vs 4 escritas na venda.
-   Recomendação: **não** — 1ª entrega só com o escopo aprovado (`veiculos`, `clientes`, `vendas`).
-2. **Onde a aplicação roda na apresentação** (rede local vs internet) → se auth deixa de ser opcional.
-3. **Paginação** agora (`tamanho` padrão 50) ou depois.
+As questões que este ADR deixou para o time foram resolvidas depois:
+
+- **Módulo financeiro:** entrou no produto (lançamentos, comissões, financiamentos e consórcios).
+- **Autenticação:** sessão com cookie e CSRF, com três perfis ([ADR 0002](0002-usuarios-funcionarios-e-perfis.md)
+  e [Segurança](../seguranca.md)).
+- **Paginação:** fica de fora por decisão do P.O.; as listagens devolvem todos os registros.
